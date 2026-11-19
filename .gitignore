@@ -412,3 +412,8 @@ androidstudio/local.properties
 
 !/tool/**/*
 !/tool/**/*/
+
+# kk project data
+/datastore/
+/MewMew/
+/ContextFiles/
