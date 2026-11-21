@@ -738,12 +738,91 @@
 #define ID_RECENT_HD8                   45146 // 45146-45153
 #define ID_HD8_MENU_END                 45153
 
+#if defined(__ANDROID__) // Medamap
+#define ID_SCREEN_BOTTOM_MARGIN_0       45170
+#define ID_SCREEN_BOTTOM_MARGIN_30      45171
+#define ID_SCREEN_BOTTOM_MARGIN_60      45172
+#define ID_SCREEN_BOTTOM_MARGIN_90      45173
+#define ID_SCREEN_BOTTOM_MARGIN_120     45174
+#define ID_SCREEN_BOTTOM_MARGIN_150     45175
+#define ID_SCREEN_BOTTOM_MARGIN_180     45176
+#define ID_SCREEN_BOTTOM_MARGIN_210     45177
+#define ID_SCREEN_BOTTOM_MARGIN_240     45178
+#define ID_SCREEN_BOTTOM_MARGIN_270     45179
+
+#define ID_SCREEN_TOP_MARGIN_0          45190
+#define ID_SCREEN_TOP_MARGIN_30         45191
+#define ID_SCREEN_TOP_MARGIN_60         45192
+#define ID_SCREEN_TOP_MARGIN_90         45193
+#define ID_SCREEN_TOP_MARGIN_120        45194
+#define ID_SCREEN_TOP_MARGIN_150        45195
+#define ID_SCREEN_TOP_MARGIN_180        45196
+#define ID_SCREEN_TOP_MARGIN_210        45197
+#define ID_SCREEN_TOP_MARGIN_240        45198
+#define ID_SCREEN_TOP_MARGIN_270        45199
+
+#define ID_SCREEN_HS_ICON_SIZE_12       45200
+#define ID_SCREEN_HS_ICON_SIZE_19       45201
+#define ID_SCREEN_HS_ICON_SIZE_26       45202
+#define ID_SCREEN_HS_ICON_SIZE_33       45203
+#define ID_SCREEN_HS_ICON_SIZE_40       45204
+#define ID_SCREEN_HS_ICON_SIZE_47       45205
+#define ID_SCREEN_HS_ICON_SIZE_54       45206
+#define ID_SCREEN_HS_ICON_SIZE_61       45207
+
+#define ID_SCREEN_HF_ICON_SIZE_12       45300
+#define ID_SCREEN_HF_ICON_SIZE_19       45301
+#define ID_SCREEN_HF_ICON_SIZE_26       45302
+#define ID_SCREEN_HF_ICON_SIZE_33       45303
+#define ID_SCREEN_HF_ICON_SIZE_40       45304
+#define ID_SCREEN_HF_ICON_SIZE_47       45305
+#define ID_SCREEN_HF_ICON_SIZE_54       45306
+#define ID_SCREEN_HF_ICON_SIZE_61       45307
+
+#define ID_SCREEN_VS_ICON_SIZE_12       45400
+#define ID_SCREEN_VS_ICON_SIZE_19       45401
+#define ID_SCREEN_VS_ICON_SIZE_26       45402
+#define ID_SCREEN_VS_ICON_SIZE_33       45403
+#define ID_SCREEN_VS_ICON_SIZE_40       45404
+#define ID_SCREEN_VS_ICON_SIZE_47       45405
+#define ID_SCREEN_VS_ICON_SIZE_54       45406
+#define ID_SCREEN_VS_ICON_SIZE_61       45407
+
+#define ID_SCREEN_VF_ICON_SIZE_12       45500
+#define ID_SCREEN_VF_ICON_SIZE_19       45501
+#define ID_SCREEN_VF_ICON_SIZE_26       45502
+#define ID_SCREEN_VF_ICON_SIZE_33       45503
+#define ID_SCREEN_VF_ICON_SIZE_40       45504
+#define ID_SCREEN_VF_ICON_SIZE_47       45505
+#define ID_SCREEN_VF_ICON_SIZE_54       45506
+#define ID_SCREEN_VF_ICON_SIZE_61       45507
+
+#define ID_SOUND_ON                     45510
+
+#define ID_MOUSE_SENSITIVE_0            45520
+#define ID_MOUSE_SENSITIVE_1            45521
+#define ID_MOUSE_SENSITIVE_2            45522
+#define ID_MOUSE_SENSITIVE_3            45523
+#define ID_MOUSE_SENSITIVE_4            45524
+#define ID_MOUSE_SENSITIVE_5            45525
+#define ID_MOUSE_SENSITIVE_6            45526
+#define ID_MOUSE_SENSITIVE_7            45527
+#define ID_MOUSE_SENSITIVE_8            45528
+#define ID_MOUSE_SENSITIVE_9            45529
+#define ID_MOUSE_SENSITIVE_10           45530
+
+#endif
+
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        215
+#if defined(__ANDROID__) // Medamap
+#define _APS_NEXT_COMMAND_VALUE         45600
+#else
 #define _APS_NEXT_COMMAND_VALUE         45154
+#endif
 #define _APS_NEXT_CONTROL_VALUE         1003
 #define _APS_NEXT_SYMED_VALUE           108
 #endif

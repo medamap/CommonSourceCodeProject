@@ -109,7 +109,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(__ANDROID__)
 #include <io.h>
+#endif
 #include <math.h>
 #ifdef _MSC_VER
 	#if _MSC_VER < 1920
@@ -148,6 +150,11 @@
 		#include <QtCore/QFile>
 	#endif
 	#include <sys/param.h>
+#endif
+#ifdef __ANDROID__
+#include <cstdio>
+#include <cstring>
+#include <string>
 #endif
 #ifndef _MAX_PATH
 	#define _MAX_PATH 2048
@@ -992,6 +999,7 @@ void DLL_PREFIX MyLoadPrivateProfile(const char* lpFileName);
 	#define A_OF_COLOR(c)		(((c) >> 24) & 0xff)
 #endif
 
+#if !defined(__ANDROID__)
 // 20181104 K.O:
 // Below routines aim to render common routine.
 
@@ -1006,6 +1014,8 @@ void DLL_PREFIX MyLoadPrivateProfile(const char* lpFileName);
 	// ToDo
 	#define __builtin_assume_aligned(foo, a) foo
 	#define __DECL_ALIGNED(foo)
+#endif
+
 #endif
 
 // wav file header
@@ -1106,5 +1116,11 @@ typedef struct symbol_s {
 const _TCHAR *DLL_PREFIX get_symbol(symbol_t *first_symbol, uint32_t addr);
 const _TCHAR *DLL_PREFIX get_value_or_symbol(symbol_t *first_symbol, const _TCHAR *format, uint32_t addr);
 const _TCHAR *DLL_PREFIX get_value_and_symbol(symbol_t *first_symbol, const _TCHAR *format, uint32_t addr);
+
+#if defined(__ANDROID__)
+// orig20260101: repo-only Android text conversion helper.
+void convertUTF8fromSJIS(char *src,char *desc,int length);
+extern char documentDir[_MAX_PATH];
+#endif
 
 #endif

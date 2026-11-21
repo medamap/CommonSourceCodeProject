@@ -113,7 +113,11 @@ void initialize_config()
 	#ifdef SOUND_RATE_DEFAULT
 		config.sound_frequency = SOUND_RATE_DEFAULT;
 	#else
+        #if defined(__ANDROID__)
+            config.sound_frequency = 4;	// 22KHz
+        #else
 		config.sound_frequency = 6;	// 48KHz
+        #endif
 	#endif
         #if defined(__ANDROID__)
             config.sound_on = true;
@@ -121,13 +125,21 @@ void initialize_config()
 	config.sound_latency = 1;	// 100msec
 	config.sound_strict_rendering = true;
 	#ifdef USE_FLOPPY_DISK
+        #if defined(__ANDROID__)
+            config.sound_noise_fdd = false;
+        #else
 		config.sound_noise_fdd = true;
+        #endif
 	#endif
 	#ifdef USE_QUICK_DISK
 		config.sound_noise_qd = true;
 	#endif
 	#ifdef USE_TAPE
+        #if defined(__ANDROID__)
+            config.sound_noise_cmt = false;
+        #else
 		config.sound_noise_cmt = true;
+        #endif
 		config.sound_tape_signal = true;
 		config.sound_tape_voice = true;
 	#endif
