@@ -4,10 +4,6 @@
 	Author : Takeda.Toshiya
 	Date   : 2006.08.18 -
 
- 	[for Android]
-	Modify : @shikarunochi
-	Date   : 2020.06.01-
-
 	[ win32 emulation i/f ]
 */
 
@@ -52,11 +48,6 @@
 #endif
 
 #if defined(OSD_ANDROID)
-//#undef USE_AUTO_KEY
-//#undef USE_AUTO_KEY_RELEASE
-//#undef USE_AUTO_KEY_CAPS
-//#undef USE_DEBUGGER
-//#undef USE_STATE
 #undef USE_PRINTER
 #define PRINTER_TYPE_DEFAULT 999
 
@@ -136,8 +127,8 @@ private:
 #ifdef USE_CPU_TYPE
 	int cpu_type;
 #endif
-#ifdef USE_DIPSWITCH
-	uint32_t dipswitch;
+#ifdef USE_OPTION_SWITCH
+	uint32_t option_switch;
 #endif
 #ifdef USE_SOUND_TYPE
 	int sound_type;
@@ -243,6 +234,7 @@ public:
 #endif
 	
 	// drive machine
+	const _TCHAR *device_name();
 	double get_frame_rate();
 	int get_frame_interval();
 	bool is_frame_skippable();
@@ -398,7 +390,7 @@ public:
 #if defined(__ANDROID__)
 	int get_socket(int ch);
 #else
-    SOCKET get_socket(int ch);
+	SOCKET get_socket(int ch);
 #endif
 	void notify_socket_connected(int ch);
 	void notify_socket_disconnected(int ch);
@@ -470,9 +462,7 @@ public:
 		int bank_num;
 		int cur_bank;
 	} d88_file[USE_FLOPPY_DISK];
-
 	bool create_blank_floppy_disk(const _TCHAR* file_path, uint8_t type);
-
 	void open_floppy_disk(int drv, const _TCHAR* file_path, int bank);
 	void close_floppy_disk(int drv);
 	bool is_floppy_disk_connected(int drv);
@@ -495,6 +485,7 @@ public:
 	bool create_blank_hard_disk(const _TCHAR* file_path, int sector_size, int sectors, int surfaces, int cylinders);
 	void open_hard_disk(int drv, const _TCHAR* file_path);
 	void close_hard_disk(int drv);
+	bool is_hard_disk_connected(int drv);
 	bool is_hard_disk_inserted(int drv);
 	uint32_t is_hard_disk_accessed();
 #endif
@@ -517,6 +508,7 @@ public:
 #ifdef USE_COMPACT_DISC
 	void open_compact_disc(int drv, const _TCHAR* file_path);
 	void close_compact_disc(int drv);
+	bool is_compact_disc_connected(int drv);
 	bool is_compact_disc_inserted(int drv);
 	uint32_t is_compact_disc_accessed();
 #endif

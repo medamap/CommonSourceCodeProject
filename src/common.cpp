@@ -4,26 +4,9 @@
 	Author : Takeda.Toshiya
 	Date   : 2013.01.17-
 
- 	[for Android]
-	Modify : @shikarunochi
-	Date   : 2020.06.01-
-
 	[ common ]
 */
-#if defined(__ANDROID__)
-    #include <sys/types.h>
-    #include <sys/stat.h>
-    #include <algorithm>
-    #include <cctype>
-    #include <fcntl.h>
-    #include <fstream>
-    #include <iostream>
-    #include <map>
-    #include <stdio.h>
-	#include <string>
-    #include <string.h>
-    #include "Android/osd.h"
-#endif
+
 #if defined(_USE_QT)
 	#include <string.h>
 	#include <fcntl.h>
@@ -50,9 +33,11 @@
 #include <math.h>
 #include "common.h"
 #include "fileio.h"
-#if defined(__ANDROID__)
-#include "config.h"
 
+#if defined(__ANDROID__)
+    #include <fstream>
+    #include <map>
+	#include <string>
 #endif
 
 #if defined(__MINGW32__) || defined(__MINGW64__)
@@ -342,13 +327,11 @@ errno_t DLL_PREFIX my_tcscpy_s(_TCHAR *strDestination, size_t numberOfElements, 
 	return 0;
 }
 
-#if defined(__ANDROID__)
 errno_t DLL_PREFIX my_tcscpy_s(_TCHAR *strDestination, const _TCHAR *strSource)
 {
 	_tcscpy(strDestination, strSource);
 	return 0;
 }
-#endif
 
 errno_t DLL_PREFIX my_strncpy_s(char *strDestination, size_t numberOfElements, const char *strSource, size_t count)
 {
@@ -383,17 +366,11 @@ int DLL_PREFIX my_sprintf_s(char *buffer, size_t sizeOfBuffer, const char *forma
 
 int DLL_PREFIX my_swprintf_s(wchar_t *buffer, size_t sizeOfBuffer, const wchar_t *format, ...)
 {
-#if defined(__ANDROID__)
-    // orig20260101: Android-only fallback currently disables wide formatting.
-    //shikarunochi
-	return 0;
-#else
 	va_list ap;
 	va_start(ap, format);
 	int result = vswprintf(buffer, format, ap);
 	va_end(ap);
 	return result;
-#endif
 }
 
 int DLL_PREFIX my_stprintf_s(_TCHAR *buffer, size_t sizeOfBuffer, const _TCHAR *format, ...)
@@ -420,16 +397,9 @@ int DLL_PREFIX my_vstprintf_s(_TCHAR *buffer, size_t numberOfElements, const _TC
 void DLL_PREFIX *my_memcpy(void *dst, void *src, size_t len)
 {
 	size_t len1;
-#if defined(__ANDROID__)
-    // orig20260101: Android-specific alignment handling for the memcpy shim.
-	size_t len2;
-	uint32_t s_align = (uint32_t)(((size_t)src) & 0x1f);
-	uint32_t d_align = (uint32_t)(((size_t)dst) & 0x1f);
-#else
-    register size_t len2;
+	register size_t len2;
 	register uint32_t s_align = (uint32_t)(((size_t)src) & 0x1f);
 	register uint32_t d_align = (uint32_t)(((size_t)dst) & 0x1f);
-#endif
 	int i;
 	
 	if(len == 0) return dst;
@@ -760,13 +730,8 @@ void DLL_PREFIX *my_memcpy(void *dst, void *src, size_t len)
 	}
 #else
 	// Using SIMD *with* un-aligned instructions.
-#if defined(__ANDROID__)
-    uint32_t *s32 = (uint32_t *)src;
-    uint32_t *d32 = (uint32_t *)dst;
-#else
-    register uint32_t *s32 = (uint32_t *)src;
+	register uint32_t *s32 = (uint32_t *)src;
 	register uint32_t *d32 = (uint32_t *)dst;
-#endif
 	if(((s_align & 0x07) != 0x0) && ((d_align & 0x07) != 0x0)) { // None align.
 		return memcpy(dst, src, len);
 	}
@@ -1421,13 +1386,6 @@ const _TCHAR *DLL_PREFIX get_application_path()
 		} else {
 			my_tcscpy_s(app_path, _MAX_PATH, _T(".\\"));
 		}
-#elif defined(__ANDROID__)
-		// orig20260101: repo-side Android path handling; upstream diverges here.
-		//sprintf(app_path,"/sdcard/emulator/%sROM%s/",CONFIG_NAME, "");
-		sprintf(app_path,"%s/emulator/%sROM%s/", documentDir, CONFIG_NAME, "");
-        LOGI("Path: %s", app_path);
-
-    	return (const _TCHAR *)app_path;
 #else
 #if defined(Q_OS_WIN)
 		std::string delim = "\\";
@@ -1455,12 +1413,7 @@ const _TCHAR *DLL_PREFIX get_initial_current_path()
 #if defined(_WIN32) && !defined(_USE_QT)
 		GetCurrentDirectory(_MAX_PATH, current_path);
 #else
-#if defined(__ANDROID__)
-        // orig20260101: repo-side Android current-path fallback.
-        strncpy(current_path, "/", _MAX_PATH);
-#else
-		//getcwd(current_path, _MAX_PATH);
-#endif
+		getcwd(current_path, _MAX_PATH);
 #endif
 		size_t len = _tcslen(current_path);
 		if(current_path[len - 1] != '\\' && current_path[len - 1] != '/') {
@@ -2026,65 +1979,3 @@ const _TCHAR *DLL_PREFIX get_value_and_symbol(symbol_t *first_symbol, const _TCH
 	}
 	return name[output_index];
 }
-
-#if defined(__ANDROID__)
-// orig20260101 start
-// Repo-specific SJIS->UTF-8 workaround for Android text handling.
-// Upstream 20260101 has no equivalent helper, so keep this isolated.
-//変換対応してるのは半角カナだけです。
-void convertUTF8fromSJIS(char *src,char *dest,int length){
-    int srcIndex = 0;
-    int destIndex = 0;
-    while(src[srcIndex] != '\0'){
-        char srcData = src[srcIndex];
-        if(srcData < 127){
-            dest[destIndex++] = src[srcIndex++];
-        }else if(srcData >= 128 && srcData<= 160){
-            dest[destIndex++] = '*';
-            srcIndex++;
-        }else if(srcData >= 161 && srcData<= 223){
-            if(destIndex + 3 >= length){
-                break;
-            }
-            int kanaIndex;
-            uint16_t uft8StartIndex;
-            if(srcData <= 191){ //191�
-                kanaIndex = srcData -161;
-                uft8StartIndex = 0xBDA1;
-            }else {
-                kanaIndex = srcData - (161 + 15 + 16);
-                uft8StartIndex = 0xBE80;
-            }
-            dest[destIndex++] = 0xEF;
-            int16_t kanaData = uft8StartIndex + kanaIndex;
-            dest[destIndex++] = kanaData >> 8;
-            dest[destIndex++] = kanaData & 0x00FF;
-            srcIndex++;
-        }else{
-            dest[destIndex++] = '*';
-            srcIndex++;
-        }
-        if(destIndex >= length){
-            break;
-        }
-    }
-	dest[destIndex] = '\0';
-}
-// orig20260101 end
-
-
-/////// dummy
-//for PRINTER
-typedef struct font_s {
-	// common
-	inline bool initialized()
-	{
-		return false;//(hFont != NULL);
-	}
-	_TCHAR family[64];
-	int width, height, rotate;
-	bool bold, italic;
-	// win32 dependent
-	//HFONT hFont;
-} font_t;
-#endif

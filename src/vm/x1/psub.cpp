@@ -323,13 +323,11 @@ void PSUB::event_callback(int event_id, int err)
 	if(event_id == EVENT_1SEC) {
 		if(cur_time.initialized) {
 			cur_time.increment();
-		}
-		else {
+		} else {
 			get_host_time(&cur_time);	// resync
 			cur_time.initialized = true;
 		}
-	}
-	else if (event_id == EVENT_DRIVE) {
+	} else if(event_id == EVENT_DRIVE) {
 		// drive sub cpu
 		static const int cmdlen_tbl[] = {
 			0, 1, 0, 0, 1, 0, 1, 0, 0, 3, 0, 3, 0
@@ -357,8 +355,7 @@ void PSUB::event_callback(int event_id, int err)
 				this->out_debug_log(_T(" %2x"), inbuf);
 #endif
 				cmdlen--;
-			}
-			else {
+			} else {
 				// this is new command
 				mode = inbuf;
 #ifdef DEBUG_COMMAND
@@ -367,8 +364,7 @@ void PSUB::event_callback(int event_id, int err)
 				if(0xd0 <= mode && mode <= 0xd7) {
 					cmdlen = 6;
 					datap = &databuf[mode - 0xd0][0]; // receive buffer
-				}
-				else if (0xe3 <= mode && mode <= 0xef) {
+				} else if(0xe3 <= mode && mode <= 0xef) {
 					cmdlen = cmdlen_tbl[mode - 0xe3];
 					datap = &databuf[mode - 0xd0][0]; // receive buffer
 				}
@@ -397,8 +393,7 @@ void PSUB::event_callback(int event_id, int err)
 				outbuf = *datap++;
 				set_obf(false);
 				datalen--;
-			}
-			else if (!key_buf->empty() && databuf[0x14][0] && !intr && iei) {
+			} else if(!key_buf->empty() && databuf[0x14][0] && !intr && iei) {
 				// key buffer is not empty and interrupt is not disabled,
 				// so sub cpu sends vector and raise irq
 				outbuf = databuf[0x14][0];
@@ -411,8 +406,7 @@ void PSUB::event_callback(int event_id, int err)
 				process_cmd();
 			}
 		}
-	}
-	else if (event_id == EVENT_REPEAT) {
+	} else if(event_id == EVENT_REPEAT) {
 		key_register_id = -1;
 		key_down(key_prev, true);
 	}
@@ -1121,7 +1115,6 @@ bool PSUB::process_state(FILEIO* state_fio, bool loading)
 	state_fio->StateValue(key_caps_locked);
 	state_fio->StateValue(key_kana_locked);
 	state_fio->StateValue(key_register_id);
-	state_fio->StateValue(time_register_id);
 	state_fio->StateValue(time_remote_send_id);
 	state_fio->StateValue(remote_codes);
 	state_fio->StateValue(play);

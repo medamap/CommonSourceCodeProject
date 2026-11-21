@@ -10,11 +10,6 @@
 	Date   : 2016.03.18-
 
 	[ MZ-80P3 / MZ-80P4 ]
-
- 	[dummy MZ-1p17 header for Android]
-	Modify : @shikarunochi
-	Date   : 2020.06.27-
-
 */
 
 #ifndef _MZ1P17_H_

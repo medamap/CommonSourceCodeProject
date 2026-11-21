@@ -60,7 +60,7 @@ void HD6844::initialize()
 		__FM77AV40EX = true;
 	#else
 		__FM77AV40EX = false;
-    #endif
+	#endif
 #elif defined(__ANDROID__)
 #if defined(_FM77AV40)
     __FM77AV40 = true;
