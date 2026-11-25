@@ -418,3 +418,15 @@ androidstudio/local.properties
 /datastore/
 /MewMew/
 /ContextFiles/
+
+# CSCP generated-output isolation zones (boss decision 2026-11-25: regenerable outputs are not committed; manifest in persistent/generated-manifest-20261125.tsv)
+.context-generations/
+.meowverse/
+/snapshot-outbox.json
+/persistent_datas/
+/persistent/menu/draft-v1/
+/persistent/menu/draft-v2/
+/persistent/menu/draft-v3/
+/persistent/menu/draft-v4/
+/persistent/menu/draft-v5/
+/persistent/menu/draft-v6/
