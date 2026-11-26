@@ -1,0 +1,146 @@
+#pragma once
+
+#include "mac_config.hpp"
+#include "mac_vm.hpp"
+#include "neo/render.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace neo::mac {
+
+// The geometry of the host window.
+//
+// The shell needs the size of the host window before the window is opened:
+// the render chain is opened on a surface of that size. The host answers the
+// size of the window it will open.
+class IMacHostGeometry {
+ public:
+  virtual ~IMacHostGeometry() = default;
+
+  // The size of the host window in pixels.
+  //
+  // A fullscreen host answers the size of the screen in pixels, a windowed
+  // host the size of its window in pixels.
+  virtual Status host_pixel_size(bool fullscreen, std::uint32_t* width,
+                                  std::uint32_t* height) const = 0;
+};
+
+// The options of the Mac shell.
+struct MacShellOptions {
+  // Path of the configuration file of the shell. Empty means the defaults.
+  std::string config_path;
+  // The machine the shell runs. Empty means the machine of the configuration.
+  std::string machine;
+  // The size of the window in pixels when the configuration names none and
+  // the host has no geometry.
+  std::uint32_t default_width = 960;
+  std::uint32_t default_height = 640;
+  // True when the window covers the whole screen.
+  bool fullscreen = true;
+  // Optional. The geometry of the host window.
+  const IMacHostGeometry* geometry = nullptr;
+};
+
+// Reads the options of the shell from the command line.
+//
+// The switches are "--config <path>", "--machine <name>", "--width <points>",
+// "--height <points>" and "--windowed". A switch that is not known is an
+// error.
+Status parse_mac_shell_options(int argc, const char* const* argv,
+                               MacShellOptions* options, std::string* error);
+
+// The steps of the initialization path of the shell.
+enum class MacInitStep {
+  // The configuration of the shell was read.
+  Config,
+  // The VM was created.
+  Vm,
+  // The render chain was initialized.
+  Render,
+};
+
+// The name of a step of the initialization path.
+const char* to_string(MacInitStep step);
+
+// The shell of the Mac version.
+//
+// The shell owns the initialization path of the Mac version and the step
+// hook. The initialization path runs in this order:
+//
+//   1. the configuration of the shell is read (mac_config.cpp),
+//   2. the VM is created (mac_vm.cpp),
+//   3. the render chain is initialized (mac_switch.cpp, osd_screen.cpp).
+//
+// The AppKit layer of mac_main.mm owns none of this. It opens the window,
+// hosts the surface of the chain and drives the step hook from the display
+// synchronization.
+class MacShell {
+ public:
+  ~MacShell();
+  MacShell(const MacShell&) = delete;
+  MacShell& operator=(const MacShell&) = delete;
+
+  // Creates the shell. The shell is not initialized yet.
+  static Result<std::unique_ptr<MacShell>> create(const MacShellOptions& options);
+
+  // Runs the initialization path. The steps run in the order of the design:
+  // the configuration is read, the VM is created and the render chain is
+  // initialized. The trace of the steps that ran is kept for the report.
+  Status initialize();
+
+  // The step hook of the shell: it advances the VM by one frame and presents
+  // the frame of the VM. The display synchronization calls it once per tick.
+  Status step();
+
+  // Releases the VM and the render chain. The shell can be initialized again
+  // after the shutdown.
+  Status shutdown();
+
+  // True when the initialization path ran to its end.
+  bool initialized() const { return initialized_; }
+
+  // The steps of the initialization path that ran, in order.
+  const std::vector<MacInitStep>& init_trace() const { return init_trace_; }
+
+  // The reason of the last failed step of the shell.
+  const std::string& last_error() const { return last_error_; }
+
+  // The number of frames the step hook produced.
+  std::uint64_t step_count() const { return step_count_; }
+
+  // The number of frames the screen layer presented.
+  std::uint64_t presented_frames() const { return screen_.presented_frames(); }
+
+  // The surface the frames are presented on. It is null until the render
+  // chain is initialized.
+  ISurfacePort* active_surface() const;
+
+  // The path the frames are presented on.
+  PresentationPath active_path() const;
+
+  // The configuration of the shell after the configuration was read.
+  const MacShellConfig& config() const { return config_; }
+
+  // The size of the window in points the shell opens.
+  std::uint32_t window_width() const;
+  std::uint32_t window_height() const;
+
+ private:
+  MacShell();
+
+  MacShellOptions options_;
+  MacShellConfig config_{};
+  std::unique_ptr<IMacVm> vm_;
+  std::unique_ptr<MacRenderSwitch> chain_;
+  MacScreen screen_;
+  MacContinuity continuity_;
+  std::vector<MacInitStep> init_trace_;
+  std::string last_error_;
+  std::uint64_t step_count_ = 0;
+  bool initialized_ = false;
+};
+
+} // namespace neo::mac

@@ -1,0 +1,116 @@
+#include "mac_config.hpp"
+
+#include <cctype>
+#include <fstream>
+#include <sstream>
+
+namespace neo::mac {
+namespace {
+
+// The section of the shell settings in the ini file.
+constexpr const char* kShellSection = "mac";
+
+std::string trim(const std::string& text) {
+  std::size_t begin = 0;
+  std::size_t end = text.size();
+  while (begin < end && std::isspace(static_cast<unsigned char>(text[begin])) != 0) ++begin;
+  while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) --end;
+  return text.substr(begin, end - begin);
+}
+
+bool parse_bool(const std::string& value, bool* out) {
+  if (value == "1" || value == "true" || value == "yes" || value == "on") {
+    *out = true;
+    return true;
+  }
+  if (value == "0" || value == "false" || value == "no" || value == "off") {
+    *out = false;
+    return true;
+  }
+  return false;
+}
+
+bool parse_u32(const std::string& value, std::uint32_t* out) {
+  if (value.empty()) return false;
+  std::uint64_t parsed = 0;
+  for (const char c : value) {
+    if (std::isdigit(static_cast<unsigned char>(c)) == 0) return false;
+    parsed = parsed * 10 + static_cast<std::uint64_t>(c - '0');
+    if (parsed > 0xFFFFFFFFull) return false;
+  }
+  *out = static_cast<std::uint32_t>(parsed);
+  return true;
+}
+
+} // namespace
+
+Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
+                              std::string* error) {
+  if (config == nullptr) {
+    return {Status::InvalidArgument, "the shell configuration is missing"};
+  }
+  if (path.empty()) return Status{};
+
+  std::ifstream file(path);
+  if (!file.is_open()) {
+    if (error != nullptr) *error = "the configuration file cannot be read: " + path;
+    return {Status::InvalidArgument, "the configuration file cannot be read"};
+  }
+
+  std::string section;
+  std::string line;
+  std::size_t line_number = 0;
+  while (std::getline(file, line)) {
+    ++line_number;
+    // A trailing comment of a value line is not part of the value.
+    const std::size_t comment = line.find_first_of("#;");
+    if (comment != std::string::npos) line = line.substr(0, comment);
+    const std::string text = trim(line);
+    if (text.empty()) continue;
+    if (text.front() == '[') {
+      const std::size_t close = text.find(']');
+      if (close == std::string::npos) {
+        if (error != nullptr) {
+          *error = "the configuration file has a broken section at line " +
+                   std::to_string(line_number);
+        }
+        return {Status::InvalidArgument, "the configuration file has a broken section"};
+      }
+      section = trim(text.substr(1, close - 1));
+      continue;
+    }
+    if (section != kShellSection) continue;
+    const std::size_t separator = text.find('=');
+    if (separator == std::string::npos) {
+      if (error != nullptr) {
+        *error = "the configuration file has a broken value at line " +
+                 std::to_string(line_number);
+      }
+      return {Status::InvalidArgument, "the configuration file has a broken value"};
+    }
+    const std::string key = trim(text.substr(0, separator));
+    const std::string value = trim(text.substr(separator + 1));
+    if (key == "machine") {
+      config->machine = value;
+    } else if (key == "window_width") {
+      if (!parse_u32(value, &config->window_width)) {
+        if (error != nullptr) *error = "window_width is not a number: " + value;
+        return {Status::InvalidArgument, "window_width is not a number"};
+      }
+    } else if (key == "window_height") {
+      if (!parse_u32(value, &config->window_height)) {
+        if (error != nullptr) *error = "window_height is not a number: " + value;
+        return {Status::InvalidArgument, "window_height is not a number"};
+      }
+    } else if (key == "fullscreen") {
+      if (!parse_bool(value, &config->fullscreen)) {
+        if (error != nullptr) *error = "fullscreen is not a boolean: " + value;
+        return {Status::InvalidArgument, "fullscreen is not a boolean"};
+      }
+    }
+    // The other keys belong to other parts of the port and are ignored here.
+  }
+  return Status{};
+}
+
+} // namespace neo::mac

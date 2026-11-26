@@ -1,0 +1,81 @@
+#pragma once
+
+#include "mac_shell.hpp"
+#include "neo/types.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace neo::mac {
+
+// The AppKit host of the Mac shell.
+//
+// The host owns the window, the view and the display synchronization. It owns
+// no loop of its own: the display synchronization drives one step of the
+// shell per tick, and the AppKit event pump only delivers the events of the
+// window.
+//
+// The host is the thin layer of the Mac version. Everything it does is a
+// call into the C++ modules of the port: the initialization path and the
+// step hook belong to the shell (mac_shell.cpp).
+class MacMainHost {
+ public:
+  ~MacMainHost();
+  MacMainHost(const MacMainHost&) = delete;
+  MacMainHost& operator=(const MacMainHost&) = delete;
+
+  // Creates the host of the shell. The host is not initialized yet.
+  static Result<std::unique_ptr<MacMainHost>> create(const MacShellOptions& options,
+                                                      std::string* error);
+
+  // Runs the initialization path of the shell: the configuration is read, the
+  // VM is created and the render chain is initialized.
+  Status initialize();
+
+  // Opens the window and hosts the surface of the render chain in it.
+  Status open_window();
+
+  // Starts the display synchronization. Every tick of the display
+  // synchronization drives one step of the shell.
+  Status start_display_sync();
+
+  // Runs the AppKit event pump until `stop` returns true.
+  //
+  // The pump delivers the events of the window. It produces no frame: the
+  // frames are produced by the display synchronization.
+  Status pump_events(const std::function<bool()>& stop);
+
+  // Runs the AppKit event pump until the quit is requested.
+  Status run_until_quit();
+
+  // Asks the host to stop.
+  void request_quit();
+
+  // True when the window is open.
+  bool window_opened() const;
+
+  // True when the window of the host is on the screen.
+  bool window_visible() const;
+
+  // True when the quit was requested.
+  bool quit_requested() const;
+
+  // The number of ticks of the display synchronization.
+  std::uint64_t display_sync_ticks() const;
+
+  // The number of steps of the shell that failed.
+  std::uint64_t step_failures() const;
+
+  // The shell of the host.
+  MacShell* shell() const;
+
+ private:
+  MacMainHost();
+
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+} // namespace neo::mac

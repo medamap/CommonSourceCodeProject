@@ -1,0 +1,332 @@
+// The thin AppKit layer of the Mac version.
+//
+// This file is the only place that talks to AppKit and to the display
+// synchronization of the machine. It owns the window, the view and the
+// display link, and it owns no loop: every tick of the display
+// synchronization drives exactly one step of the shell.
+//
+// The logic of the Mac version lives in the C++ modules of the port:
+// the initialization path and the step hook belong to the shell
+// (mac_shell.cpp), the configuration to mac_config.cpp, the VM to mac_vm.cpp
+// and the render chain to mac_switch.cpp and osd_screen.cpp.
+
+#import <Cocoa/Cocoa.h>
+#import <CoreVideo/CoreVideo.h>
+#import <QuartzCore/CADisplayLink.h>
+
+#include "mac_main.hpp"
+#include "mac_shell.hpp"
+#include "present_host_appkit.hpp"
+
+#include <cstdio>
+
+@class MacHostDelegate;
+
+// The state of the host. It is shared by the delegate of AppKit and by the
+// host itself.
+struct MacHostState {
+  neo::mac::MacShellOptions options;
+  std::unique_ptr<neo::mac::MacShell> shell;
+  NSWindow* window = nil;
+  NSView* view = nil;
+  MacHostDelegate* delegate = nil;
+  id display_link = nil;
+  CVDisplayLinkRef cv_display_link = nullptr;
+  std::uint64_t ticks = 0;
+  std::uint64_t step_failures = 0;
+  bool quit_requested = false;
+  bool window_opened = false;
+};
+
+// The delegate of the host: it receives the ticks of the display
+// synchronization and the events of the window.
+@interface MacHostDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
+@property(nonatomic, assign) MacHostState* state;
+@end
+
+namespace neo::mac {
+namespace {
+
+// The tick of the display synchronization.
+//
+// One tick is one frame: the step hook of the shell advances the VM and
+// presents the frame of the VM.
+void mac_host_tick(MacHostState* state) {
+  if (state == nullptr) return;
+  ++state->ticks;
+  if (state->shell == nullptr) return;
+  const Status status = state->shell->step();
+  if (!status.ok()) ++state->step_failures;
+}
+
+// The display synchronization of the machines that have no AppKit display
+// link. It is the fallback of the AppKit display link.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeStamp*,
+                              CVOptionFlags, CVOptionFlags*, void* user_info) {
+  mac_host_tick(static_cast<MacHostState*>(user_info));
+  return kCVReturnSuccess;
+}
+#pragma clang diagnostic pop
+
+} // namespace
+} // namespace neo::mac
+
+@implementation MacHostDelegate
+
+- (void)displayTick:(id)sender {
+  (void)sender;
+  neo::mac::mac_host_tick(self.state);
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
+  (void)sender;
+  if (self.state != nullptr) self.state->quit_requested = true;
+  return NSTerminateNow;
+}
+
+- (void)windowWillClose:(NSNotification*)notification {
+  (void)notification;
+  if (self.state != nullptr) self.state->quit_requested = true;
+}
+
+@end
+
+namespace neo::mac {
+
+struct MacMainHost::Impl {
+  MacHostState state;
+};
+
+MacMainHost::MacMainHost() : impl_(new Impl()) {}
+
+MacMainHost::~MacMainHost() {
+  MacHostState& state = impl_->state;
+  if (state.display_link != nil) {
+    if ([state.display_link respondsToSelector:@selector(invalidate)]) {
+      [state.display_link invalidate];
+    }
+    state.display_link = nil;
+  }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  if (state.cv_display_link != nullptr) {
+    CVDisplayLinkStop(state.cv_display_link);
+    CVDisplayLinkRelease(state.cv_display_link);
+    state.cv_display_link = nullptr;
+  }
+#pragma clang diagnostic pop
+  state.window = nil;
+  state.view = nil;
+  state.delegate = nil;
+}
+
+Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& options,
+                                                          std::string* error) {
+  auto shell = MacShell::create(options);
+  if (!shell.status.ok()) return {shell.status, std::nullopt};
+  if (!shell.value.has_value()) {
+    return {Status{Status::Unsupported, "the shell could not be created"}, std::nullopt};
+  }
+  if (error != nullptr) error->clear();
+  auto host = std::unique_ptr<MacMainHost>(new MacMainHost());
+  host->impl_->state.options = options;
+  host->impl_->state.shell = std::move(*shell.value);
+  return {Status{}, std::move(host)};
+}
+
+Status MacMainHost::initialize() { return impl_->state.shell->initialize(); }
+
+Status MacMainHost::open_window() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized()) {
+    return {Status::InvalidArgument, "the shell is not initialized"};
+  }
+  ISurfacePort* surface = state.shell->active_surface();
+  if (surface == nullptr) {
+    return {Status::NoSurface, "the render chain of the shell has no surface"};
+  }
+
+  const bool fullscreen = state.shell->config().fullscreen;
+  NSScreen* screen = [NSScreen mainScreen];
+  const CGFloat scale = screen != nil && screen.backingScaleFactor > 0.0
+                            ? screen.backingScaleFactor
+                            : 1.0;
+  // The render chain was opened on a surface of the size of the host window in
+  // pixels, so the window is opened with that size.
+  const std::uint32_t pixel_width = state.shell->window_width();
+  const std::uint32_t pixel_height = state.shell->window_height();
+  NSRect frame = NSMakeRect(0.0, 0.0, pixel_width / scale, pixel_height / scale);
+  if (fullscreen && screen != nil) {
+    frame.origin = screen.frame.origin;
+    frame.size = NSMakeSize(pixel_width / scale, pixel_height / scale);
+  }
+
+  auto view = create_mac_present_view(*surface, frame);
+  if (!view.status.ok()) return view.status;
+  if (!view.value.has_value() || *view.value == nil) {
+    return {Status::NoSurface, "the view of the render chain could not be created"};
+  }
+
+  NSWindowStyleMask style = NSWindowStyleMaskBorderless;
+  if (!fullscreen) style = NSWindowStyleMaskTitled | NSWindowStyleMaskResizable;
+  NSWindow* window = [[NSWindow alloc] initWithContentRect:frame
+                                                 styleMask:style
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+  if (window == nil) {
+    return {Status::NoSurface, "the window could not be created"};
+  }
+  // The view is put into the window before the surface is bound to it: the
+  // surface is resized to the pixel size of the window of the view.
+  [window setContentView:*view.value];
+  const Status attached = attach_mac_present_view(*surface, *view.value);
+  if (!attached.ok()) return attached;
+  [window makeKeyAndOrderFront:nil];
+
+  if (state.delegate == nil) {
+    state.delegate = [[MacHostDelegate alloc] init];
+    state.delegate.state = &state;
+  }
+  [window setDelegate:state.delegate];
+  [NSApplication sharedApplication].delegate = state.delegate;
+
+  state.view = *view.value;
+  state.window = window;
+  state.window_opened = true;
+  return Status{};
+}
+
+Status MacMainHost::start_display_sync() {
+  MacHostState& state = impl_->state;
+  if (!state.window_opened) {
+    return {Status::InvalidArgument, "the window is not open"};
+  }
+  if (state.display_link != nil || state.cv_display_link != nullptr) return Status{};
+
+  NSApplication* application = [NSApplication sharedApplication];
+  if (application == nil) {
+    return {Status::Unavailable, "the AppKit application is not available"};
+  }
+  if (state.delegate == nil) {
+    state.delegate = [[MacHostDelegate alloc] init];
+    state.delegate.state = &state;
+  }
+
+  // The AppKit display link of the view is the display synchronization of the
+  // machine: it fires in the run loop of the main thread, once per frame of
+  // the display.
+  if (@available(macOS 15.0, *)) {
+    if ([state.view respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
+      CADisplayLink* link = [state.view displayLinkWithTarget:state.delegate
+                                                      selector:@selector(displayTick:)];
+      if (link != nil) {
+        [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+        state.display_link = link;
+      }
+    }
+  }
+
+  // The machines without the AppKit display link use the display link of
+  // CoreVideo.
+  if (state.display_link == nil) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    CVDisplayLinkRef link = nullptr;
+    if (CVDisplayLinkCreateWithActiveCGDisplays(&link) == kCVReturnSuccess && link != nullptr) {
+      CVDisplayLinkSetOutputCallback(link, mac_cv_display_link, &state);
+      if (CVDisplayLinkStart(link) == kCVReturnSuccess) {
+        state.cv_display_link = link;
+      } else {
+        CVDisplayLinkRelease(link);
+      }
+    }
+#pragma clang diagnostic pop
+  }
+
+  if (state.display_link == nil && state.cv_display_link == nullptr) {
+    return {Status::Unavailable, "no display synchronization is available"};
+  }
+  return Status{};
+}
+
+Status MacMainHost::pump_events(const std::function<bool()>& stop) {
+  MacHostState& state = impl_->state;
+  while (stop == nullptr || !stop()) {
+    if (state.quit_requested) break;
+    @autoreleasepool {
+      [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
+                               beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+    }
+  }
+  return Status{};
+}
+
+Status MacMainHost::run_until_quit() {
+  MacHostState& state = impl_->state;
+  return pump_events([&state]() { return state.quit_requested; });
+}
+
+void MacMainHost::request_quit() { impl_->state.quit_requested = true; }
+
+bool MacMainHost::window_opened() const { return impl_->state.window_opened; }
+
+bool MacMainHost::window_visible() const {
+  MacHostState& state = impl_->state;
+  return state.window != nil && [state.window isVisible];
+}
+
+bool MacMainHost::quit_requested() const { return impl_->state.quit_requested; }
+
+std::uint64_t MacMainHost::display_sync_ticks() const { return impl_->state.ticks; }
+
+std::uint64_t MacMainHost::step_failures() const { return impl_->state.step_failures; }
+
+MacShell* MacMainHost::shell() const { return impl_->state.shell.get(); }
+
+} // namespace neo::mac
+
+#if !defined(NEO_MAC_MAIN_NO_ENTRY)
+// The entry point of the Mac version.
+//
+// The entry point only wires the modules of the port together: it reads the
+// options, runs the initialization path of the shell, opens the window and
+// starts the display synchronization. The frames are produced by the display
+// synchronization, not here.
+int main(int argc, char** argv) {
+  neo::mac::MacShellOptions options;
+  std::string error;
+  const neo::Status parsed = neo::mac::parse_mac_shell_options(argc, argv, &options, &error);
+  if (!parsed.ok()) {
+    std::fprintf(stderr, "mac_main: %s\n", error.c_str());
+    return 2;
+  }
+  auto host = neo::mac::MacMainHost::create(options, &error);
+  if (!host.status.ok() || !host.value.has_value()) {
+    std::fprintf(stderr, "mac_main: the host could not be created: %s\n",
+                 host.status.detail.c_str());
+    return 1;
+  }
+  const neo::Status initialized = (*host.value)->initialize();
+  if (!initialized.ok()) {
+    std::fprintf(stderr, "mac_main: the initialization path failed: %s\n",
+                 initialized.detail.c_str());
+    return 1;
+  }
+  const neo::Status opened = (*host.value)->open_window();
+  if (!opened.ok()) {
+    std::fprintf(stderr, "mac_main: the window could not be opened: %s\n",
+                 opened.detail.c_str());
+    return 1;
+  }
+  const neo::Status sync = (*host.value)->start_display_sync();
+  if (!sync.ok()) {
+    std::fprintf(stderr, "mac_main: the display synchronization failed: %s\n",
+                 sync.detail.c_str());
+    return 1;
+  }
+  (*host.value)->run_until_quit();
+  return 0;
+}
+#endif
