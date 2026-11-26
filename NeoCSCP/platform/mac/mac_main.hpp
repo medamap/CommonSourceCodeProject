@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mac_events.hpp"
 #include "mac_shell.hpp"
 #include "neo/types.hpp"
 
@@ -79,10 +80,21 @@ class MacMainHost {
 
   // Puts a message of the control plane into the inbox of the step.
   //
-  // The inbox is read at the opening of the frame boundary, so the message is
-  // served by the step that follows. Returns false when the shell has no step
+  // The inbox is read at the opening of the frame boundary, so the message
+  // is served by the step that follows. Returns false when the shell has no step
   // or when the message has no topic.
   bool push_control_message(const std::string& topic, const std::string& payload);
+
+  // The event router of the host: the software window system the events of
+  // the machine are captured by.
+  //
+  // The host owns the root of the object tree.  The objects of the GUI are
+  // added to the tree by the module that owns the layout.
+  MacEventRouter* events() const;
+
+  // The root of the object tree of the host.
+  WsObject* event_root() const;
+
 
   // The shell of the host.
   MacShell* shell() const;

@@ -16,6 +16,8 @@
 
 #include "mac_main.hpp"
 #include "mac_shell.hpp"
+#include "mac_events.hpp"
+#include "mac_events_appkit.hpp"
 #include "present_host_appkit.hpp"
 
 #include <cstdio>
@@ -97,12 +99,21 @@ namespace neo::mac {
 
 struct MacMainHost::Impl {
   MacHostState state;
+  // The software window system of the host: the object tree and the router
+  // that captures and consumes the events of the machine.
+  std::unique_ptr<neo::mac::WsObject> event_root;
+  std::unique_ptr<neo::mac::MacEventRouter> router;
+  std::unique_ptr<neo::mac::MacAppKitEventLayer> event_layer;
 };
 
 MacMainHost::MacMainHost() : impl_(new Impl()) {}
 
 MacMainHost::~MacMainHost() {
   MacHostState& state = impl_->state;
+  if (impl_->event_layer) impl_->event_layer->uninstall();
+  impl_->event_layer.reset();
+  impl_->router.reset();
+  impl_->event_root.reset();
   if (state.display_link != nil) {
     if ([state.display_link respondsToSelector:@selector(invalidate)]) {
       [state.display_link invalidate];
@@ -133,6 +144,15 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
   auto host = std::unique_ptr<MacMainHost>(new MacMainHost());
   host->impl_->state.options = options;
   host->impl_->state.shell = std::move(*shell.value);
+  // The software window system of the host: the root object covers the
+  // surface and the router captures and consumes the events of the machine.
+  host->impl_->event_root = std::unique_ptr<neo::mac::WsObject>(new neo::mac::WsObject(
+      "surface", neo::Rect{0, 0, static_cast<std::int32_t>(options.default_width),
+                            static_cast<std::int32_t>(options.default_height)},
+      nullptr));
+  host->impl_->event_root->set_interactive(false);
+  host->impl_->router = std::unique_ptr<neo::mac::MacEventRouter>(new neo::mac::MacEventRouter());
+  host->impl_->router->set_root(host->impl_->event_root.get());
   return {Status{}, std::move(host)};
 }
 
@@ -195,6 +215,24 @@ Status MacMainHost::open_window() {
   state.view = *view.value;
   state.window = window;
   state.window_opened = true;
+
+  // The thin AppKit layer of the event handler is installed on the view of
+  // the host: every event of the machine is translated into the neutral
+  // events of the software window system.
+  if (impl_->event_root) {
+    impl_->event_root->set_bounds(
+        neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
+                  static_cast<std::int32_t>(pixel_height)});
+  }
+  auto layer = neo::mac::MacAppKitEventLayer::create(impl_->router.get());
+  if (!layer.status.ok() || !layer.value.has_value()) {
+    return layer.status.ok() ? Status{Status::Unavailable,
+                                       "the event layer could not be created"}
+                              : layer.status;
+  }
+  impl_->event_layer = std::move(*layer.value);
+  const Status installed = impl_->event_layer->install((__bridge void*)state.view);
+  if (!installed.ok()) return installed;
   return Status{};
 }
 
@@ -306,6 +344,10 @@ bool MacMainHost::push_control_message(const std::string& topic,
 }
 
 MacShell* MacMainHost::shell() const { return impl_->state.shell.get(); }
+
+MacEventRouter* MacMainHost::events() const { return impl_->router.get(); }
+
+WsObject* MacMainHost::event_root() const { return impl_->event_root.get(); }
 
 } // namespace neo::mac
 
