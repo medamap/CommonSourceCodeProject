@@ -1,0 +1,153 @@
+#pragma once
+
+#include "neo/render.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+
+namespace neo::mac {
+
+// Geometry of the emulator surface. The first pair is the size of the VM
+// framebuffer, the second pair the size the framebuffer is shown at, and the
+// third pair the aspect corrected size used by the fullscreen stretch modes.
+// The meaning is the one of src/win32/osd_screen.cpp.
+struct ScreenGeometry {
+  std::uint32_t screen_width = 0, screen_height = 0;
+  std::uint32_t window_width = 0, window_height = 0;
+  std::uint32_t window_width_aspect = 0, window_height_aspect = 0;
+};
+
+// Host presentation mode. Window shows the frame inside a fixed size host
+// window, Fullscreen fills the host surface.
+enum class WindowMode { Window, Fullscreen };
+
+// Fullscreen placement of the frame. The values are the ones of the core's
+// config.fullscreen_stretch_type.
+enum class FullscreenStretch { DotByDot = 0, Stretch = 1, StretchAspect = 2, Fill = 3 };
+
+// The emulator core framebuffer as seen by the Mac screen layer.
+//
+// The Mac layer never reads core memory directly and never depends on the
+// core's build flags. The host owns the buffer the core draws into and copies
+// its rows into this interface. This is the seam that keeps the core code
+// untouched while the frame still originates in the VM.
+class IVmFrameSource {
+ public:
+  virtual ~IVmFrameSource() = default;
+
+  // Current framebuffer geometry. A zero screen size means the core has not
+  // produced a frame yet.
+  virtual Result<ScreenGeometry> query_geometry() const = 0;
+
+  // Copies `row_count` rows starting at `first_row` into `out`. The rows use
+  // the core's native pixel encoding and are tightly packed: one row is
+  // `screen_width` pixels of `native_format()`. `out` is resized by the callee.
+  virtual Status copy_rows(int first_row, int row_count, ByteBuffer* out) const = 0;
+
+  // Native pixel encoding of the copied rows.
+  virtual PixelFormat native_format() const = 0;
+};
+
+// Configuration of the Mac screen layer.
+struct ScreenConfig {
+  // Required. The source of the VM framebuffer.
+  IVmFrameSource* source = nullptr;
+  // Required. The render abstraction backend that receives the frames.
+  IRenderBackend* backend = nullptr;
+  // Required. The surface the backend presents to.
+  ISurfacePort* surface = nullptr;
+  WindowMode mode = WindowMode::Window;
+  FullscreenStretch fullscreen_stretch = FullscreenStretch::DotByDot;
+  // Host surface size in pixels. Used as the presented size in window mode.
+  std::uint32_t host_window_width = 0, host_window_height = 0;
+  Orientation orientation = Orientation::LandscapeLeft;
+  // Set for an already-open path whose lifetime is managed by the switch.
+  std::optional<SurfaceMetrics> borrowed_metrics;
+};
+
+// Mac implementation of the core's osd_screen.
+//
+// The layer owns the path from the VM framebuffer to the render abstraction:
+// it reads the framebuffer through IVmFrameSource, opens the backend against
+// the surface at the size the frame is presented at, hands the frame over as a
+// FrameLease, and presents it.
+//
+// Presentation size rules are the ones of src/win32/osd_screen.cpp. The CRT
+// filter and the rotation are not implemented here: filters belong to the
+// render abstraction (FilterSettings) and rotation to the layout (Orientation).
+class MacScreen {
+ public:
+  MacScreen() = default;
+  ~MacScreen();
+  MacScreen(const MacScreen&) = delete;
+  MacScreen& operator=(const MacScreen&) = delete;
+
+  // Validates the configuration and prepares the layer. The backend is opened
+  // on the first draw, once the framebuffer geometry is known.
+  Status initialize(const ScreenConfig& config);
+
+  // Closes the backend and forgets the configuration.
+  Status release();
+
+  // Core entry point. -1 means "keep the current value". The window sizes
+  // only change together with the screen size, as in the core's OSD.
+  Status set_vm_screen_size(int screen_width, int screen_height, int window_width,
+                             int window_height, int window_width_aspect, int window_height_aspect);
+
+  // Core entry point. Changes the host window size and the presentation mode.
+  Status set_host_window_size(int window_width, int window_height, WindowMode mode);
+
+  // Reads the current VM frame, hands it to the render abstraction, and
+  // presents it.
+  Status draw_screen();
+
+  // Metrics of the surface the backend was opened with.
+  Result<SurfaceMetrics> metrics() const;
+
+  // The size the layer presents at, in pixels.
+  //
+  // The layer presents at the size of the host window in window mode and at
+  // the size of the stretched frame in fullscreen mode.
+  Status draw_size(std::uint32_t* width, std::uint32_t* height) const;
+
+  // Adopts a new render path at runtime.
+  //
+  // The path of a switch is a backend that is already open on its own
+  // surface: the layer takes the backend, the surface and the metrics of the
+  // path as they are and presents the next frame through them. The switch
+  // owns the adopted path.
+  Status adopt_render_path(IRenderBackend* backend, ISurfacePort* surface,
+                            const SurfaceMetrics& metrics);
+  void detach_render_path(const IRenderBackend* backend);
+  bool initialized() const { return initialized_; }
+
+  // Geometry in use, after the core's screen size rules were applied.
+  const ScreenGeometry& geometry() const { return geometry_; }
+
+  // Number of frames presented so far.
+  std::uint64_t presented_frames() const { return presented_frames_; }
+
+  // Generation of the current surface configuration. It advances whenever the
+  // backend is reopened.
+  Generation generation() const { return generation_; }
+
+ private:
+  Status adopt_core_screen_size(int screen_width, int screen_height, int window_width,
+                                 int window_height, int window_width_aspect, int window_height_aspect);
+  Status adopt_source_geometry(const ScreenGeometry& geometry);
+  Status compute_draw_size(std::uint32_t* width, std::uint32_t* height) const;
+  Status reopen_backend();
+  Status build_frame(std::shared_ptr<const ByteBuffer>* storage, FrameLease* lease);
+
+  ScreenConfig config_{};
+  ScreenGeometry geometry_{};
+  SurfaceMetrics metrics_{};
+  Generation generation_ = 0;
+  std::uint64_t sequence_ = 0;
+  std::uint64_t presented_frames_ = 0;
+  bool initialized_ = false;
+  bool backend_open_ = false;
+};
+
+} // namespace neo::mac

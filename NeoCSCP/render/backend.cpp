@@ -207,7 +207,14 @@ SelectionOutcome select_backend(const BackendSelectionRequest& request,
   // backend.
   std::vector<BackendId> candidates;
   if (request.request.preferred.has_value()) {
-    candidates.push_back(*request.request.preferred);
+    const BackendId preferred = *request.request.preferred;
+    if (request.platform == RenderPlatform::Mac && !chain_contains(chain, preferred)) {
+      const std::string reason = "the candidate is not part of the Mac chain";
+      outcome.attempts.push_back({preferred, BackendProbeState::CompiledOut, reason});
+      outcome.fallback_reasons.push_back(std::string(to_string(preferred)) + ": " + reason);
+    } else {
+      candidates.push_back(preferred);
+    }
   }
   std::size_t start = 0;
   if (request.after.has_value()) {
@@ -220,7 +227,7 @@ SelectionOutcome select_backend(const BackendSelectionRequest& request,
     start = static_cast<std::size_t>(std::distance(chain.begin(), found)) + 1;
   }
   for (std::size_t i = start; i < chain.size(); ++i) {
-    if (request.request.preferred.has_value() && chain[i] == *request.request.preferred) continue;
+    if (chain[i] == request.request.preferred || chain[i] == request.skip) continue;
     candidates.push_back(chain[i]);
   }
   if (candidates.empty()) {

@@ -2,15 +2,15 @@
 
 #include "cg_present.hpp"
 #include "metal_present.hpp"
+#include "software_surface.hpp"
 
 #include "render/direct.hpp"
 #include "render/metal.hpp"
 
 #import <CoreGraphics/CoreGraphics.h>
-#import <Metal/Metal.h>
 
 #include <cstdint>
-#include <cstring>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,89 +20,18 @@ namespace {
 
 Status status(Status::Code code, const char* detail) { return Status{code, detail}; }
 
-// The software presentation: the last resort of the Mac chain.
-//
-// The frames are copied into a buffer of the surface. Nothing of the machine
-// is used, so this path works everywhere, but the frames are not shown in a
-// window.
-class SoftwareSurface final : public ISurfacePort {
- public:
-  static std::unique_ptr<SoftwareSurface> create(std::uint32_t width,
-                                                  std::uint32_t height,
-                                                  std::string* error) {
-    if (width == 0 || height == 0) {
-      if (error != nullptr) *error = "the presented size is not positive";
-      return nullptr;
-    }
-    std::unique_ptr<SoftwareSurface> surface(new SoftwareSurface());
-    surface->width_ = width;
-    surface->height_ = height;
-    return surface;
-  }
-
-  Result<SurfaceMetrics> metrics() const override {
-    SurfaceMetrics metrics;
-    metrics.width_px = width_;
-    metrics.height_px = height_;
-    metrics.logical_scale = Rational{width_, width_ == 0 ? 1 : width_};
-    metrics.safe_rect_px = Rect{0, 0, static_cast<std::int32_t>(width_),
-                                 static_cast<std::int32_t>(height_)};
-    return Result<SurfaceMetrics>{Status{}, metrics};
-  }
-
-  Status present_cpu(ImageView image) override {
-    if (image.format != PixelFormat::Rgba8888) {
-      return status(Status::UnsupportedFormat, "the presented image is not RGBA8");
-    }
-    if (image.width != width_ || image.height != height_) {
-      return status(Status::InvalidArgument, "the presented image does not match the surface size");
-    }
-    const std::size_t row_bytes = static_cast<std::size_t>(image.width) * 4;
-    if (image.stride_bytes < row_bytes || image.bytes.data == nullptr ||
-        image.bytes.size < static_cast<std::size_t>(image.height) * image.stride_bytes) {
-      return status(Status::InvalidArgument, "the image bytes are shorter than the image");
-    }
-    try {
-      pixels_.assign(static_cast<std::size_t>(width_) * height_ * 4, 0);
-    } catch (...) {
-      return status(Status::OutOfMemory, "the frame buffer could not be allocated");
-    }
-    for (std::uint32_t y = 0; y < height_; ++y) {
-      std::memcpy(pixels_.data() + static_cast<std::size_t>(y) * row_bytes,
-                  image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes,
-                  row_bytes);
-    }
-    ++presented_frames_;
-    return Status{};
-  }
-
-#if defined(NEO_CG_TEST_SEAM)
-  const std::vector<std::uint8_t>& pixels() const { return pixels_; }
-#endif
-
- private:
-  std::uint32_t width_ = 0, height_ = 0;
-  std::vector<std::uint8_t> pixels_;
-  std::uint64_t presented_frames_ = 0;
-};
-
 // True when CoreGraphics can really rasterize into a backing store of the
 // given size. The check is a runtime observation: the context is created and
 // released again.
 bool core_graphics_can_present(std::uint32_t width, std::uint32_t height) {
-  if (width == 0 || height == 0) return false;
-  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-  if (space == nullptr) return false;
-  const std::size_t bytes = static_cast<std::size_t>(width) * height * 4;
-  void* buffer = std::calloc(1, bytes);
-  if (buffer == nullptr) {
-    CGColorSpaceRelease(space);
+  const std::size_t stride = static_cast<std::size_t>(width) * 4;
+  if (stride == 0 || height == 0 || height > std::numeric_limits<std::size_t>::max() / stride) {
     return false;
   }
-  CGContextRef context =
-      CGBitmapContextCreate(buffer, width, height, 8, static_cast<std::size_t>(width) * 4,
-                            space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-  std::free(buffer);
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  if (space == nullptr) return false;
+  CGContextRef context = CGBitmapContextCreate(
+      nullptr, width, height, 8, stride, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
   CGColorSpaceRelease(space);
   if (context == nullptr) return false;
   CGContextRelease(context);
@@ -118,6 +47,77 @@ const char* to_string(PresentationPath path) {
     case PresentationPath::Direct: return "Direct";
   }
   return "Unknown";
+}
+
+const std::vector<MacChainEntry>& mac_chain() {
+  // The chain of the Mac platform: Metal -> CoreGraphics -> Direct.
+  //
+  // This mapping is exercised against the shared selector by the fixture.
+  static const std::vector<MacChainEntry> chain = {
+      MacChainEntry{BackendId::Metal, PresentationPath::Metal, true},
+      MacChainEntry{BackendId::CoreGraphicsQuartz, PresentationPath::CoreGraphics, true},
+      MacChainEntry{BackendId::Direct, PresentationPath::Direct, false},
+  };
+  return chain;
+}
+
+std::vector<BackendId> mac_chain_backend_ids() {
+  std::vector<BackendId> ids;
+  ids.reserve(mac_chain().size());
+  for (const MacChainEntry& entry : mac_chain()) ids.push_back(entry.backend);
+  return ids;
+}
+
+bool mac_chain_matches_default_chain() {
+  return mac_chain_backend_ids() == backend::default_chain(backend::RenderPlatform::Mac);
+}
+
+PresentationPath mac_path_of(BackendId id) {
+  for (const MacChainEntry& entry : mac_chain()) {
+    if (entry.backend == id) return entry.path;
+  }
+  return PresentationPath::Direct;
+}
+
+Result<std::unique_ptr<ISurfacePort>> create_mac_surface(PresentationPath path,
+                                                          std::uint32_t width,
+                                                          std::uint32_t height,
+                                                          std::string* error) {
+  std::string reason;
+  std::unique_ptr<ISurfacePort> surface;
+  switch (path) {
+    case PresentationPath::Metal:
+      surface = MetalSurface::create(width, height, &reason);
+      break;
+    case PresentationPath::CoreGraphics:
+      surface = CoreGraphicsSurface::create(width, height, &reason);
+      break;
+    case PresentationPath::Direct:
+      surface = SoftwareSurface::create(width, height, &reason);
+      break;
+    default:
+      return {status(Status::InvalidArgument, "the presentation path is unknown"), std::nullopt};
+  }
+  if (surface) return {Status{}, std::move(surface)};
+  if (reason.empty()) reason = "the presentation surface could not be created";
+  if (error != nullptr) *error = reason;
+  return {Status{Status::NoRenderableBackend, std::move(reason)}, std::nullopt};
+}
+
+std::unique_ptr<IRenderBackend> create_mac_backend(BackendId id) {
+  switch (id) {
+    case BackendId::Metal:
+      return metal::make_backend();
+    case BackendId::CoreGraphicsQuartz:
+    case BackendId::Direct:
+      // The CoreGraphics candidate and the Direct candidate compose the frame
+      // on the CPU. Only the presentation differs.
+      return direct::make_backend();
+    default:
+      // The candidates that are not part of the Mac chain have no pixel
+      // generator here. GLES in particular never enters the Mac chain.
+      return nullptr;
+  }
 }
 
 backend::BackendProbeReport MacProbeProvider::probe(BackendId id,
@@ -205,27 +205,13 @@ Result<MacPresent> create_mac_present_with(std::uint32_t width, std::uint32_t he
     MacPresent present;
     present.fallback_reasons = reasons;
     std::string reason;
-    if (chosen == BackendId::Metal) {
-      present.path = PresentationPath::Metal;
-      auto surface = MetalSurface::create(width, height, &reason);
-      if (surface) {
-        present.surface = std::move(surface);
-        present.backend = metal::make_backend();
-      }
-    } else if (chosen == BackendId::CoreGraphicsQuartz) {
-      present.path = PresentationPath::CoreGraphics;
-      auto bundle = create_core_graphics_present(width, height, &reason);
-      if (bundle.status.ok() && bundle.value.has_value()) {
-        present.surface = std::move(bundle.value->surface);
-        present.backend = std::move(bundle.value->backend);
-      }
-    } else if (chosen == BackendId::Direct) {
-      present.path = PresentationPath::Direct;
-      auto surface = SoftwareSurface::create(width, height, &reason);
-      if (surface) {
-        present.surface = std::move(surface);
-        present.backend = direct::make_backend();
-      }
+    // The candidates are built from the chain definition: the pixel generator
+    // and the surface of the candidate come from the same entry of the chain.
+    present.path = mac_path_of(chosen);
+    auto surface = create_mac_surface(present.path, width, height, &reason);
+    if (surface.status.ok() && surface.value.has_value()) {
+      present.surface = std::move(*surface.value);
+      present.backend = create_mac_backend(chosen);
     }
     if (present.surface && present.backend) {
       return Result<MacPresent>{Status{}, std::move(present)};
