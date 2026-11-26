@@ -3,6 +3,7 @@
 #include "neo/render.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -49,6 +50,16 @@ class IVmFrameSource {
   virtual PixelFormat native_format() const = 0;
 };
 
+// The provider of the draw list of the GUI of the port.
+//
+// The Mac version has no native GUI: the menu of the emulator is drawn on
+// the surface of the render chain, so the screen layer asks its provider for
+// the draw list of the GUI and hands it to the backend with the frame of the
+// VM.  The list is drawn over the frame of the VM, in the order of the
+// commands.  The provider is called after the backend is open, so it can
+// upload the textures of the GUI.
+using MacGuiProvider = std::function<Result<std::shared_ptr<const DrawList>>(Generation)>;
+
 // Configuration of the Mac screen layer.
 struct ScreenConfig {
   // Required. The source of the VM framebuffer.
@@ -64,6 +75,8 @@ struct ScreenConfig {
   Orientation orientation = Orientation::LandscapeLeft;
   // Set for an already-open path whose lifetime is managed by the switch.
   std::optional<SurfaceMetrics> borrowed_metrics;
+  // Optional. The provider of the draw list of the GUI of the port.
+  MacGuiProvider gui_provider;
 };
 
 // Mac implementation of the core's osd_screen.
@@ -124,6 +137,14 @@ class MacScreen {
 
   // Geometry in use, after the core's screen size rules were applied.
   const ScreenGeometry& geometry() const { return geometry_; }
+
+  // Uploads a texture on the backend of the screen.
+  //
+  // The texture of the font atlas of the menu is uploaded here, because the
+  // backend owns the textures and the screen layer owns the backend.  The
+  // texture is bound to the generation of the backend: a texture of an older
+  // generation is stale and has to be uploaded again.
+  Result<TextureKey> upload_texture(const ImageView& image);
 
   // Number of frames presented so far.
   std::uint64_t presented_frames() const { return presented_frames_; }

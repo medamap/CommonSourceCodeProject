@@ -102,6 +102,20 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
         if (error != nullptr) *error = "window_height is not a number: " + value;
         return {Status::InvalidArgument, "window_height is not a number"};
       }
+    } else if (key == "menu_enabled") {
+      if (!parse_bool(value, &config->menu_enabled)) {
+        if (error != nullptr) *error = "menu_enabled is not a boolean: " + value;
+        return {Status::InvalidArgument, "menu_enabled is not a boolean"};
+      }
+    } else if (key == "menu_font_path") {
+      config->menu_font_path = value;
+    } else if (key == "menu_locale") {
+      config->menu_locale = value;
+    } else if (key == "menu_pixel_size") {
+      if (!parse_u32(value, &config->menu_pixel_size) || config->menu_pixel_size == 0) {
+        if (error != nullptr) *error = "menu_pixel_size is not a number: " + value;
+        return {Status::InvalidArgument, "menu_pixel_size is not a number"};
+      }
     } else if (key == "fullscreen") {
       if (!parse_bool(value, &config->fullscreen)) {
         if (error != nullptr) *error = "fullscreen is not a boolean: " + value;

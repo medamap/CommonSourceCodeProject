@@ -244,6 +244,15 @@ Status MacScreen::draw_screen() {
   FramePacket packet;
   packet.vm_frame = std::make_shared<const FrameLease>(lease);
   packet.metrics = metrics_;
+  // The GUI of the port is drawn over the frame of the VM: the menu of the
+  // emulator is a drawing object of the software window system, not a native
+  // control of the window.  The provider is called here, after the backend is
+  // open, so the textures of the GUI can be uploaded.
+  if (config_.gui_provider) {
+    auto gui = config_.gui_provider(metrics_.generation);
+    if (!gui.status.ok()) return gui.status;
+    if (gui.value.has_value()) packet.gui = *gui.value;
+  }
   const auto token = config_.backend->render(packet);
   if (!token.status.ok()) return token.status;
   const auto presented = config_.backend->present(*token.value);
@@ -287,6 +296,17 @@ Status MacScreen::adopt_render_path(IRenderBackend* backend, ISurfacePort* surfa
   generation_ = metrics.generation;
   backend_open_ = true;
   return ok();
+}
+
+Result<TextureKey> MacScreen::upload_texture(const ImageView& image) {
+  if (!initialized_) {
+    return Result<TextureKey>{status(Status::InvalidArgument, "screen layer is not initialized"),
+                               std::nullopt};
+  }
+  if (!backend_open_ || config_.backend == nullptr) {
+    return Result<TextureKey>{status(Status::NoSurface, "no backend is open"), std::nullopt};
+  }
+  return config_.backend->upload(image);
 }
 
 void MacScreen::detach_render_path(const IRenderBackend* backend) {

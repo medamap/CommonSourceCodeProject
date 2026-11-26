@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_config.hpp"
+#include "mac_menu_view.hpp"
 #include "mac_step.hpp"
 #include "mac_vm.hpp"
 #include "neo/render.hpp"
@@ -162,6 +163,16 @@ class MacShell {
   // The configuration of the shell after the configuration was read.
   const MacShellConfig& config() const { return config_; }
 
+  // The menu of the emulator, or null when the menu is disabled or when the
+  // font of the menu could not be read.
+  //
+  // The menu is a drawing object of the software window system: the host
+  // routes the pointer and the wheel events of the machine to it.
+  MacMenuController* menu() const { return menu_.get(); }
+
+  // The reason why the menu is not there, when it is not there.
+  const std::string& menu_error() const { return menu_error_; }
+
   // The size of the window in points the shell opens.
   std::uint32_t window_width() const;
   std::uint32_t window_height() const;
@@ -174,6 +185,8 @@ class MacShell {
   std::unique_ptr<IMacVm> vm_;
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;
+  std::unique_ptr<MacMenuController> menu_;
+  std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;
   std::unique_ptr<IMacStepPresenter> step_presenter_;
   MacScreen screen_;

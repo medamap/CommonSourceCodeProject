@@ -18,9 +18,11 @@
 #include "mac_shell.hpp"
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
+#include "mac_menu_view.hpp"
 #include "present_host_appkit.hpp"
 
 #include <cstdio>
+#include <memory>
 
 @class MacHostDelegate;
 
@@ -97,11 +99,47 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 
 namespace neo::mac {
 
+// The handler of the menu of the emulator.
+//
+// The menu is a drawing object of the software window system: the pointer
+// selects an item and opens the submenu of an item that has one, and the
+// scroll intent scrolls the items that do not fit in the panel.
+class MacMenuHandler final : public neo::mac::IWsObjectHandler {
+ public:
+  explicit MacMenuHandler(neo::mac::MacMenuController* menu) : menu_(menu) {}
+
+  bool pointer(const neo::mac::MacPointerEvent& event, const std::string& object_id,
+               const std::string& region) override {
+    (void)object_id;
+    (void)region;
+    if (menu_ == nullptr) return false;
+    if (event.phase != neo::mac::MacPointerPhase::Down) return false;
+    const std::string id = menu_->row_at(event.x, event.y);
+    if (id.empty()) return false;
+    menu_->select(id);
+    menu_->open_popup(id);
+    return true;
+  }
+
+  bool scroll(const neo::mac::MacScrollIntent& intent, const std::string& object_id) override {
+    (void)object_id;
+    if (menu_ == nullptr) return false;
+    // The scroll intent is positive up and the offset of the panel grows
+    // down, so the sign of the intent is turned here.
+    menu_->scroll(-intent.dy);
+    return true;
+  }
+
+ private:
+  neo::mac::MacMenuController* menu_ = nullptr;
+};
+
 struct MacMainHost::Impl {
   MacHostState state;
   // The software window system of the host: the object tree and the router
   // that captures and consumes the events of the machine.
   std::unique_ptr<neo::mac::WsObject> event_root;
+  std::unique_ptr<neo::mac::WsObject> menu_object;
   std::unique_ptr<neo::mac::MacEventRouter> router;
   std::unique_ptr<neo::mac::MacAppKitEventLayer> event_layer;
 };
@@ -113,6 +151,7 @@ MacMainHost::~MacMainHost() {
   if (impl_->event_layer) impl_->event_layer->uninstall();
   impl_->event_layer.reset();
   impl_->router.reset();
+  impl_->menu_object.reset();
   impl_->event_root.reset();
   if (state.display_link != nil) {
     if ([state.display_link respondsToSelector:@selector(invalidate)]) {
@@ -223,6 +262,23 @@ Status MacMainHost::open_window() {
     impl_->event_root->set_bounds(
         neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
                   static_cast<std::int32_t>(pixel_height)});
+    // The menu of the emulator is an object of the software window system:
+    // it is drawn on the surface and it takes the pointer and the wheel of
+    // the machine.
+    neo::mac::MacMenuController* menu = state.shell->menu();
+    if (menu != nullptr) {
+      const neo::Rect viewport{0, 0, static_cast<std::int32_t>(pixel_width),
+                               static_cast<std::int32_t>(pixel_height)};
+      const neo::Rect panel =
+          neo::mac::MacMenuController::panel_rect(menu->metrics(), viewport);
+      auto handler = std::make_shared<MacMenuHandler>(menu);
+      auto object = std::unique_ptr<neo::mac::WsObject>(
+          new neo::mac::WsObject("menu", panel, handler.get()));
+      object->set_interactive(true);
+      object->own_handler(handler);
+      impl_->menu_object = std::move(object);
+      impl_->event_root->add_child(std::move(impl_->menu_object));
+    }
   }
   auto layer = neo::mac::MacAppKitEventLayer::create(impl_->router.get());
   if (!layer.status.ok() || !layer.value.has_value()) {

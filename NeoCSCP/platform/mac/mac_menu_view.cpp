@@ -1,0 +1,445 @@
+// The menu of the Mac version.
+//
+// The model of the menu is built by the builder of the GUI
+// (neo::gui::build_menu_view) from the tree of the persistent menu data, and
+// the drawing is done here: the screen of the Mac version is the whole
+// picture, so the menu is a panel of the surface and its items are the
+// drawing objects of the software window system.
+
+#include "mac_menu_view.hpp"
+
+#include "gui/menu_view.hpp"
+#include "mac_menu_data.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace neo::mac {
+namespace {
+
+Status invalid(const char* detail) { return Status{Status::InvalidArgument, detail}; }
+
+// The width of the panel of the menu, in surface pixels.
+std::int32_t panel_width(const MacMenuMetrics& metrics, const Rect& viewport) {
+  if (viewport.width <= 0) return 0;
+  std::int64_t width = static_cast<std::int64_t>(viewport.width) * metrics.panel_width_numerator /
+                       std::max<std::int32_t>(metrics.panel_width_denominator, 1);
+  if (width < metrics.min_panel_width) width = metrics.min_panel_width;
+  if (width > metrics.max_panel_width) width = metrics.max_panel_width;
+  if (width > viewport.width) width = viewport.width;
+  return static_cast<std::int32_t>(width);
+}
+
+// The number of the codepoints of a UTF-8 text.
+std::vector<std::uint32_t> decode(const std::string& text) {
+  std::vector<std::uint32_t> out;
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const auto lead = static_cast<unsigned char>(text[index]);
+    std::uint32_t codepoint = 0;
+    std::size_t length = 0;
+    if (lead < 0x80) {
+      codepoint = lead;
+      length = 1;
+    } else if ((lead & 0xE0) == 0xC0) {
+      codepoint = lead & 0x1Fu;
+      length = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+      codepoint = lead & 0x0Fu;
+      length = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+      codepoint = lead & 0x07u;
+      length = 4;
+    } else {
+      ++index;
+      continue;
+    }
+    if (index + length > text.size()) break;
+    bool valid = true;
+    for (std::size_t offset = 1; offset < length; ++offset) {
+      const auto next = static_cast<unsigned char>(text[index + offset]);
+      if ((next & 0xC0) != 0x80) {
+        valid = false;
+        break;
+      }
+      codepoint = (codepoint << 6) | (next & 0x3Fu);
+    }
+    if (!valid) {
+      ++index;
+      continue;
+    }
+    out.push_back(codepoint);
+    index += length;
+  }
+  return out;
+}
+
+} // namespace
+
+Rect MacMenuController::panel_rect(const MacMenuMetrics& metrics, const Rect& viewport) {
+  const std::int32_t width = panel_width(metrics, viewport);
+  return Rect{viewport.x, viewport.y, width, viewport.height};
+}
+
+// The state of the menu that the builder of the GUI needs.
+struct MacMenuController::Impl {
+  neo::gui::MenuTree tree;
+  // The command state of every command of the tree.
+  std::unordered_map<std::string, bool> enabled;
+  // The children of every node of the tree, in the display order.
+  std::unordered_map<std::string, std::vector<std::string>> children;
+  // The label of every node of the tree.
+  std::unordered_map<std::string, std::string> labels;
+  // The kind of every node of the tree.
+  std::unordered_map<std::string, neo::gui::MenuNodeKind> kinds;
+  // The index of the node of the tree that is the level that is open.
+  std::vector<std::string> level_ids;
+};
+
+MacMenuController::MacMenuController() : impl_(new Impl()) {}
+
+MacMenuController::~MacMenuController() = default;
+
+Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
+    const std::string& font_path, const std::string& locale, std::int32_t pixel_size) {
+  auto atlas = MacFontAtlas::build(font_path, mac_menu_locale_charset(locale), pixel_size);
+  if (!atlas.status.ok()) return Result<std::unique_ptr<MacMenuController>>{atlas.status, std::nullopt};
+  if (!atlas.value.has_value()) {
+    return Result<std::unique_ptr<MacMenuController>>{
+        Status{Status::Unavailable, "the atlas of the menu font is empty"}, std::nullopt};
+  }
+
+  auto controller = std::unique_ptr<MacMenuController>(new MacMenuController());
+  controller->atlas_ = *atlas.value;
+
+  // The tree of the persistent menu data.
+  const auto& nodes = mac_menu_nodes();
+  const auto& roots = mac_menu_root_indices();
+  std::vector<neo::gui::MenuNode> built(nodes.size());
+  for (std::size_t index = 0; index < nodes.size(); ++index) {
+    const MacMenuNodeData& node = nodes[index];
+    built[index].id = node.id;
+    built[index].label = node.label;
+    if (node.kind == MacMenuNodeKind::Popup) {
+      built[index].kind = neo::gui::MenuNodeKind::Popup;
+    } else if (node.kind == MacMenuNodeKind::Separator) {
+      built[index].kind = neo::gui::MenuNodeKind::Separator;
+    } else {
+      built[index].kind = neo::gui::MenuNodeKind::Command;
+      built[index].command = neo::CommandKey{node.command};
+    }
+    controller->impl_->enabled[node.id] = node.enabled;
+    controller->impl_->labels[node.id] = node.label;
+    controller->impl_->kinds[node.id] = built[index].kind;
+  }
+  for (std::size_t index = 0; index < nodes.size(); ++index) {
+    const MacMenuNodeData& node = nodes[index];
+    if (node.parent < 0) continue;
+    controller->impl_->children[nodes[static_cast<std::size_t>(node.parent)].id].push_back(node.id);
+  }
+  // The children are appended in the order of the table, and the table is in
+  // the ordinal order of the proposal.
+  // The tree is built with the children of every node, so the recursion
+  // below walks the table from the leaves to the roots.
+  std::function<neo::gui::MenuNode(const std::string&)> make = [&](const std::string& id) {
+      neo::gui::MenuNode node;
+      const auto found = std::find_if(nodes.begin(), nodes.end(),
+                                       [&](const MacMenuNodeData& item) { return item.id == id; });
+      if (found == nodes.end()) return node;
+      node.id = found->id;
+      node.label = found->label;
+      if (found->kind == MacMenuNodeKind::Popup) {
+        node.kind = neo::gui::MenuNodeKind::Popup;
+      } else if (found->kind == MacMenuNodeKind::Separator) {
+        node.kind = neo::gui::MenuNodeKind::Separator;
+      } else {
+        node.kind = neo::gui::MenuNodeKind::Command;
+        node.command = neo::CommandKey{found->command};
+      }
+      const auto children = controller->impl_->children.find(id);
+      if (children != controller->impl_->children.end()) {
+        for (const auto& child : children->second) node.children.push_back(make(child));
+      }
+      return node;
+  };
+  for (const auto root : roots) {
+    if (root < 0 || static_cast<std::size_t>(root) >= nodes.size()) continue;
+    controller->impl_->tree.roots.push_back(make(nodes[static_cast<std::size_t>(root)].id));
+  }
+
+  return Result<std::unique_ptr<MacMenuController>>{Status{}, std::move(controller)};
+}
+
+void MacMenuController::select(const std::string& id) {
+  if (id.empty()) return;
+  if (impl_->labels.find(id) == impl_->labels.end()) return;
+  selected_id_ = id;
+}
+
+bool MacMenuController::open_popup(const std::string& id) {
+  const auto kind = impl_->kinds.find(id);
+  if (kind == impl_->kinds.end()) return false;
+  if (kind->second != neo::gui::MenuNodeKind::Popup) return false;
+  // The path of the open submenus is a chain: the new submenu is opened
+  // under the one that is open.
+  std::vector<std::string> path;
+  for (const auto& open : open_path_) {
+    const auto children = impl_->children.find(open);
+    if (children == impl_->children.end()) return false;
+    if (std::find(children->second.begin(), children->second.end(), id) == children->second.end()) {
+      return false;
+    }
+    path.push_back(open);
+  }
+  path.push_back(id);
+  open_path_ = path;
+  scroll_offset_ = 0;
+  return true;
+}
+
+void MacMenuController::close_popup() {
+  if (open_path_.empty()) return;
+  open_path_.pop_back();
+  scroll_offset_ = 0;
+}
+
+void MacMenuController::scroll(std::int32_t lines) {
+  scroll_offset_ += lines;
+  if (scroll_offset_ < 0) scroll_offset_ = 0;
+}
+
+std::string MacMenuController::breadcrumb() const {
+  std::string text = "Root";
+  for (const auto& id : open_path_) {
+    const auto label = impl_->labels.find(id);
+    if (label == impl_->labels.end()) continue;
+    text += " > ";
+    text += label->second;
+  }
+  return text;
+}
+
+std::string MacMenuController::row_at(std::int32_t x, std::int32_t y) const {
+  for (const auto& row : rows_) {
+    if (x < row.rect.x || x >= row.rect.x + row.rect.width) continue;
+    if (y < row.rect.y || y >= row.rect.y + row.rect.height) continue;
+    return row.id;
+  }
+  return std::string();
+}
+
+Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation generation,
+                                                                const TextureKey& atlas,
+                                                                const Rect& viewport) const {
+  if (generation == 0) {
+    return Result<std::shared_ptr<const DrawList>>{
+        invalid("the generation of the menu is zero"), std::nullopt};
+  }
+  if (atlas.slot == 0 || atlas.generation != generation) {
+    return Result<std::shared_ptr<const DrawList>>{
+        invalid("the atlas of the menu does not match the surface"), std::nullopt};
+  }
+  if (viewport.width <= 0 || viewport.height <= 0) {
+    return Result<std::shared_ptr<const DrawList>>{
+        invalid("the viewport of the menu is empty"), std::nullopt};
+  }
+
+  const std::int32_t width = panel_width(metrics_, viewport);
+  if (width <= 0) {
+    return Result<std::shared_ptr<const DrawList>>{
+        invalid("the panel of the menu is empty"), std::nullopt};
+  }
+  const Rect panel{viewport.x, viewport.y, width, viewport.height};
+  const Rect crumb{viewport.x, viewport.y, width, metrics_.breadcrumb_height};
+  const Rect items{viewport.x, viewport.y + metrics_.breadcrumb_height, width,
+                   viewport.height - metrics_.breadcrumb_height};
+  if (items.height <= 0) {
+    return Result<std::shared_ptr<const DrawList>>{
+        invalid("the panel of the menu has no room for the items"), std::nullopt};
+  }
+
+  // The snapshot of the command state: every command of the tree has an
+  // entry, as the builder of the GUI requires.
+  neo::gui::CommandStateSnapshot snapshot;
+  snapshot.generation = generation;
+  for (const auto& entry : impl_->enabled) {
+    neo::gui::MenuStateEntry state;
+    state.node_id = entry.first;
+    state.state.enabled = entry.second;
+    snapshot.entries.push_back(state);
+  }
+
+  // The builder of the GUI needs a viewport that holds every row of the
+  // model: the roots and the rows of the open submenus.
+  std::int64_t model_rows = static_cast<std::int64_t>(impl_->tree.roots.size());
+  for (const auto& id : open_path_) {
+    const auto children = impl_->children.find(id);
+    if (children == impl_->children.end()) continue;
+    model_rows += static_cast<std::int64_t>(children->second.size());
+  }
+  const std::int32_t model_height =
+      static_cast<std::int32_t>(std::min<std::int64_t>(
+          model_rows * metrics_.row_height + static_cast<std::int64_t>(open_path_.size()) * metrics_.row_height,
+          1 << 20));
+
+  neo::gui::MenuPaintPolicy policy;
+  policy.generation = generation;
+  policy.viewport = Rect{viewport.x, viewport.y, width, model_height};
+  policy.row_height = metrics_.row_height;
+  policy.popup_gap = 0;
+  policy.mark_width = metrics_.mark_width;
+  policy.atlas = atlas;
+  policy.background = colors_.panel;
+  policy.selected = colors_.selected;
+  policy.foreground = colors_.foreground;
+  policy.disabled = colors_.disabled;
+  policy.mark = colors_.hierarchy;
+  policy.separator = colors_.separator;
+  policy.clip = panel;
+
+  // The selection is only passed to the builder when the item is in the
+  // model: the builder rejects a selection that is not visible.
+  std::optional<std::string> selected;
+  if (!selected_id_.empty() && impl_->labels.find(selected_id_) != impl_->labels.end()) {
+    bool visible = false;
+    for (const auto& root : impl_->tree.roots) {
+      if (root.id == selected_id_) visible = true;
+      const auto children = impl_->children.find(root.id);
+      if (children == impl_->children.end()) continue;
+      for (const auto& child : children->second) {
+        if (child == selected_id_) visible = true;
+      }
+    }
+    for (const auto& open : open_path_) {
+      const auto children = impl_->children.find(open);
+      if (children == impl_->children.end()) continue;
+      for (const auto& child : children->second) {
+        if (child == selected_id_) visible = true;
+      }
+    }
+    if (visible) selected = selected_id_;
+  }
+  const auto model = neo::gui::build_menu_view(impl_->tree, snapshot, policy, open_path_, selected);
+  if (!model.status.ok() || !model.value.has_value()) {
+    return Result<std::shared_ptr<const DrawList>>{
+        model.status.ok() ? Status{Status::Unavailable, "the model of the menu is empty"}
+                           : model.status,
+        std::nullopt};
+  }
+  const neo::gui::GuiMenuModel& gui = *model.value;
+
+  // The level that is open: the rows of the depth of the open path.
+  const auto depth = static_cast<std::uint32_t>(open_path_.size());
+  std::vector<const neo::gui::GuiMenuRow*> level;
+  for (const auto& row : gui.rows) {
+    if (row.depth == depth) level.push_back(&row);
+  }
+
+  // The scroll of the panel: the offset is clamped to the content.
+  const std::int64_t content = static_cast<std::int64_t>(level.size()) * metrics_.row_height;
+  const std::int32_t max_offset =
+      content > items.height ? static_cast<std::int32_t>(content - items.height) : 0;
+  const std::int32_t offset = std::min(scroll_offset_, max_offset);
+  scroll_offset_ = offset;
+
+  // The draw list.
+  auto list = std::make_shared<DrawList>();
+  list->layout_generation = generation;
+  list->commands.push_back({DrawKind::FillRect, panel, {}, {}, Sampling::Nearest, colors_.panel, {}});
+  list->commands.push_back({DrawKind::PushClip, panel, {}, {}, Sampling::Nearest, {}, {}});
+  list->commands.push_back(
+      {DrawKind::FillRect, crumb, {}, {}, Sampling::Nearest, colors_.breadcrumb, {}});
+
+  const std::int32_t baseline = metrics_.row_height - (atlas_->line_height() - atlas_->ascent());
+
+  // The text of one run: the glyphs of the atlas, placed on the pen.
+  const auto text_run = [&](const std::string& text, std::int32_t x, std::int32_t y,
+                            PackedRgba8 tint) {
+    DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
+    std::int32_t pen = x;
+    for (const auto codepoint : decode(text)) {
+      const MacFontGlyph& glyph = atlas_->glyph(codepoint);
+      if (glyph.source.width <= 0 || glyph.source.height <= 0) {
+        pen += 8;
+        continue;
+      }
+      const Rect destination{pen + glyph.offset_left, y + baseline - glyph.offset_up,
+                             glyph.source.width, glyph.source.height};
+      run.glyphs.push_back({atlas, glyph.source, destination, tint});
+      pen += glyph.advance;
+    }
+    list->commands.push_back(std::move(run));
+  };
+
+  // The breadcrumb: the path that is open, in the colour of the hierarchy.
+  text_run(breadcrumb(), viewport.x + metrics_.mark_width, viewport.y, colors_.hierarchy);
+
+  // The items of the level that is open.
+  rows_.clear();
+  for (std::size_t index = 0; index < level.size(); ++index) {
+    const neo::gui::GuiMenuRow& row = *level[index];
+    const std::int32_t top = items.y + static_cast<std::int32_t>(index) * metrics_.row_height - offset;
+    if (top + metrics_.row_height <= items.y) continue;
+    if (top >= items.y + items.height) break;
+
+    const bool hierarchy = row.kind == neo::gui::MenuNodeKind::Popup;
+    const bool enabled = row.kind != neo::gui::MenuNodeKind::Command || row.state.enabled;
+    const bool selected = gui.selected_id.has_value() && *gui.selected_id == row.id;
+    const Rect rect{items.x, top, items.width - metrics_.scrollbar_width, metrics_.row_height};
+
+    MacMenuRowInfo info;
+    info.id = row.id;
+    info.label = row.label;
+    info.hierarchy = hierarchy;
+    info.enabled = enabled;
+    info.depth = row.depth;
+    info.rect = rect;
+    rows_.push_back(info);
+
+    list->commands.push_back(
+        {DrawKind::FillRect, rect, {}, {}, Sampling::Nearest,
+         selected ? colors_.selected : colors_.panel, {}});
+    if (row.kind == neo::gui::MenuNodeKind::Separator) {
+      const Rect line{rect.x, rect.y + rect.height / 2, rect.width, 1};
+      list->commands.push_back(
+          {DrawKind::FillRect, line, {}, {}, Sampling::Nearest, colors_.separator, {}});
+      continue;
+    }
+    // The colour of the label: the selection wins, then the grey of an item
+    // that is not available, then the yellow of the hierarchy.
+    PackedRgba8 tint = colors_.foreground;
+    if (!selected) {
+      if (!enabled) tint = colors_.disabled;
+      else if (hierarchy) tint = colors_.hierarchy;
+    }
+    const std::string label = hierarchy ? "> " + row.label : row.label;
+    text_run(label, rect.x + metrics_.mark_width, rect.y, tint);
+  }
+
+  // The scroll bar: it is drawn when the items do not fit in the panel.
+  if (max_offset > 0) {
+    const Rect track{items.x + items.width - metrics_.scrollbar_width, items.y,
+                     metrics_.scrollbar_width, items.height};
+    list->commands.push_back(
+        {DrawKind::FillRect, track, {}, {}, Sampling::Nearest, colors_.scrollbar_track, {}});
+    const std::int64_t thumb = static_cast<std::int64_t>(items.height) * items.height / content;
+    const std::int32_t travel = items.height - static_cast<std::int32_t>(thumb);
+    const std::int32_t position =
+        max_offset > 0 ? static_cast<std::int32_t>(static_cast<std::int64_t>(travel) * offset / max_offset)
+                       : 0;
+    const Rect thumb_rect{track.x, track.y + position, track.width, static_cast<std::int32_t>(thumb)};
+    list->commands.push_back(
+        {DrawKind::FillRect, thumb_rect, {}, {}, Sampling::Nearest, colors_.scrollbar_thumb, {}});
+  }
+
+  list->commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});
+  return Result<std::shared_ptr<const DrawList>>{Status{}, list};
+}
+
+} // namespace neo::mac

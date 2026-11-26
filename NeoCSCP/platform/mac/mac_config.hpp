@@ -23,6 +23,16 @@ struct MacShellConfig {
   std::uint32_t window_height = 0;
   // True when the window covers the whole screen.
   bool fullscreen = true;
+  // True when the menu of the emulator is drawn on the surface.
+  bool menu_enabled = true;
+  // The path of the font file of the menu.  DotGothic16 is the font of the
+  // menu; the path is the path of the file of the port.
+  std::string menu_font_path = "persistent/font/dotgothic16/DotGothic16-Regular.ttf";
+  // The locale of the menu.  The locale names the character set of the font
+  // atlas of the menu.
+  std::string menu_locale = "en";
+  // The size of the em box of the font of the menu, in pixels.
+  std::uint32_t menu_pixel_size = 16;
 };
 
 // Reads the configuration of the shell from `path`.

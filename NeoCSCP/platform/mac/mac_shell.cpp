@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 
 namespace neo::mac {
 namespace {
@@ -59,6 +60,60 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 
  private:
   MacScreen* screen_ = nullptr;
+};
+
+// The provider of the draw list of the GUI.
+//
+// The provider is called by the screen layer after the backend is open.  It
+// uploads the texture of the font atlas of the menu when the backend was
+// reopened, and it builds the draw list of the menu for the generation of
+// the surface.
+class MacMenuProvider {
+ public:
+  MacMenuProvider(MacMenuController* menu, MacScreen* screen)
+      : menu_(menu), screen_(screen) {}
+
+  Result<std::shared_ptr<const DrawList>> operator()(Generation generation) {
+    if (menu_ == nullptr || screen_ == nullptr) {
+      return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
+    }
+    const auto metrics = screen_->metrics();
+    if (!metrics.status.ok() || !metrics.value.has_value()) {
+      return Result<std::shared_ptr<const DrawList>>{metrics.status, std::nullopt};
+    }
+    // The texture of the atlas belongs to the generation of the backend: it
+    // is uploaded again when the backend was reopened.
+    if (atlas_generation_ != generation) {
+      const MacFontAtlas& atlas = menu_->atlas();
+      ImageView image{PixelFormat::Rgba8888, atlas.width(), atlas.height(),
+                      atlas.width() * 4,
+                      Bytes{atlas.pixels().data(), atlas.pixels().size()}};
+      const auto uploaded = screen_->upload_texture(image);
+      if (!uploaded.status.ok() || !uploaded.value.has_value()) {
+        return Result<std::shared_ptr<const DrawList>>{
+            uploaded.status.ok() ? Status{Status::Unavailable, "the atlas of the menu is empty"}
+                                 : uploaded.status,
+            std::nullopt};
+      }
+      atlas_ = *uploaded.value;
+      atlas_generation_ = generation;
+    }
+    const Rect viewport{0, 0, static_cast<std::int32_t>(metrics.value->width_px),
+                        static_cast<std::int32_t>(metrics.value->height_px)};
+    const auto list = menu_->draw(generation, atlas_, viewport);
+    if (!list.status.ok() || !list.value.has_value()) {
+      return Result<std::shared_ptr<const DrawList>>{
+          list.status.ok() ? Status{Status::Unavailable, "the menu has no draw list"} : list.status,
+          std::nullopt};
+    }
+    return list;
+  }
+
+ private:
+  MacMenuController* menu_ = nullptr;
+  MacScreen* screen_ = nullptr;
+  TextureKey atlas_{};
+  Generation atlas_generation_ = 0;
 };
 
 } // namespace
@@ -208,6 +263,25 @@ Status MacShell::initialize() {
   screen_config.fullscreen_stretch = FullscreenStretch::Fill;
   screen_config.host_window_width = width;
   screen_config.host_window_height = height;
+  // The menu of the emulator.  The menu is optional: when the font of the
+  // menu cannot be read, the shell keeps running without it and the reason
+  // is kept for the report of the host.
+  menu_error_.clear();
+  menu_.reset();
+  if (config_.menu_enabled) {
+    auto menu = MacMenuController::create(config_.menu_font_path, config_.menu_locale,
+                                          static_cast<std::int32_t>(config_.menu_pixel_size));
+    if (menu.status.ok() && menu.value.has_value()) {
+      menu_ = std::move(*menu.value);
+    } else {
+      menu_error_ = menu.status.detail;
+    }
+  }
+  if (menu_ != nullptr) {
+    auto provider = std::make_shared<MacMenuProvider>(menu_.get(), &screen_);
+    screen_config.gui_provider = [provider](Generation generation) { return (*provider)(generation); };
+  }
+
   const Status configured = chain_->configure_screen(&screen_config);
   if (!configured.ok()) return configured;
   const Status screen_status = screen_.initialize(screen_config);
