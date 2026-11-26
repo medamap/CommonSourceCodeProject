@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_config.hpp"
+#include "mac_step.hpp"
 #include "mac_vm.hpp"
 #include "neo/render.hpp"
 
@@ -42,6 +43,14 @@ struct MacShellOptions {
   bool fullscreen = true;
   // Optional. The geometry of the host window.
   const IMacHostGeometry* geometry = nullptr;
+  // Optional. The clock of the step boundary. The clock of the system is
+  // used when it is missing. The verification harness puts a manual clock
+  // here, so the timing of the step is measurable.
+  IMacClock* clock = nullptr;
+
+  // Optional. The hooks of the step boundary. The hooks are called at the
+  // opening and at the closing of every frame boundary.
+  IMacStepHooks* hooks = nullptr;
 };
 
 // Reads the options of the shell from the command line.
@@ -93,7 +102,36 @@ class MacShell {
 
   // The step hook of the shell: it advances the VM by one frame and presents
   // the frame of the VM. The display synchronization calls it once per tick.
+  //
+  // The hook is the step of the stepper (mac_step.cpp): the VM drive, the
+  // frame boundary, the speed control and the control plane are all inside
+  // the step.
   Status step();
+
+  // The stepper of the shell: the step based main loop of the Mac version.
+  // It is null until the initialization path ran.
+  const MacStepper* stepper() const { return stepper_.get(); }
+
+  // The inbox of the step: the messages of the host, read at the opening of
+  // the frame boundary.
+  MacMessageQueue* inbox();
+
+  // The outbox of the step: the messages of the step, written at the closing
+  // of the frame boundary.
+  MacMessageQueue* outbox();
+
+  // The speed control of the step: the real time tracking or the full speed.
+  MacSpeedMode speed_mode() const;
+  void set_speed_mode(MacSpeedMode mode);
+
+  // The number of frames the VM ran in the steps of the shell.
+  std::uint64_t frame_count() const;
+
+  // The number of frames the speed control skipped.
+  std::uint64_t skipped_frames() const;
+
+  // The virtual time of the machine, in milliseconds.
+  std::uint64_t virtual_ms() const;
 
   // Releases the VM and the render chain. The shell can be initialized again
   // after the shutdown.
@@ -135,6 +173,9 @@ class MacShell {
   MacShellConfig config_{};
   std::unique_ptr<IMacVm> vm_;
   std::unique_ptr<MacRenderSwitch> chain_;
+  std::unique_ptr<MacStepper> stepper_;
+  std::unique_ptr<IMacStepVm> step_vm_;
+  std::unique_ptr<IMacStepPresenter> step_presenter_;
   MacScreen screen_;
   MacContinuity continuity_;
   std::vector<MacInitStep> init_trace_;

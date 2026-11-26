@@ -68,6 +68,22 @@ class MacMainHost {
   // The number of steps of the shell that failed.
   std::uint64_t step_failures() const;
 
+  // The number of frames the VM ran in the steps of the shell.
+  //
+  // The counter is driven by the display synchronization: every tick of the
+  // display synchronization runs one step of the shell.
+  std::uint64_t frame_count() const;
+
+  // The number of frames the speed control of the step skipped.
+  std::uint64_t skipped_frames() const;
+
+  // Puts a message of the control plane into the inbox of the step.
+  //
+  // The inbox is read at the opening of the frame boundary, so the message is
+  // served by the step that follows. Returns false when the shell has no step
+  // or when the message has no topic.
+  bool push_control_message(const std::string& topic, const std::string& payload);
+
   // The shell of the host.
   MacShell* shell() const;
 

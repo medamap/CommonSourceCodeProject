@@ -11,6 +11,56 @@ namespace {
 
 Status invalid(const std::string& detail) { return Status{Status::InvalidArgument, detail}; }
 
+// The VM of the shell seen by the step boundary.
+//
+// The adapter drives the VM of the shell by one frame and reports the timing
+// of the machine when the VM implements IMacFrameTiming.
+class MacStepVmAdapter final : public IMacStepVm {
+ public:
+  explicit MacStepVmAdapter(IMacVm* vm) : vm_(vm) {}
+
+  Status run_frame() override {
+    if (vm_ == nullptr) return {Status::InvalidArgument, "the step has no VM"};
+    return vm_->step();
+  }
+
+  std::uint32_t frame_interval() const override {
+    if (vm_ == nullptr) return 0;
+    const auto* timing = dynamic_cast<const IMacFrameTiming*>(vm_);
+    return timing != nullptr ? timing->frame_interval() : 0;
+  }
+
+  std::uint32_t frame_rate() const override {
+    if (vm_ == nullptr) return 0;
+    const auto* timing = dynamic_cast<const IMacFrameTiming*>(vm_);
+    return timing != nullptr ? timing->frame_rate() : 0;
+  }
+
+ private:
+  IMacVm* vm_ = nullptr;
+};
+
+// The screen layer of the shell seen by the step boundary.
+//
+// The presenter of the step boundary shows the frame of the VM through the
+// screen layer of the shell.
+class MacStepPresenterAdapter final : public IMacStepPresenter {
+ public:
+  explicit MacStepPresenterAdapter(MacScreen* screen) : screen_(screen) {}
+
+  Status present_frame() override {
+    if (screen_ == nullptr) return {Status::InvalidArgument, "the step has no presenter"};
+    return screen_->draw_screen();
+  }
+
+  std::uint64_t presented_frames() const override {
+    return screen_ != nullptr ? screen_->presented_frames() : 0;
+  }
+
+ private:
+  MacScreen* screen_ = nullptr;
+};
+
 } // namespace
 
 const char* to_string(MacInitStep step) {
@@ -113,6 +163,7 @@ Status MacShell::initialize() {
   step_count_ = 0;
   last_error_.clear();
   initialized_ = false;
+  stepper_.reset();
 
   // 1. The configuration of the shell.
   std::string error;
@@ -162,6 +213,19 @@ Status MacShell::initialize() {
   const Status screen_status = screen_.initialize(screen_config);
   if (!screen_status.ok()) return screen_status;
 
+  // 4. The stepper: the step based main loop of the Mac version.
+  //
+  // The stepper is the whole main loop of one frame. It owns no loop: the
+  // display synchronization of the host calls its step once per tick.
+  step_vm_ = std::unique_ptr<IMacStepVm>(new MacStepVmAdapter(vm_.get()));
+  step_presenter_ = std::unique_ptr<IMacStepPresenter>(new MacStepPresenterAdapter(&screen_));
+  MacStepper::Deps stepper_deps;
+  stepper_deps.vm = step_vm_.get();
+  stepper_deps.presenter = step_presenter_.get();
+  stepper_deps.clock = options_.clock;
+  stepper_deps.hooks = options_.hooks;
+  stepper_ = std::unique_ptr<MacStepper>(new MacStepper(stepper_deps));
+
   init_trace_.push_back(MacInitStep::Render);
   initialized_ = true;
   return Status{};
@@ -171,23 +235,55 @@ Status MacShell::step() {
   if (!initialized_) {
     return {Status::InvalidArgument, "the shell is not initialized"};
   }
-  const Status vm_status = vm_->step();
-  if (!vm_status.ok()) {
-    last_error_ = vm_status.detail;
-    return vm_status;
+  if (stepper_ == nullptr) {
+    return {Status::InvalidArgument, "the shell has no stepper"};
   }
-  const Status draw_status = screen_.draw_screen();
-  if (!draw_status.ok()) {
-    last_error_ = draw_status.detail;
-    return draw_status;
+  // The step of the stepper is the whole main loop of one frame: the VM is
+  // driven, the frame boundary is crossed, the speed control decides whether
+  // the frame is presented, and the control plane is served.
+  const Status status = stepper_->step();
+  if (!status.ok()) {
+    last_error_ = status.detail;
+    return status;
   }
   last_error_.clear();
   ++step_count_;
   return Status{};
 }
 
+MacMessageQueue* MacShell::inbox() {
+  return stepper_ != nullptr ? &stepper_->inbox() : nullptr;
+}
+
+MacMessageQueue* MacShell::outbox() {
+  return stepper_ != nullptr ? &stepper_->outbox() : nullptr;
+}
+
+MacSpeedMode MacShell::speed_mode() const {
+  return stepper_ != nullptr ? stepper_->speed_mode() : MacSpeedMode::RealTime;
+}
+
+void MacShell::set_speed_mode(MacSpeedMode mode) {
+  if (stepper_ != nullptr) stepper_->set_speed_mode(mode);
+}
+
+std::uint64_t MacShell::frame_count() const {
+  return stepper_ != nullptr ? stepper_->frame_count() : 0;
+}
+
+std::uint64_t MacShell::skipped_frames() const {
+  return stepper_ != nullptr ? stepper_->skipped_frames() : 0;
+}
+
+std::uint64_t MacShell::virtual_ms() const {
+  return stepper_ != nullptr ? stepper_->virtual_ms() : 0;
+}
+
 Status MacShell::shutdown() {
   Status result;
+  stepper_.reset();
+  step_vm_.reset();
+  step_presenter_.reset();
   if (screen_.initialized()) {
     const Status released = screen_.release();
     if (!released.ok()) result = released;

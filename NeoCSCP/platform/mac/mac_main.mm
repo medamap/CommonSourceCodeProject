@@ -283,6 +283,28 @@ std::uint64_t MacMainHost::display_sync_ticks() const { return impl_->state.tick
 
 std::uint64_t MacMainHost::step_failures() const { return impl_->state.step_failures; }
 
+std::uint64_t MacMainHost::frame_count() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->frame_count() : 0;
+}
+
+std::uint64_t MacMainHost::skipped_frames() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->skipped_frames() : 0;
+}
+
+bool MacMainHost::push_control_message(const std::string& topic,
+                                        const std::string& payload) {
+  MacShell* shell = impl_->state.shell.get();
+  if (shell == nullptr) return false;
+  MacMessageQueue* inbox = shell->inbox();
+  if (inbox == nullptr) return false;
+  MacControlMessage message;
+  message.topic = topic;
+  message.payload = payload;
+  return inbox->push(std::move(message));
+}
+
 MacShell* MacMainHost::shell() const { return impl_->state.shell.get(); }
 
 } // namespace neo::mac

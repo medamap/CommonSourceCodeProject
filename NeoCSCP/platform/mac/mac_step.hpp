@@ -1,0 +1,285 @@
+#pragma once
+
+#include "neo/types.hpp"
+
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+
+namespace neo::mac {
+
+// The clock of the step boundary.
+//
+// The step boundary asks the clock for the time of the machine. The
+// production build uses the steady clock of the system; the verification
+// harness uses a manual clock, so the timing of the step is measurable and
+// reproducible.
+class IMacClock {
+ public:
+  virtual ~IMacClock() = default;
+
+  // The time of the machine in milliseconds. The origin is arbitrary, but the
+  // values must never go backwards.
+  virtual std::uint64_t now_ms() const = 0;
+};
+
+// The steady clock of the system.
+//
+// The origin is the start of the process, so the values are small and the
+// arithmetic of the step boundary stays inside 64 bits for a long time.
+class MacSystemClock final : public IMacClock {
+ public:
+  std::uint64_t now_ms() const override;
+};
+
+// The speed control of the step boundary.
+//
+// The two modes are the two states of the timing control of the core:
+//
+//   * RealTime follows the real time of the machine. A frame that is due is
+//     presented, a frame the machine is late for is skipped. The rule is the
+//     one of the timing control of src/win32/winmain.cpp and of the main loop
+//     of src/Android/android_main.cpp.
+//   * FullSpeed drops the real time tracking: every frame the host asks for is
+//     presented. The rule is the one of config.full_speed of the core.
+enum class MacSpeedMode {
+  RealTime,
+  FullSpeed,
+};
+
+// The name of a speed mode.
+const char* to_string(MacSpeedMode mode);
+
+// The message of the control plane.
+//
+// The control plane is the seam of the tickets that sit on the step boundary:
+// the host puts its messages into the inbox of the step, the step puts the
+// messages it produced into the outbox.
+struct MacControlMessage {
+  // The subject of the message.
+  std::string topic;
+  // The body of the message. The format is the one of the control plane.
+  std::string payload;
+};
+
+// The queue of the control plane.
+//
+// The inbox carries the messages of the host to the step, the outbox carries
+// the messages of the step to the host. Both are drained and filled at the
+// boundary of the frame, never inside it.
+class MacMessageQueue {
+ public:
+  // Appends a message to the queue. Returns false when the message has no
+  // topic.
+  bool push(MacControlMessage message);
+
+  // Takes the oldest message of the queue. Returns false when the queue is
+  // empty.
+  bool pop(MacControlMessage* message);
+
+  // The number of messages in the queue.
+  std::size_t size() const { return messages_.size(); }
+
+  // True when the queue holds no message.
+  bool empty() const { return messages_.empty(); }
+
+  // Drops every message of the queue.
+  void clear() { messages_.clear(); }
+
+ private:
+  std::deque<MacControlMessage> messages_;
+};
+
+// The state of one frame boundary.
+//
+// The frame describes the single frame the step drove: its number, the time
+// of the machine when the boundary was entered, the virtual time the machine
+// had at the end of the frame and the decision of the speed control.
+struct MacStepFrame {
+  // The number of the frame. The first frame of a stepper is 1.
+  std::uint64_t index = 0;
+  // The time of the machine when the boundary was entered.
+  std::uint64_t now_ms = 0;
+  // The virtual time of the machine at the end of the frame.
+  std::uint64_t virtual_ms = 0;
+  // True when the frame was presented.
+  bool presented = false;
+  // True when the frame was skipped.
+  bool skipped = false;
+  // The speed control that was in charge.
+  MacSpeedMode mode = MacSpeedMode::RealTime;
+};
+
+// The hooks of the step boundary.
+//
+// The hooks are called at the boundary of the frame: the frame is opened
+// before the VM runs and closed after the frame was presented. The inbox is
+// handed to the hook at the opening, the outbox at the closing. They are the
+// points where the control plane is served.
+class IMacStepHooks {
+ public:
+  virtual ~IMacStepHooks() = default;
+
+  // The hook at the opening of the frame boundary. The inbox of the step is
+  // handed to the hook here: the host messages are read here.
+  virtual void on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) = 0;
+
+  // The hook at the closing of the frame boundary. The outbox of the step is
+  // handed to the hook here: the messages of the frame are read here.
+  virtual void on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) = 0;
+};
+
+// The VM the step boundary drives.
+//
+// The step boundary drives the VM by one frame per step. The VM of the
+// Mac shell (IMacVm) is adapted to this interface by the shell
+// (mac_shell.cpp).
+class IMacStepVm {
+ public:
+  virtual ~IMacStepVm() = default;
+
+  // Advances the VM by one frame.
+  virtual Status run_frame() = 0;
+
+  // The duration of one frame of the machine, in 1/1024 of a millisecond.
+  // Zero means the VM does not report its own timing.
+  virtual std::uint32_t frame_interval() const { return 0; }
+
+  // The rate of the frames of the machine. Zero means the VM does not report
+  // its own timing.
+  virtual std::uint32_t frame_rate() const { return 0; }
+};
+
+// The timing of the frames of the machine.
+//
+// The core reports the duration of a frame in 1/1024 of a millisecond
+// (emu->get_frame_interval of src/win32/winmain.cpp) and the rate of the
+// frames of the machine (emu->get_frame_rate). A VM that implements this
+// interface hands its own timing to the step boundary; a VM that does not
+// leaves the step boundary with the timing it was configured with.
+class IMacFrameTiming {
+ public:
+  virtual ~IMacFrameTiming() = default;
+
+  virtual std::uint32_t frame_interval() const = 0;
+  virtual std::uint32_t frame_rate() const = 0;
+};
+
+// The presenter of the step boundary.
+//
+// The presenter shows the current frame of the VM. The screen layer of the
+// Mac shell (MacScreen) is adapted to this interface by the shell
+// (mac_shell.cpp).
+class IMacStepPresenter {
+ public:
+  virtual ~IMacStepPresenter() = default;
+
+  // Presents the current frame of the VM.
+  virtual Status present_frame() = 0;
+
+  // The number of frames presented so far.
+  virtual std::uint64_t presented_frames() const { return 0; }
+};
+
+// The stepper: the step based main loop of the Mac version.
+//
+// The stepper owns no loop. Its step() is the whole main loop of one frame:
+//
+//   1. the boundary opens: the hooks are called and the inbox is served,
+//   2. the VM is driven by one frame,
+//   3. the speed control decides whether the frame is presented or skipped,
+//   4. the frame is presented,
+//   5. the boundary closes: the outbox is filled and the hooks are called.
+//
+// The display synchronization of the host calls step() once per tick. The
+// timing rules are the ones of the main loop of src/win32/winmain.cpp and of
+// src/Android/android_main.cpp, moved to the boundary of the frame and with
+// the sleep of the loop left out: the display synchronization of the host
+// paces the steps.
+//
+// The real time tracking accumulates the virtual time of the machine and
+// advances the deadline of the next presentation with it. A frame the machine
+// is not due for yet is skipped, a frame that is due is presented. The full
+// speed mode drops the tracking: every frame the host asks for is presented.
+class MacStepper {
+ public:
+  // The dependencies of the stepper.
+  struct Deps {
+    // Required. The VM the step drives.
+    IMacStepVm* vm = nullptr;
+    // Required. The presenter that shows the frame.
+    IMacStepPresenter* presenter = nullptr;
+    // Optional. The clock of the step. The system clock is used when it is
+    // missing.
+    IMacClock* clock = nullptr;
+    // Optional. The hooks of the step boundary.
+    IMacStepHooks* hooks = nullptr;
+    // The duration of one frame of the machine in 1/1024 of a millisecond,
+    // used when the VM does not report its own timing. The default is the
+    // duration of a frame of a 60 Hz machine.
+    std::uint32_t frame_interval = 17066;
+    // The rate of the frames of the machine, used when the VM does not report
+    // its own timing.
+    std::uint32_t frame_rate = 60;
+  };
+
+  explicit MacStepper(const Deps& deps);
+
+  // Drives one frame of the VM and crosses the frame boundary once.
+  //
+  // The call returns when the frame is done. The host calls it from its
+  // display synchronization: the stepper never calls itself and never waits.
+  Status step();
+
+  // The inbox of the step: the messages of the host, read at the opening of
+  // the frame boundary.
+  MacMessageQueue& inbox() { return inbox_; }
+
+  // The outbox of the step: the messages of the step, written at the closing
+  // of the frame boundary.
+  MacMessageQueue& outbox() { return outbox_; }
+
+  // The speed control of the step.
+  MacSpeedMode speed_mode() const { return mode_; }
+  void set_speed_mode(MacSpeedMode mode) { mode_ = mode; }
+
+  // The number of frames the VM ran.
+  std::uint64_t frame_count() const { return frame_count_; }
+
+  // The number of frames the step presented.
+  std::uint64_t presented_frames() const { return presented_frames_; }
+
+  // The number of frames the step skipped.
+  std::uint64_t skipped_frames() const { return skipped_frames_; }
+
+  // The virtual time of the machine, in milliseconds.
+  std::uint64_t virtual_ms() const { return virtual_ms_; }
+
+  // The frame of the last step.
+  const MacStepFrame& last_frame() const { return last_frame_; }
+
+ private:
+  // The decision of the speed control for one frame.
+  bool decide(std::uint64_t now_ms);
+
+  Deps deps_{};
+  IMacClock* clock_ = nullptr;
+  MacSpeedMode mode_ = MacSpeedMode::RealTime;
+  MacMessageQueue inbox_{};
+  MacMessageQueue outbox_{};
+  MacStepFrame last_frame_{};
+  std::uint64_t frame_count_ = 0;
+  std::uint64_t presented_frames_ = 0;
+  std::uint64_t skipped_frames_ = 0;
+  std::uint64_t virtual_ms_ = 0;
+  // The deadline of the next presentation, in the milliseconds of the clock.
+  std::uint64_t deadline_ = 0;
+  bool has_deadline_ = false;
+  // The remainder of the duration of a frame, in 1/1024 of a millisecond.
+  std::uint32_t accum_ = 0;
+  // The number of frames skipped since the last presentation.
+  std::uint32_t skip_run_ = 0;
+};
+
+} // namespace neo::mac
