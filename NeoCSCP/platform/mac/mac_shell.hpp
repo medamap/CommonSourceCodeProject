@@ -38,6 +38,11 @@ class IMacHostGeometry {
 struct MacShellOptions {
   // Path of the configuration file of the shell. Empty means the defaults.
   std::string config_path;
+  // Optional directory holding `{machine}.ini` (defaults to the directory of
+  // `config_path` when empty).
+  std::string machine_config_dir;
+  // Optional explicit `{machine}.ini` path overriding directory + machine name.
+  std::string machine_config_path;
   // The machine the shell runs. Empty means the machine of the configuration.
   std::string machine;
   // The size of the window in pixels when the configuration names none and
@@ -252,6 +257,17 @@ class MacShell {
   IMacVm* vm() { return vm_.get(); }
   const IMacVm* vm() const { return vm_.get(); }
 
+  // Access to the M4-generated core config seam when the VM implements IMacVmConfig.
+  IMacVmConfig* vm_config() { return vm_config_; }
+  const IMacVmConfig* vm_config() const { return vm_config_; }
+
+  // Resolved `{machine}.ini` path bound to this shell (empty when in-memory only).
+  const std::string& machine_config_path() const { return machine_ini_path_; }
+
+  // Persists the active machine configuration (M4-generated core config +
+  // frontend-only menu config) to `machine_config_path()`.
+  Status save_machine_config();
+
  private:
   struct GuiOverlayState;
   MacShell();
@@ -263,6 +279,8 @@ class MacShell {
   MacSurfacePolicy surface_policy_{};
   FilterSettings filter_settings_{};
   std::unique_ptr<IMacVm> vm_;
+  IMacVmConfig* vm_config_ = nullptr;
+  std::string machine_ini_path_;
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;
   std::unique_ptr<MacMenuController> menu_;

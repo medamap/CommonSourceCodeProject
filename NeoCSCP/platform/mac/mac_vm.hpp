@@ -4,6 +4,7 @@
 #include "osd_screen.hpp"
 #include "neo/render.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -51,6 +52,55 @@ class IMacVmState {
   // and refreshes the VM framebuffer snapshot to match the restored state.
   virtual Status load_state_from_file(const std::string& file_path) = 0;
 };
+
+// Optional core config capability of a Mac VM backend (TEM-0094).
+//
+// Backends that wrap the core EMU and link the M4 persistent-pipeline
+// generated config.cpp/config.h implement this interface alongside IMacVm so
+// the Mac shell and menu actions read/write the generated `config_t config`
+// and persist `{machine}.ini` through generated `load_config()`/`save_config()`
+// without coupling shell/menu translation units to core headers.
+class IMacVmConfig {
+ public:
+  virtual ~IMacVmConfig() = default;
+
+  // Core machine configuration identifier (e.g. "x1turbo") used for `{machine}.ini`.
+  virtual std::string config_name() const = 0;
+
+  // True when the VM backend was built with the M4 generated config.cpp/config.h.
+  virtual bool uses_generated_config() const = 0;
+
+  // Currently bound `{machine}.ini` path (empty when running in memory only).
+  virtual std::string config_file_path() const = 0;
+
+  // Loads `{machine}.ini` through generated `load_config()` and applies it to
+  // the running core EMU (`update_config()`).
+  virtual Status load_core_config(const std::string& path) = 0;
+
+  // Saves core `config` to `{machine}.ini` through generated `save_config()`.
+  virtual Status save_core_config(const std::string& path) const = 0;
+
+  // Reads or writes an integer/boolean field of core `config_t` by canonical name.
+  virtual bool read_core_config_int(const std::string& field,
+                                    std::int32_t* value) const = 0;
+  virtual bool write_core_config_int(const std::string& field,
+                                     std::int32_t value) = 0;
+
+  // Reads or writes a string field of core `config_t` by canonical name.
+  virtual bool read_core_config_string(const std::string& field,
+                                       std::string* value) const = 0;
+  virtual bool write_core_config_string(const std::string& field,
+                                        const std::string& value) = 0;
+
+  // Propagates in-memory core `config` changes into the running core EMU.
+  virtual Status apply_core_config() = 0;
+};
+
+// Sets or reads the `{machine}.ini` path used by the VM backend when the shell
+// constructs a VM through `create_mac_vm()`, allowing `load_config()` to run
+// before `new EMU()` without altering the `MacVmFactory` signature.
+void set_mac_vm_startup_config_path(const std::string& path);
+const std::string& mac_vm_startup_config_path();
 
 // The factory that creates the VM of the Mac shell.
 //

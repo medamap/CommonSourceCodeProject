@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <sys/stat.h>
 
 namespace neo::mac {
 namespace {
@@ -334,15 +335,46 @@ Status MacShell::initialize() {
       load_mac_shell_config(options_.config_path, &config_, &error);
   if (!config_status.ok()) return config_status;
   if (!options_.machine.empty()) config_.machine = options_.machine;
+
+  // Resolve `{machine}.ini` before constructing the VM so that the M4-generated
+  // `load_config()` runs before `new EMU()` boots the core machine.
+  auto resolve_config_dir = [&]() -> std::string {
+    if (!options_.machine_config_dir.empty()) return options_.machine_config_dir;
+    const std::size_t slash = options_.config_path.find_last_of('/');
+    if (slash != std::string::npos) {
+      return options_.config_path.substr(0, slash);
+    }
+    return std::string();
+  };
+  machine_ini_path_.clear();
+  if (!options_.machine_config_path.empty()) {
+    machine_ini_path_ = options_.machine_config_path;
+  } else if (!config_.machine.empty()) {
+    machine_ini_path_ = mac_menu_config_path(resolve_config_dir(), config_.machine);
+  }
   init_trace_.push_back(MacInitStep::Config);
 
   // 2. The VM.
+  set_mac_vm_startup_config_path(machine_ini_path_);
   auto vm = create_mac_vm();
+  set_mac_vm_startup_config_path(std::string());
   if (!vm.status.ok()) return vm.status;
   if (!vm.value.has_value()) {
     return {Status::Unsupported, "the VM module returned no VM"};
   }
   vm_ = std::move(*vm.value);
+  vm_config_ = dynamic_cast<IMacVmConfig*>(vm_.get());
+  if (machine_ini_path_.empty() && vm_config_ != nullptr) {
+    if (!vm_config_->config_file_path().empty()) {
+      machine_ini_path_ = vm_config_->config_file_path();
+    } else if (!vm_config_->config_name().empty() &&
+               (!options_.machine_config_dir.empty() || !options_.config_path.empty())) {
+      machine_ini_path_ =
+          mac_menu_config_path(resolve_config_dir(), vm_config_->config_name());
+      const Status loaded = vm_config_->load_core_config(machine_ini_path_);
+      if (!loaded.ok()) return loaded;
+    }
+  }
   init_trace_.push_back(MacInitStep::Vm);
 
   // 3. The render chain.
@@ -389,16 +421,19 @@ Status MacShell::initialize() {
   menu_error_.clear();
   menu_.reset();
   menu_actions_.reset();
-  std::string machine_ini_path;
-  if (!config_.machine.empty()) {
-    std::string dir;
-    const std::size_t slash = options_.config_path.find_last_of('/');
-    if (slash != std::string::npos) {
-      dir = options_.config_path.substr(0, slash);
-    }
-    machine_ini_path = mac_menu_config_path(dir, config_.machine);
+  bool machine_ini_existed = false;
+  if (!machine_ini_path_.empty()) {
+    struct stat st {};
+    machine_ini_existed = (::stat(machine_ini_path_.c_str(), &st) == 0);
   }
-  menu_actions_ = MacMenuActions::create(machine_ini_path);
+  menu_actions_ = MacMenuActions::create(machine_ini_path_, vm_config_);
+  if (menu_actions_ != nullptr && machine_ini_existed) {
+    const auto loaded_policy = make_layout_policy_from_menu_config(menu_actions_->config());
+    if (loaded_policy.status.ok() && loaded_policy.value.has_value()) {
+      layout_policy_ = *loaded_policy.value;
+      screen_config.layout_policy = layout_policy_;
+    }
+  }
   if (config_.menu_enabled) {
     auto menu = MacMenuController::create(config_.menu_font_path, config_.menu_locale,
                                           static_cast<std::int32_t>(config_.menu_pixel_size));
@@ -426,7 +461,16 @@ Status MacShell::initialize() {
         }
       }
       if (menu_actions_ != nullptr) {
+        const neo::MenuActionSpec* spec = menu_actions_->engine().find(command);
         (void)menu_actions_->click(command, menu_action_target_);
+        if (spec != nullptr &&
+            (spec->field == "screen_top_margin" || spec->field == "screen_bottom_margin" ||
+             spec->field == "screen_vertical_system_iconsize" ||
+             spec->field == "screen_horizontal_system_iconsize" ||
+             spec->field == "screen_vertical_file_iconsize" ||
+             spec->field == "screen_horizontal_file_iconsize")) {
+          (void)apply_menu_layout_config();
+        }
       }
     });
   }
@@ -524,8 +568,26 @@ std::uint64_t MacShell::virtual_ms() const {
   return stepper_ != nullptr ? stepper_->virtual_ms() : 0;
 }
 
+Status MacShell::save_machine_config() {
+  if (machine_ini_path_.empty()) {
+    return invalid("no machine configuration file path is bound");
+  }
+  if (menu_actions_ != nullptr) {
+    return menu_actions_->save();
+  }
+  if (vm_config_ != nullptr) {
+    return vm_config_->save_core_config(machine_ini_path_);
+  }
+  return Status{Status::Unsupported, "no machine configuration backend is active"};
+}
+
 Status MacShell::shutdown() {
   Status result;
+  if (initialized_ && !machine_ini_path_.empty() &&
+      (menu_actions_ != nullptr || vm_config_ != nullptr)) {
+    const Status saved = save_machine_config();
+    if (!saved.ok()) result = saved;
+  }
   stepper_.reset();
   step_vm_.reset();
   step_presenter_.reset();
@@ -554,6 +616,8 @@ Status MacShell::shutdown() {
   chain_.reset();
   menu_.reset();
   menu_actions_.reset();
+  vm_config_ = nullptr;
+  machine_ini_path_.clear();
   vm_.reset();
   initialized_ = false;
   return result;

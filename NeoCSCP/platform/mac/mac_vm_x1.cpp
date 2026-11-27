@@ -10,6 +10,8 @@
 #include "vm/device.h"
 #pragma clang diagnostic pop
 
+#include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <sys/stat.h>
@@ -21,6 +23,24 @@ namespace {
 // The name of the environment variable that holds the home directory of the
 // core. The core builds the path of the ROM files of the machine from it.
 constexpr const char* kRomHomeVariable = "NEO_CSCP_X1_ROM_HOME";
+constexpr const char* kConfigPathVariable = "NEO_CSCP_X1_CONFIG_PATH";
+
+bool parse_indexed_field(const std::string& field, const char* prefix,
+                         int count, int* out_index) {
+  const std::size_t prefix_len = std::strlen(prefix);
+  if (field.size() <= prefix_len || field.compare(0, prefix_len, prefix) != 0) {
+    return false;
+  }
+  int index = 0;
+  for (std::size_t i = prefix_len; i < field.size(); ++i) {
+    if (std::isdigit(static_cast<unsigned char>(field[i])) == 0) return false;
+    index = index * 10 + (field[i] - '0');
+    if (index >= count) return false;
+  }
+  if (index < 0 || index >= count) return false;
+  *out_index = index;
+  return true;
+}
 
 // Core EMU::save_state header version (src/emu.cpp:3078) and end sentinel.
 constexpr std::uint32_t kCoreStateVersion = 3u;
@@ -66,6 +86,7 @@ struct MacX1Vm::Impl {
   std::uint64_t sequence = 0;
   std::uint64_t steps = 0;
   std::string device{};
+  std::string config_path{};
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -86,9 +107,23 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   cpp_homedir = home;
   my_procname.clear();
 
-  initialize_config();
+  std::string config_path = options.config_path;
+  if (config_path.empty()) {
+    config_path = mac_vm_startup_config_path();
+  }
+  if (config_path.empty()) {
+    const char* env_cfg = std::getenv(kConfigPathVariable);
+    if (env_cfg != nullptr && env_cfg[0] != '\0') config_path = env_cfg;
+  }
+
+  if (!config_path.empty()) {
+    load_config(config_path.c_str());
+  } else {
+    initialize_config();
+  }
 
   std::unique_ptr<MacX1Vm> vm(new MacX1Vm());
+  vm->impl_->config_path = config_path;
   vm->impl_->emu.reset(new EMU());
   vm->impl_->osd = vm->impl_->emu->get_osd();
   if (vm->impl_->osd == nullptr) {
@@ -222,6 +257,320 @@ std::uint32_t MacX1Vm::event_clock() const {
   if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return 0;
   DEVICE* cpu = impl_->emu->get_vm()->get_cpu(0);
   return cpu != nullptr ? cpu->get_current_clock() : 0;
+}
+
+int MacX1Vm::emu_sound_rate() const {
+  return impl_->emu != nullptr ? impl_->emu->get_sound_rate() : 0;
+}
+
+std::string MacX1Vm::config_name() const { return std::string(CONFIG_NAME); }
+
+bool MacX1Vm::uses_generated_config() const {
+#if defined(NEO_MAC_USING_GENERATED_CONFIG)
+  return true;
+#else
+  return false;
+#endif
+}
+
+std::string MacX1Vm::config_file_path() const { return impl_->config_path; }
+
+Status MacX1Vm::load_core_config(const std::string& path) {
+  if (path.empty()) return invalid("the config file path is empty");
+  load_config(path.c_str());
+  impl_->config_path = path;
+  if (impl_->emu != nullptr) {
+    impl_->emu->update_config();
+  }
+  return Status{};
+}
+
+Status MacX1Vm::save_core_config(const std::string& path) const {
+  if (path.empty()) return invalid("the config file path is empty");
+  save_config(path.c_str());
+  struct stat st {};
+  if (::stat(path.c_str(), &st) != 0) {
+    return Status{Status::Unavailable, "generated save_config did not write the ini file"};
+  }
+  return Status{};
+}
+
+bool MacX1Vm::read_core_config_int(const std::string& field,
+                                   std::int32_t* value) const {
+  if (value == nullptr) return false;
+#ifdef USE_DRIVE_TYPE
+  if (field == "drive_type") { *value = config.drive_type; return true; }
+#endif
+#ifdef USE_KEYBOARD_TYPE
+  if (field == "keyboard_type") { *value = config.keyboard_type; return true; }
+#endif
+#ifdef USE_SOUND_TYPE
+  if (field == "sound_type") { *value = config.sound_type; return true; }
+#endif
+#ifdef USE_MONITOR_TYPE
+  if (field == "monitor_type") { *value = config.monitor_type; return true; }
+#endif
+#ifdef USE_SCANLINE
+  if (field == "scan_line") { *value = config.scan_line ? 1 : 0; return true; }
+  if (field == "scan_line_auto") { *value = config.scan_line_auto ? 1 : 0; return true; }
+#endif
+#ifdef USE_PRINTER_TYPE
+  if (field == "printer_type") { *value = config.printer_type; return true; }
+#endif
+#ifdef USE_SERIAL_TYPE
+  if (field == "serial_type") { *value = config.serial_type; return true; }
+#endif
+  if (field == "compress_state") { *value = config.compress_state ? 1 : 0; return true; }
+  if (field == "cpu_power") { *value = config.cpu_power; return true; }
+  if (field == "full_speed") { *value = config.full_speed ? 1 : 0; return true; }
+  if (field == "drive_vm_in_opecode") { *value = config.drive_vm_in_opecode ? 1 : 0; return true; }
+  if (field == "window_mode") { *value = config.window_mode; return true; }
+  if (field == "window_stretch_type") { *value = config.window_stretch_type; return true; }
+  if (field == "fullscreen_stretch_type") { *value = config.fullscreen_stretch_type; return true; }
+  if (field == "rotate_type") { *value = config.rotate_type; return true; }
+#ifdef USE_SCREEN_FILTER
+  if (field == "filter_type") { *value = config.filter_type; return true; }
+#endif
+  if (field == "sound_frequency") { *value = config.sound_frequency; return true; }
+  if (field == "sound_latency") { *value = config.sound_latency; return true; }
+  if (field == "sound_strict_rendering") { *value = config.sound_strict_rendering ? 1 : 0; return true; }
+#ifdef USE_FLOPPY_DISK
+  if (field == "sound_noise_fdd") { *value = config.sound_noise_fdd ? 1 : 0; return true; }
+#endif
+#ifdef USE_TAPE
+  if (field == "sound_noise_cmt") { *value = config.sound_noise_cmt ? 1 : 0; return true; }
+  if (field == "sound_tape_signal") { *value = config.sound_tape_signal ? 1 : 0; return true; }
+  if (field == "sound_tape_voice") { *value = config.sound_tape_voice ? 1 : 0; return true; }
+#endif
+#ifdef USE_JOYSTICK
+  if (field == "use_joy_to_key") { *value = config.use_joy_to_key ? 1 : 0; return true; }
+  if (field == "joy_to_key_type") { *value = config.joy_to_key_type; return true; }
+  if (field == "joy_to_key_numpad5") { *value = config.joy_to_key_numpad5 ? 1 : 0; return true; }
+#endif
+#ifdef USE_AUTO_KEY
+  if (field == "romaji_to_kana") { *value = config.romaji_to_kana ? 1 : 0; return true; }
+#endif
+  if (field == "print_statistics") { *value = config.print_statistics ? 1 : 0; return true; }
+  if (field == "special_debug_fdc") { *value = config.special_debug_fdc ? 1 : 0; return true; }
+
+  int idx = 0;
+#ifdef USE_FLOPPY_DISK
+  if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
+    *value = config.correct_disk_timing[idx] ? 1 : 0;
+    return true;
+  }
+  if (parse_indexed_field(field, "ignore_disk_crc_", USE_FLOPPY_DISK, &idx)) {
+    *value = config.ignore_disk_crc[idx] ? 1 : 0;
+    return true;
+  }
+#endif
+#ifdef USE_TAPE
+  if (parse_indexed_field(field, "wave_shaper_", USE_TAPE, &idx)) {
+    *value = config.wave_shaper[idx] ? 1 : 0;
+    return true;
+  }
+  if (parse_indexed_field(field, "direct_load_mzt_", USE_TAPE, &idx)) {
+    *value = config.direct_load_mzt[idx] ? 1 : 0;
+    return true;
+  }
+  if (parse_indexed_field(field, "baud_high_", USE_TAPE, &idx)) {
+    *value = config.baud_high[idx] ? 1 : 0;
+    return true;
+  }
+#endif
+#ifdef USE_SOUND_VOLUME
+  if (parse_indexed_field(field, "sound_volume_l_", USE_SOUND_VOLUME, &idx)) {
+    *value = config.sound_volume_l[idx];
+    return true;
+  }
+  if (parse_indexed_field(field, "sound_volume_r_", USE_SOUND_VOLUME, &idx)) {
+    *value = config.sound_volume_r[idx];
+    return true;
+  }
+#endif
+#ifdef USE_JOYSTICK
+  if (parse_indexed_field(field, "joy_to_key_buttons_", 16, &idx)) {
+    *value = config.joy_to_key_buttons[idx];
+    return true;
+  }
+#endif
+  return false;
+}
+
+bool MacX1Vm::write_core_config_int(const std::string& field,
+                                    std::int32_t value) {
+#ifdef USE_DRIVE_TYPE
+  if (field == "drive_type") { config.drive_type = value; return true; }
+#endif
+#ifdef USE_KEYBOARD_TYPE
+  if (field == "keyboard_type") { config.keyboard_type = value; return true; }
+#endif
+#ifdef USE_SOUND_TYPE
+  if (field == "sound_type") { config.sound_type = value; return true; }
+#endif
+#ifdef USE_MONITOR_TYPE
+  if (field == "monitor_type") { config.monitor_type = value; return true; }
+#endif
+#ifdef USE_SCANLINE
+  if (field == "scan_line") { config.scan_line = (value != 0); return true; }
+  if (field == "scan_line_auto") { config.scan_line_auto = (value != 0); return true; }
+#endif
+#ifdef USE_PRINTER_TYPE
+  if (field == "printer_type") { config.printer_type = value; return true; }
+#endif
+#ifdef USE_SERIAL_TYPE
+  if (field == "serial_type") { config.serial_type = value; return true; }
+#endif
+  if (field == "compress_state") { config.compress_state = (value != 0); return true; }
+  if (field == "cpu_power") { config.cpu_power = value; return true; }
+  if (field == "full_speed") { config.full_speed = (value != 0); return true; }
+  if (field == "drive_vm_in_opecode") { config.drive_vm_in_opecode = (value != 0); return true; }
+  if (field == "window_mode") { config.window_mode = value; return true; }
+  if (field == "window_stretch_type") { config.window_stretch_type = value; return true; }
+  if (field == "fullscreen_stretch_type") { config.fullscreen_stretch_type = value; return true; }
+  if (field == "rotate_type") { config.rotate_type = value; return true; }
+#ifdef USE_SCREEN_FILTER
+  if (field == "filter_type") { config.filter_type = value; return true; }
+#endif
+  if (field == "sound_frequency") { config.sound_frequency = value; return true; }
+  if (field == "sound_latency") { config.sound_latency = value; return true; }
+  if (field == "sound_strict_rendering") { config.sound_strict_rendering = (value != 0); return true; }
+#ifdef USE_FLOPPY_DISK
+  if (field == "sound_noise_fdd") { config.sound_noise_fdd = (value != 0); return true; }
+#endif
+#ifdef USE_TAPE
+  if (field == "sound_noise_cmt") { config.sound_noise_cmt = (value != 0); return true; }
+  if (field == "sound_tape_signal") { config.sound_tape_signal = (value != 0); return true; }
+  if (field == "sound_tape_voice") { config.sound_tape_voice = (value != 0); return true; }
+#endif
+#ifdef USE_JOYSTICK
+  if (field == "use_joy_to_key") { config.use_joy_to_key = (value != 0); return true; }
+  if (field == "joy_to_key_type") { config.joy_to_key_type = value; return true; }
+  if (field == "joy_to_key_numpad5") { config.joy_to_key_numpad5 = (value != 0); return true; }
+#endif
+#ifdef USE_AUTO_KEY
+  if (field == "romaji_to_kana") { config.romaji_to_kana = (value != 0); return true; }
+#endif
+  if (field == "print_statistics") { config.print_statistics = (value != 0); return true; }
+  if (field == "special_debug_fdc") { config.special_debug_fdc = (value != 0); return true; }
+
+  int idx = 0;
+#ifdef USE_FLOPPY_DISK
+  if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
+    config.correct_disk_timing[idx] = (value != 0);
+    return true;
+  }
+  if (parse_indexed_field(field, "ignore_disk_crc_", USE_FLOPPY_DISK, &idx)) {
+    config.ignore_disk_crc[idx] = (value != 0);
+    return true;
+  }
+#endif
+#ifdef USE_TAPE
+  if (parse_indexed_field(field, "wave_shaper_", USE_TAPE, &idx)) {
+    config.wave_shaper[idx] = (value != 0);
+    return true;
+  }
+  if (parse_indexed_field(field, "direct_load_mzt_", USE_TAPE, &idx)) {
+    config.direct_load_mzt[idx] = (value != 0);
+    return true;
+  }
+  if (parse_indexed_field(field, "baud_high_", USE_TAPE, &idx)) {
+    config.baud_high[idx] = (value != 0);
+    return true;
+  }
+#endif
+#ifdef USE_SOUND_VOLUME
+  if (parse_indexed_field(field, "sound_volume_l_", USE_SOUND_VOLUME, &idx)) {
+    config.sound_volume_l[idx] = value;
+    return true;
+  }
+  if (parse_indexed_field(field, "sound_volume_r_", USE_SOUND_VOLUME, &idx)) {
+    config.sound_volume_r[idx] = value;
+    return true;
+  }
+#endif
+#ifdef USE_JOYSTICK
+  if (parse_indexed_field(field, "joy_to_key_buttons_", 16, &idx)) {
+    config.joy_to_key_buttons[idx] = value;
+    return true;
+  }
+#endif
+  return false;
+}
+
+bool MacX1Vm::read_core_config_string(const std::string& field,
+                                      std::string* value) const {
+  if (value == nullptr) return false;
+#ifdef USE_FLOPPY_DISK
+  if (field == "initial_floppy_disk_dir") {
+    *value = config.initial_floppy_disk_dir;
+    return true;
+  }
+#endif
+#ifdef USE_HARD_DISK
+  if (field == "initial_hard_disk_dir") {
+    *value = config.initial_hard_disk_dir;
+    return true;
+  }
+  int idx = 0;
+  if (parse_indexed_field(field, "last_hard_disk_path_", USE_HARD_DISK, &idx)) {
+    *value = config.last_hard_disk_path[idx];
+    return true;
+  }
+#endif
+#ifdef USE_TAPE
+  if (field == "initial_tape_dir") {
+    *value = config.initial_tape_dir;
+    return true;
+  }
+#endif
+#ifdef USE_PRINTER
+  if (field == "printer_dll_path") {
+    *value = config.printer_dll_path;
+    return true;
+  }
+#endif
+  return false;
+}
+
+bool MacX1Vm::write_core_config_string(const std::string& field,
+                                       const std::string& value) {
+#ifdef USE_FLOPPY_DISK
+  if (field == "initial_floppy_disk_dir") {
+    std::snprintf(config.initial_floppy_disk_dir, _MAX_PATH, "%s", value.c_str());
+    return true;
+  }
+#endif
+#ifdef USE_HARD_DISK
+  if (field == "initial_hard_disk_dir") {
+    std::snprintf(config.initial_hard_disk_dir, _MAX_PATH, "%s", value.c_str());
+    return true;
+  }
+  int idx = 0;
+  if (parse_indexed_field(field, "last_hard_disk_path_", USE_HARD_DISK, &idx)) {
+    std::snprintf(config.last_hard_disk_path[idx], _MAX_PATH, "%s", value.c_str());
+    return true;
+  }
+#endif
+#ifdef USE_TAPE
+  if (field == "initial_tape_dir") {
+    std::snprintf(config.initial_tape_dir, _MAX_PATH, "%s", value.c_str());
+    return true;
+  }
+#endif
+#ifdef USE_PRINTER
+  if (field == "printer_dll_path") {
+    std::snprintf(config.printer_dll_path, _MAX_PATH, "%s", value.c_str());
+    return true;
+  }
+#endif
+  return false;
+}
+
+Status MacX1Vm::apply_core_config() {
+  if (impl_->emu == nullptr) return invalid("the core X1 VM is not built");
+  impl_->emu->update_config();
+  return Status{};
 }
 
 Result<ScreenGeometry> MacX1Vm::query_geometry() const {

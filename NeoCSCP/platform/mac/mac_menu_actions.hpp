@@ -50,11 +50,27 @@ class MacMenuActions {
   //
   // The config_path is the path of the file of the configuration of the
   // machine.  An empty path keeps the configuration in memory only.
-  static std::unique_ptr<MacMenuActions> create(const std::string& config_path);
+  // When `core_config` is non-null, core-owned fields read/write directly
+  // through the M4-generated core config (`IMacVmConfig`) and persist via
+  // generated `save_config()`, while frontend-only GUI keys are merged into
+  // the same `{machine}.ini` file.
+  static std::unique_ptr<MacMenuActions> create(
+      const std::string& config_path,
+      IMacVmConfig* core_config = nullptr);
 
   // The configuration the menu writes.
   MacMenuConfig& config() { return config_; }
   const MacMenuConfig& config() const { return config_; }
+
+  // The bound `{machine}.ini` path and optional M4-generated core config seam.
+  const std::string& config_path() const { return config_path_; }
+  IMacVmConfig* core_config() const { return core_config_; }
+
+  // Persists current core + frontend configuration to `config_path_`.
+  neo::Status save() const;
+
+  // Reloads core + frontend configuration from `config_path_`.
+  neo::Status reload();
 
   // The engine of the semantics of the menu.
   const neo::MenuActionEngine& engine() const { return engine_; }
@@ -73,11 +89,14 @@ class MacMenuActions {
   neo::Status click_id(std::int32_t id, MacMenuActionTarget* target);
 
  private:
-  MacMenuActions(neo::MenuActionEngine engine, std::string config_path);
+  MacMenuActions(neo::MenuActionEngine engine,
+                 std::string config_path,
+                 IMacVmConfig* core_config);
 
   MacMenuConfig config_;
   neo::MenuActionEngine engine_;
   std::string config_path_;
+  IMacVmConfig* core_config_ = nullptr;
 };
 
 } // namespace neo::mac

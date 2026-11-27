@@ -9,7 +9,20 @@ MacVmFactory& registry() {
   return factory;
 }
 
+std::string& startup_config_path_storage() {
+  static std::string path;
+  return path;
+}
+
 } // namespace
+
+void set_mac_vm_startup_config_path(const std::string& path) {
+  startup_config_path_storage() = path;
+}
+
+const std::string& mac_vm_startup_config_path() {
+  return startup_config_path_storage();
+}
 
 void register_mac_vm_factory(MacVmFactory factory) { registry() = std::move(factory); }
 

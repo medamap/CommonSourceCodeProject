@@ -20,6 +20,8 @@
 
 namespace neo::mac {
 
+class IMacVmConfig;
+
 // The configuration the menu of the Mac version writes.
 struct MacMenuConfig {
   // The power of the processor: the index of the member of the group of the
@@ -71,14 +73,34 @@ struct MacMenuConfig {
 // configuration of the core, as the table of the actions names them.
 class MacMenuConfigPort final : public neo::MenuConfigPort {
  public:
-  explicit MacMenuConfigPort(MacMenuConfig* config) : config_(config) {}
+  explicit MacMenuConfigPort(MacMenuConfig* config,
+                             IMacVmConfig* core_config = nullptr)
+      : config_(config), core_config_(core_config) {}
 
   bool read(const std::string& field, std::int32_t* value) const override;
   bool write(const std::string& field, std::int32_t value) override;
 
  private:
   MacMenuConfig* config_ = nullptr;
+  IMacVmConfig* core_config_ = nullptr;
 };
+
+// Synchronizes the core-owned fields (`scan_line`, `drive_vm_in_opecode`,
+// `sound_frequency`, `sound_latency`, `sound_strict_rendering`, `cpu_power`,
+// `full_speed`, `romaji_to_kana`) between `MacMenuConfig` and the VM's
+// M4-generated core config (`IMacVmConfig`).
+void sync_mac_menu_config_from_core(const IMacVmConfig& core_config,
+                                    MacMenuConfig* config);
+void sync_mac_menu_config_to_core(const MacMenuConfig& config,
+                                  IMacVmConfig* core_config);
+
+// Reads/writes ONLY the 11 frontend-only GUI fields (`mouse_sensitivity`,
+// `shader_*`, `screen_*`, `sound_on`) in `{machine}.ini`, leaving every core
+// key owned by the M4-generated `load_config()`/`save_config()` untouched.
+neo::Status read_mac_menu_frontend_config(const std::string& path,
+                                          MacMenuConfig* config);
+neo::Status write_mac_menu_frontend_config(const std::string& path,
+                                           const MacMenuConfig& config);
 
 // The path of the file of the configuration of the machine.
 //

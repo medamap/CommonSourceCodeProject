@@ -22,6 +22,10 @@
 
 #include "compat/include/neo_mac_core_osd.h"
 
+#if defined(NEO_MAC_GENERATED_CONFIG)
+#include "compat/include/neo_mac_core_config.h"
+#endif
+
 #include "emu.h"
 
 #pragma clang diagnostic pop

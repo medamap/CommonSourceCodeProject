@@ -26,6 +26,13 @@ struct MacX1VmOptions {
   // Empty means the environment variable NEO_CSCP_X1_ROM_HOME is used, and
   // the current directory of the process when the variable is missing.
   std::string rom_home;
+
+  // Optional path to `{machine}.ini` (e.g. `.../x1turbo.ini`).
+  // When non-empty, `MacX1Vm::create()` invokes the M4-generated `load_config()`
+  // before constructing `EMU` so the core boots with persisted settings.
+  // When empty, falls back to `mac_vm_startup_config_path()`, then the
+  // environment variable `NEO_CSCP_X1_CONFIG_PATH`, and finally `initialize_config()`.
+  std::string config_path;
 };
 
 // The VM of the Mac shell, backed by the core X1turbo VM.
@@ -34,7 +41,10 @@ struct MacX1VmOptions {
 // screen layer: the frames the shell presents are the frames the core VM
 // drew. The step of the VM drives the core by one frame and takes the
 // snapshot of the framebuffer of the core afterwards.
-class MacX1Vm final : public IMacVm, public IMacFrameTiming, public IMacVmState {
+class MacX1Vm final : public IMacVm,
+                      public IMacFrameTiming,
+                      public IMacVmState,
+                      public IMacVmConfig {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -51,6 +61,23 @@ class MacX1Vm final : public IMacVm, public IMacFrameTiming, public IMacVmState 
   std::string default_state_file_path(int slot) const override;
   Status save_state_to_file(const std::string& file_path) override;
   Status load_state_from_file(const std::string& file_path) override;
+
+  // Core config read/write and `{machine}.ini` persistence backed by the
+  // M4 persistent-pipeline generated config.cpp/config.h (TEM-0094).
+  std::string config_name() const override;
+  bool uses_generated_config() const override;
+  std::string config_file_path() const override;
+  Status load_core_config(const std::string& path) override;
+  Status save_core_config(const std::string& path) const override;
+  bool read_core_config_int(const std::string& field,
+                            std::int32_t* value) const override;
+  bool write_core_config_int(const std::string& field,
+                             std::int32_t value) override;
+  bool read_core_config_string(const std::string& field,
+                               std::string* value) const override;
+  bool write_core_config_string(const std::string& field,
+                                const std::string& value) override;
+  Status apply_core_config() override;
 
   // The framebuffer of the core.
   Result<ScreenGeometry> query_geometry() const override;
@@ -72,10 +99,11 @@ class MacX1Vm final : public IMacVm, public IMacFrameTiming, public IMacVmState 
   // The name of the machine of the core.
   const std::string& device_name() const;
 
-  // Read-only core execution probes (main CPU PC and event manager clock)
-  // for diagnostics and round-trip state restoration verification.
+  // Read-only core execution probes (main CPU PC, event manager clock, and
+  // active EMU sound sample rate) for diagnostics and round-trip verification.
   std::uint32_t main_cpu_pc() const;
   std::uint32_t event_clock() const;
+  int emu_sound_rate() const;
 
  private:
   MacX1Vm();

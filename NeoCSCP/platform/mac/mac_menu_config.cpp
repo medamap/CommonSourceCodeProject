@@ -1,5 +1,7 @@
 #include "mac_menu_config.hpp"
 
+#include "mac_vm.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -17,40 +19,45 @@ namespace {
 // The names are the names of the configuration of the core, so that the file
 // of the machine is the file the core reads and writes.  The fields the
 // core does not persist have no entry here: they stay in memory.
+//
+// `is_core_field` distinguishes the 5 persisted fields owned by the M4
+// persistent-pipeline generated config (`NeoCSCP/src/wasm/x1turbo/src/config.cpp`)
+// from the 11 frontend-only GUI fields that protected core never references.
 struct FieldEntry {
   const char* field;
   const char* section;
   const char* key;
   bool is_bool;
+  bool is_core_field;
   std::size_t offset;
 };
 
 const FieldEntry kFields[] = {
-    {"scan_line", "Control", "ScanLine", true, offsetof(MacMenuConfig, scan_line)},
-    {"drive_vm_in_opecode", "Control", "DriveVMInOpecode", true,
+    {"scan_line", "Control", "ScanLine", true, true, offsetof(MacMenuConfig, scan_line)},
+    {"drive_vm_in_opecode", "Control", "DriveVMInOpecode", true, true,
      offsetof(MacMenuConfig, drive_vm_in_opecode)},
-    {"mouse_sensitivity", "Mouse", "MouseSensitivity", false,
+    {"mouse_sensitivity", "Mouse", "MouseSensitivity", false, false,
      offsetof(MacMenuConfig, mouse_sensitivity)},
-    {"shader_type", "Screen", "ShaderType", false, offsetof(MacMenuConfig, shader_type)},
-    {"shader_dot", "Screen", "ShaderDot", false, offsetof(MacMenuConfig, shader_dot)},
-    {"shader_superimpose", "Screen", "ShaderSuperImpose", false,
+    {"shader_type", "Screen", "ShaderType", false, false, offsetof(MacMenuConfig, shader_type)},
+    {"shader_dot", "Screen", "ShaderDot", false, false, offsetof(MacMenuConfig, shader_dot)},
+    {"shader_superimpose", "Screen", "ShaderSuperImpose", false, false,
      offsetof(MacMenuConfig, shader_superimpose)},
-    {"screen_top_margin", "Screen", "ScreenTopMargin", false,
+    {"screen_top_margin", "Screen", "ScreenTopMargin", false, false,
      offsetof(MacMenuConfig, screen_top_margin)},
-    {"screen_bottom_margin", "Screen", "ScreenBottomMargin", false,
+    {"screen_bottom_margin", "Screen", "ScreenBottomMargin", false, false,
      offsetof(MacMenuConfig, screen_bottom_margin)},
-    {"screen_vertical_system_iconsize", "Screen", "ScreenVerticalSystemIconSize", false,
+    {"screen_vertical_system_iconsize", "Screen", "ScreenVerticalSystemIconSize", false, false,
      offsetof(MacMenuConfig, screen_vertical_system_iconsize)},
-    {"screen_horizontal_system_iconsize", "Screen", "ScreenHorizontalSystemIconSize", false,
+    {"screen_horizontal_system_iconsize", "Screen", "ScreenHorizontalSystemIconSize", false, false,
      offsetof(MacMenuConfig, screen_horizontal_system_iconsize)},
-    {"screen_vertical_file_iconsize", "Screen", "ScreenVerticalFileIconSize", false,
+    {"screen_vertical_file_iconsize", "Screen", "ScreenVerticalFileIconSize", false, false,
      offsetof(MacMenuConfig, screen_vertical_file_iconsize)},
-    {"screen_horizontal_file_iconsize", "Screen", "ScreenHorizontalFileIconSize", false,
+    {"screen_horizontal_file_iconsize", "Screen", "ScreenHorizontalFileIconSize", false, false,
      offsetof(MacMenuConfig, screen_horizontal_file_iconsize)},
-    {"sound_on", "Sound", "SoundOn", true, offsetof(MacMenuConfig, sound_on)},
-    {"sound_frequency", "Sound", "Frequency", false, offsetof(MacMenuConfig, sound_frequency)},
-    {"sound_latency", "Sound", "Latency", false, offsetof(MacMenuConfig, sound_latency)},
-    {"sound_strict_rendering", "Sound", "StrictRendering", true,
+    {"sound_on", "Sound", "SoundOn", true, false, offsetof(MacMenuConfig, sound_on)},
+    {"sound_frequency", "Sound", "Frequency", false, true, offsetof(MacMenuConfig, sound_frequency)},
+    {"sound_latency", "Sound", "Latency", false, true, offsetof(MacMenuConfig, sound_latency)},
+    {"sound_strict_rendering", "Sound", "StrictRendering", true, true,
      offsetof(MacMenuConfig, sound_strict_rendering)},
 };
 
@@ -184,11 +191,17 @@ bool MacMenuConfigPort::read(const std::string& field, std::int32_t* value) cons
   if (config_ == nullptr || value == nullptr) return false;
   const FieldEntry* entry = find_field(field);
   if (entry != nullptr) {
+    if (entry->is_core_field && core_config_ != nullptr) {
+      if (core_config_->read_core_config_int(field, value)) return true;
+    }
     *value = load_value(*config_, entry->offset, entry->is_bool);
     return true;
   }
   const MemoryField* memory = find_memory_field(field);
   if (memory != nullptr) {
+    if (core_config_ != nullptr) {
+      if (core_config_->read_core_config_int(field, value)) return true;
+    }
     *value = load_value(*config_, memory->offset, memory->is_bool);
     return true;
   }
@@ -200,27 +213,59 @@ bool MacMenuConfigPort::write(const std::string& field, std::int32_t value) {
   const FieldEntry* entry = find_field(field);
   if (entry != nullptr) {
     store_value(config_, entry->offset, entry->is_bool, value);
+    if (entry->is_core_field && core_config_ != nullptr) {
+      (void)core_config_->write_core_config_int(field, value);
+    }
     return true;
   }
   const MemoryField* memory = find_memory_field(field);
   if (memory != nullptr) {
     store_value(config_, memory->offset, memory->is_bool, value);
+    if (core_config_ != nullptr) {
+      (void)core_config_->write_core_config_int(field, value);
+    }
     return true;
   }
   return false;
 }
 
-std::string mac_menu_config_path(const std::string& directory,
-                                 const std::string& machine) {
-  if (machine.empty()) return std::string();
-  std::string path = directory;
-  if (!path.empty() && path.back() != '/') path += '/';
-  path += machine;
-  path += ".ini";
-  return path;
+void sync_mac_menu_config_from_core(const IMacVmConfig& core_config,
+                                    MacMenuConfig* config) {
+  if (config == nullptr) return;
+  for (const FieldEntry& entry : kFields) {
+    if (!entry.is_core_field) continue;
+    std::int32_t value = 0;
+    if (core_config.read_core_config_int(entry.field, &value)) {
+      store_value(config, entry.offset, entry.is_bool, value);
+    }
+  }
+  for (const MemoryField& memory : kMemoryFields) {
+    std::int32_t value = 0;
+    if (core_config.read_core_config_int(memory.field, &value)) {
+      store_value(config, memory.offset, memory.is_bool, value);
+    }
+  }
 }
 
-neo::Status read_mac_menu_config(const std::string& path, MacMenuConfig* config) {
+void sync_mac_menu_config_to_core(const MacMenuConfig& config,
+                                  IMacVmConfig* core_config) {
+  if (core_config == nullptr) return;
+  for (const FieldEntry& entry : kFields) {
+    if (!entry.is_core_field) continue;
+    const std::int32_t value = load_value(config, entry.offset, entry.is_bool);
+    (void)core_config->write_core_config_int(entry.field, value);
+  }
+  for (const MemoryField& memory : kMemoryFields) {
+    const std::int32_t value = load_value(config, memory.offset, memory.is_bool);
+    (void)core_config->write_core_config_int(memory.field, value);
+  }
+}
+
+namespace {
+
+neo::Status read_mac_menu_config_filtered(const std::string& path,
+                                          MacMenuConfig* config,
+                                          bool frontend_only) {
   if (config == nullptr) {
     return neo::Status{neo::Status::InvalidArgument, "the configuration of the menu is missing"};
   }
@@ -232,6 +277,7 @@ neo::Status read_mac_menu_config(const std::string& path, MacMenuConfig* config)
   for (const Entry& entry : entries) {
     const FieldEntry* field = field_of_key(entry.section, entry.key);
     if (field == nullptr) continue;
+    if (frontend_only && field->is_core_field) continue;
     std::int32_t value = 0;
     try {
       std::size_t parsed = 0;
@@ -253,7 +299,9 @@ neo::Status read_mac_menu_config(const std::string& path, MacMenuConfig* config)
   return neo::Status{};
 }
 
-neo::Status write_mac_menu_config(const std::string& path, const MacMenuConfig& config) {
+neo::Status write_mac_menu_config_filtered(const std::string& path,
+                                           const MacMenuConfig& config,
+                                           bool frontend_only) {
   if (path.empty()) {
     return neo::Status{neo::Status::InvalidArgument, "the path of the configuration is empty"};
   }
@@ -264,6 +312,7 @@ neo::Status write_mac_menu_config(const std::string& path, const MacMenuConfig& 
   // The values of the fields of the menu, as the text of the file.
   std::vector<Entry> written;
   for (const FieldEntry& field : kFields) {
+    if (frontend_only && field.is_core_field) continue;
     std::int32_t value = 0;
     if (!port.read(field.field, &value)) continue;
     Entry entry;
@@ -320,6 +369,34 @@ neo::Status write_mac_menu_config(const std::string& path, const MacMenuConfig& 
     return neo::Status{neo::Status::Unavailable, "failed while writing configuration file: " + path};
   }
   return neo::Status{};
+}
+
+} // namespace
+
+std::string mac_menu_config_path(const std::string& directory,
+                                 const std::string& machine) {
+  if (machine.empty()) return std::string();
+  std::string path = directory;
+  if (!path.empty() && path.back() != '/') path += '/';
+  path += machine;
+  path += ".ini";
+  return path;
+}
+
+neo::Status read_mac_menu_config(const std::string& path, MacMenuConfig* config) {
+  return read_mac_menu_config_filtered(path, config, false);
+}
+
+neo::Status write_mac_menu_config(const std::string& path, const MacMenuConfig& config) {
+  return write_mac_menu_config_filtered(path, config, false);
+}
+
+neo::Status read_mac_menu_frontend_config(const std::string& path, MacMenuConfig* config) {
+  return read_mac_menu_config_filtered(path, config, true);
+}
+
+neo::Status write_mac_menu_frontend_config(const std::string& path, const MacMenuConfig& config) {
+  return write_mac_menu_config_filtered(path, config, true);
 }
 
 } // namespace neo::mac
