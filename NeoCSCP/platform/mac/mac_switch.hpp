@@ -194,6 +194,11 @@ class MacRenderSwitch {
   // Switches with an automatic request: the chain is walked from the front.
   Status switch_auto();
 
+  // Resizes the active presentation surface and reopens the active backend
+  // candidate at the new physical pixel size, preserving the requested backend
+  // and runtime continuity.
+  Status resize(std::uint32_t width, std::uint32_t height);
+
   // The device of the candidate in charge was lost. The chain continues
   // behind the lost candidate.
   Status on_device_lost();

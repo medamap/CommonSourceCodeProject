@@ -126,4 +126,7 @@ Result<MacPresent> create_mac_present_with_provider(
 // the host window size stay the caller's.
 Status configure_mac_screen(const MacPresent& present, ScreenConfig* config);
 
+// Resizes any surface belonging to the Mac chain (Metal, CoreGraphics, Direct).
+Status resize_mac_surface(ISurfacePort* surface, std::uint32_t width, std::uint32_t height);
+
 } // namespace neo::mac

@@ -247,7 +247,27 @@ Status configure_mac_screen(const MacPresent& present, ScreenConfig* config) {
   }
   config->backend = present.backend.get();
   config->surface = present.surface.get();
+  ISurfacePort* raw_surface = present.surface.get();
+  config->surface_resizer = [raw_surface](std::uint32_t w, std::uint32_t h) {
+    return resize_mac_surface(raw_surface, w, h);
+  };
   return Status{};
+}
+
+Status resize_mac_surface(ISurfacePort* surface, std::uint32_t width, std::uint32_t height) {
+  if (surface == nullptr) {
+    return status(Status::InvalidArgument, "the presentation surface is missing");
+  }
+  if (auto* metal = dynamic_cast<MetalSurface*>(surface)) {
+    return metal->resize(width, height);
+  }
+  if (auto* quartz = dynamic_cast<CoreGraphicsSurface*>(surface)) {
+    return quartz->resize(width, height);
+  }
+  if (auto* software = dynamic_cast<SoftwareSurface*>(surface)) {
+    return software->resize(width, height);
+  }
+  return status(Status::Unsupported, "the surface does not belong to the Mac chain");
 }
 
 } // namespace neo::mac

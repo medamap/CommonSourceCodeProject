@@ -99,6 +99,15 @@ class MacMainHost {
   // The shell of the host.
   MacShell* shell() const;
 
+  // Handles a window resize or backing-scale change from AppKit or tests:
+  // updates the render chain, layout snapshot, view binding, and input bounds
+  // while cancelling stale pointer captures (TEM-0033 §5.9 / §8.1).
+  Status handle_window_resize(std::uint32_t width_pt, std::uint32_t height_pt,
+                              std::uint32_t backing_scale);
+
+  // Number of window resize notifications handled by the host.
+  std::uint64_t resize_events() const;
+
  private:
   MacMainHost();
 

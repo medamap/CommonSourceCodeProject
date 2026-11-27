@@ -229,6 +229,41 @@ Status MacRenderSwitch::switch_auto() {
   return begun.ok() ? finish_switch() : begun;
 }
 
+Status MacRenderSwitch::resize(std::uint32_t width, std::uint32_t height) {
+  if (!controller_) return status(Status::InvalidArgument, "the switch is not initialized");
+  if (width == 0 || height == 0 || width > std::numeric_limits<std::uint32_t>::max() / 4 ||
+      height > std::numeric_limits<std::int32_t>::max()) {
+    return status(Status::InvalidArgument, "the presented size exceeds renderer limits");
+  }
+  if (metrics_.width_px == width && metrics_.height_px == height) {
+    return Status{};
+  }
+  const SurfaceMetrics previous_metrics = metrics_;
+  const BackendRequest saved_request = controller_->requested();
+  metrics_.width_px = width;
+  metrics_.height_px = height;
+  metrics_.safe_rect_px = Rect{0, 0, static_cast<std::int32_t>(width),
+                               static_cast<std::int32_t>(height)};
+
+  backend::SwitchRequest request;
+  request.backend = saved_request;
+  request.platform = backend::RenderPlatform::Mac;
+  request.required = backend::RequiredCapabilities{};
+  request.metrics = metrics_;
+
+  const Status begun = controller_->begin(request);
+  if (!begun.ok()) {
+    metrics_ = previous_metrics;
+    return begun;
+  }
+  const Status finished = finish_switch();
+  if (!finished.ok()) {
+    metrics_ = previous_metrics;
+    return finished;
+  }
+  return Status{};
+}
+
 Status MacRenderSwitch::on_device_lost() {
   auto* lost_backend = active_backend();
   const Status started = controller_->on_device_lost();

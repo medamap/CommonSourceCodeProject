@@ -338,6 +338,11 @@ Status configure_core_graphics_screen(const CoreGraphicsPresent& present,
   }
   config->backend = present.backend.get();
   config->surface = present.surface.get();
+  if (auto* quartz = dynamic_cast<CoreGraphicsSurface*>(present.surface.get())) {
+    config->surface_resizer = [quartz](std::uint32_t w, std::uint32_t h) {
+      return quartz->resize(w, h);
+    };
+  }
   return Status{};
 }
 

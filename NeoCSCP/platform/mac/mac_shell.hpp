@@ -41,6 +41,11 @@ struct MacShellOptions {
   // the host has no geometry.
   std::uint32_t default_width = 960;
   std::uint32_t default_height = 640;
+  // Backing scale factor (1 = non-Retina, 2 = Retina).
+  std::uint32_t backing_scale = 1;
+  // Number of icons laid out in the file and system bands (TEM-0033 §6).
+  std::uint32_t file_icon_count = 0;
+  std::uint32_t system_icon_count = kDefaultSystemIconCount;
   // True when the window covers the whole screen.
   bool fullscreen = true;
   // Optional. The geometry of the host window.
@@ -191,11 +196,35 @@ class MacShell {
   std::uint32_t window_width() const;
   std::uint32_t window_height() const;
 
+  // Live resize tracking (TEM-0033 §5.9 / §8.1): resizes the active render
+  // chain surface and updates the layout snapshot.  Rejected sizes keep the
+  // previous valid snapshot and surface intact.
+  Status resize_pixels(std::uint32_t width_px, std::uint32_t height_px,
+                       std::uint32_t retina_scale = 0);
+  Status resize_window_points(std::uint32_t width_pt, std::uint32_t height_pt,
+                              std::uint32_t retina_scale);
+
+  // Runtime layout, scaling filter, color-vision mode, and progress controls.
+  Status set_layout_policy(const LayoutPolicy& policy);
+  Status apply_menu_layout_config();
+  Status set_surface_policy(const MacSurfacePolicy& policy);
+  Status set_filter_settings(const FilterSettings& settings);
+  Status set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui = false);
+  void set_progress(bool visible, std::uint32_t percent);
+
+  MacScreen& screen() { return screen_; }
+  const MacScreen& screen() const { return screen_; }
+  std::shared_ptr<const MacLayoutState> layout_state() const { return screen_.layout_state(); }
+  const FilterSelection& effective_filters() const { return screen_.effective_filters(); }
+
  private:
   MacShell();
 
   MacShellOptions options_;
   MacShellConfig config_{};
+  LayoutPolicy layout_policy_{};
+  MacSurfacePolicy surface_policy_{};
+  FilterSettings filter_settings_{};
   std::unique_ptr<IMacVm> vm_;
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;

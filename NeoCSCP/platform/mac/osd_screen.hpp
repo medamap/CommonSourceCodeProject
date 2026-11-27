@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mac_layout.hpp"
 #include "neo/render.hpp"
 
 #include <cstdint>
@@ -77,6 +78,30 @@ struct ScreenConfig {
   std::optional<SurfaceMetrics> borrowed_metrics;
   // Optional. The provider of the draw list of the GUI of the port.
   MacGuiProvider gui_provider;
+  // Optional. Resizes the owned surface port before reopening the backend on
+  // a host window resize (when not using borrowed_metrics).
+  std::function<Status(std::uint32_t, std::uint32_t)> surface_resizer;
+  // When true, applies the TEM-0033 layout specification (margins, icon bands,
+  // progress bar, VM screen quad, scaling filter selection, and color-vision
+  // application point) to every presented frame.
+  bool apply_layout = false;
+  // Layout policy (TEM-0033 §4). If digest is empty and icon bands are 0 when
+  // apply_layout is true, make_default_layout_policy() is injected.
+  LayoutPolicy layout_policy{};
+  // Mac surface policy (retina scale, safe area insets, orientation lock, §8).
+  MacSurfacePolicy surface_policy{};
+  // Requested presentation filters (Nearest/Bilinear sampling, effect,
+  // color-vision mode C/P/PA/D/DA, and ui_color_vision flag).
+  FilterSettings filter_settings{};
+  // Number of file and system icons to lay out in the icon bands (§6).
+  std::uint32_t file_icon_count = 0;
+  std::uint32_t system_icon_count = kDefaultSystemIconCount;
+  // Tape progress bar visibility and progress 0..100 (§3.3 / §7).
+  bool progress_visible = false;
+  std::uint32_t progress_percent = 0;
+  // When true, draws clipped placeholder rects for the icon bands in the
+  // presented DrawList so layout band positions are directly observable.
+  bool draw_layout_placeholders = false;
 };
 
 // Mac implementation of the core's osd_screen.
@@ -110,6 +135,42 @@ class MacScreen {
 
   // Core entry point. Changes the host window size and the presentation mode.
   Status set_host_window_size(int window_width, int window_height, WindowMode mode);
+
+  // Changes host window size in logical points and backing scale (§8.1).
+  Status set_host_window_points(std::uint32_t width_pt, std::uint32_t height_pt,
+                                std::uint32_t retina_scale, WindowMode mode);
+
+  // Updates TEM-0033 layout policy, Mac surface policy, filters, progress bar,
+  // or icon counts at runtime.
+  Status set_layout_policy(const LayoutPolicy& policy);
+  Status set_surface_policy(const MacSurfacePolicy& policy);
+  Status set_filter_settings(const FilterSettings& settings);
+  void set_progress(bool visible, std::uint32_t percent);
+  void set_icon_counts(std::uint32_t file_count, std::uint32_t system_count);
+
+  // Explicitly recalculates the TEM-0033 layout for the current host window
+  // and VM geometry without waiting for the next draw.  On rejection (§5.9),
+  // retains the previous valid snapshot and returns the error status.
+  Result<std::shared_ptr<const MacLayoutState>> update_layout();
+
+  // Current published valid TEM-0033 layout state (null if layout not active).
+  std::shared_ptr<const MacLayoutState> layout_state() const {
+    return layout_controller_.current();
+  }
+  Generation layout_generation() const { return layout_controller_.generation(); }
+  std::uint64_t layout_resize_count() const { return layout_controller_.resize_count(); }
+  std::uint64_t layout_rejected_count() const { return layout_controller_.rejected_updates(); }
+  const Status& last_layout_status() const { return last_layout_status_; }
+
+  // Hit-tests against the current published layout snapshot (§6.4 / §8.4).
+  Result<std::optional<Placement>> hit_test_layout(Generation expected_generation,
+                                                   std::int32_t x, std::int32_t y) const {
+    return layout_controller_.hit_test(expected_generation, x, y);
+  }
+
+  // Last negotiated effective filters and probed backend capabilities.
+  const FilterSelection& effective_filters() const { return effective_filters_; }
+  const Capabilities& backend_capabilities() const { return backend_capabilities_; }
 
   // Reads the current VM frame, hands it to the render abstraction, and
   // presents it.
@@ -159,11 +220,18 @@ class MacScreen {
   Status adopt_source_geometry(const ScreenGeometry& geometry);
   Status compute_draw_size(std::uint32_t* width, std::uint32_t* height) const;
   Status reopen_backend();
+  Status refresh_backend_capabilities();
   Status build_frame(std::shared_ptr<const ByteBuffer>* storage, FrameLease* lease);
+  Status draw_screen_with_layout(const FrameLease& lease,
+                                 const std::shared_ptr<const MacLayoutState>& layout);
 
   ScreenConfig config_{};
   ScreenGeometry geometry_{};
   SurfaceMetrics metrics_{};
+  MacLayoutController layout_controller_{};
+  Capabilities backend_capabilities_{};
+  FilterSelection effective_filters_{};
+  Status last_layout_status_{};
   Generation generation_ = 0;
   std::uint64_t sequence_ = 0;
   std::uint64_t presented_frames_ = 0;

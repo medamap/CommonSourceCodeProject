@@ -38,8 +38,10 @@ struct MacHostState {
   CVDisplayLinkRef cv_display_link = nullptr;
   std::uint64_t ticks = 0;
   std::uint64_t step_failures = 0;
+  std::uint64_t resize_events = 0;
   bool quit_requested = false;
   bool window_opened = false;
+  std::function<void(std::uint32_t, std::uint32_t, std::uint32_t)> on_window_resize;
 };
 
 // The delegate of the host: it receives the ticks of the display
@@ -93,6 +95,24 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 - (void)windowWillClose:(NSNotification*)notification {
   (void)notification;
   if (self.state != nullptr) self.state->quit_requested = true;
+}
+
+- (void)windowDidResize:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr || self.state->window == nil || !self.state->on_window_resize) return;
+  NSView* content = [self.state->window contentView];
+  const NSRect bounds = content != nil ? content.bounds : [self.state->window contentLayoutRect];
+  const CGFloat scale = self.state->window.backingScaleFactor > 0.0
+                            ? self.state->window.backingScaleFactor
+                            : 1.0;
+  const auto width_pt = static_cast<std::uint32_t>(bounds.size.width > 0.0 ? bounds.size.width : 0.0);
+  const auto height_pt = static_cast<std::uint32_t>(bounds.size.height > 0.0 ? bounds.size.height : 0.0);
+  const auto backing = static_cast<std::uint32_t>(scale >= 1.0 ? scale + 0.5 : 1.0);
+  self.state->on_window_resize(width_pt, height_pt, backing);
+}
+
+- (void)windowDidChangeBackingProperties:(NSNotification*)notification {
+  [self windowDidResize:notification];
 }
 
 @end
@@ -194,6 +214,11 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
   host->impl_->event_root->set_interactive(false);
   host->impl_->router = std::unique_ptr<neo::mac::MacEventRouter>(new neo::mac::MacEventRouter());
   host->impl_->router->set_root(host->impl_->event_root.get());
+  MacMainHost* raw_host = host.get();
+  host->impl_->state.on_window_resize = [raw_host](std::uint32_t w_pt, std::uint32_t h_pt,
+                                                   std::uint32_t scale) {
+    (void)raw_host->handle_window_resize(w_pt, h_pt, scale);
+  };
   return {Status{}, std::move(host)};
 }
 
@@ -406,6 +431,45 @@ MacShell* MacMainHost::shell() const { return impl_->state.shell.get(); }
 MacEventRouter* MacMainHost::events() const { return impl_->router.get(); }
 
 WsObject* MacMainHost::event_root() const { return impl_->event_root.get(); }
+
+std::uint64_t MacMainHost::resize_events() const { return impl_->state.resize_events; }
+
+Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t height_pt,
+                                         std::uint32_t backing_scale) {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized()) {
+    return {Status::InvalidArgument, "the shell is not initialized"};
+  }
+  ++state.resize_events;
+  const Status resized = state.shell->resize_window_points(width_pt, height_pt, backing_scale);
+  if (!resized.ok()) return resized;
+
+  // Cancel stale captures on resize/orientation change (TEM-0033 §5.9 / M4 §4).
+  if (impl_->router) {
+    (void)impl_->router->cancel();
+  }
+  const std::uint32_t pixel_width = width_pt * backing_scale;
+  const std::uint32_t pixel_height = height_pt * backing_scale;
+  if (impl_->event_root) {
+    impl_->event_root->set_bounds(
+        neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
+                  static_cast<std::int32_t>(pixel_height)});
+    if (WsObject* menu_obj = impl_->event_root->child("menu")) {
+      if (neo::mac::MacMenuController* menu = state.shell->menu()) {
+        const neo::Rect viewport{0, 0, static_cast<std::int32_t>(pixel_width),
+                                 static_cast<std::int32_t>(pixel_height)};
+        menu_obj->set_bounds(
+            neo::mac::MacMenuController::panel_rect(menu->metrics(), viewport));
+      }
+    }
+  }
+  if (state.view != nil) {
+    if (ISurfacePort* surface = state.shell->active_surface()) {
+      (void)attach_mac_present_view(*surface, state.view);
+    }
+  }
+  return Status{};
+}
 
 } // namespace neo::mac
 

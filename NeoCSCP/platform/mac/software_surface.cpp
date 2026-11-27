@@ -68,4 +68,16 @@ Status SoftwareSurface::present_cpu(ImageView image) {
   return Status{};
 }
 
+Status SoftwareSurface::resize(std::uint32_t width, std::uint32_t height) {
+  if (width == 0 || height == 0 ||
+      width > std::numeric_limits<std::uint32_t>::max() / 4 ||
+      height > std::numeric_limits<std::int32_t>::max()) {
+    return status(Status::InvalidArgument, "the presented size exceeds software surface limits");
+  }
+  width_ = width;
+  height_ = height;
+  pixels_.clear();
+  return Status{};
+}
+
 } // namespace neo::mac

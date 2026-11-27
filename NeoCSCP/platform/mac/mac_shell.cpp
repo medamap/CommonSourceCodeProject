@@ -263,6 +263,18 @@ Status MacShell::initialize() {
   screen_config.fullscreen_stretch = FullscreenStretch::Fill;
   screen_config.host_window_width = width;
   screen_config.host_window_height = height;
+  layout_policy_ = make_default_layout_policy();
+  surface_policy_ = MacSurfacePolicy{};
+  surface_policy_.retina_scale = options_.backing_scale > 0 ? options_.backing_scale : 1u;
+  filter_settings_ = FilterSettings{};
+  filter_settings_.color_vision = to_string(MacColorVisionMode::C);
+  filter_settings_.sampling = Sampling::Nearest;
+  screen_config.apply_layout = true;
+  screen_config.layout_policy = layout_policy_;
+  screen_config.surface_policy = surface_policy_;
+  screen_config.filter_settings = filter_settings_;
+  screen_config.file_icon_count = options_.file_icon_count;
+  screen_config.system_icon_count = options_.system_icon_count;
   // The menu of the emulator.  The menu is optional: when the font of the
   // menu cannot be read, the shell keeps running without it and the reason
   // is kept for the report of the host.
@@ -309,6 +321,7 @@ Status MacShell::initialize() {
   if (!configured.ok()) return configured;
   const Status screen_status = screen_.initialize(screen_config);
   if (!screen_status.ok()) return screen_status;
+  (void)screen_.update_layout();
 
   // 4. The stepper: the step based main loop of the Mac version.
   //
@@ -391,6 +404,111 @@ Status MacShell::shutdown() {
   vm_.reset();
   initialized_ = false;
   return result;
+}
+
+Status MacShell::resize_pixels(std::uint32_t width_px, std::uint32_t height_px,
+                               std::uint32_t retina_scale) {
+  if (!initialized_ || chain_ == nullptr || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  MacSurfacePolicy candidate_surface_policy = surface_policy_;
+  if (retina_scale > 0) candidate_surface_policy.retina_scale = retina_scale;
+
+  // Validate against TEM-0033 §5.9 BEFORE modifying the live surface so a
+  // rejected resize retains the previous valid snapshot and surface intact.
+  const auto geom = vm_->query_geometry();
+  if (!geom.status.ok() || !geom.value.has_value()) return geom.status;
+  const auto check = calculate_mac_layout_px(
+      width_px, height_px, geom.value->screen_width, geom.value->screen_height,
+      layout_policy_, candidate_surface_policy,
+      options_.file_icon_count, options_.system_icon_count,
+      screen_.layout_generation() + 1u);
+  if (!check.status.ok()) {
+    return check.status;
+  }
+
+  const Status resized = chain_->resize(width_px, height_px);
+  if (!resized.ok()) return resized;
+  surface_policy_ = candidate_surface_policy;
+  const Status policy_status = screen_.set_surface_policy(surface_policy_);
+  if (!policy_status.ok()) return policy_status;
+  const auto updated = screen_.update_layout();
+  return updated.status;
+}
+
+Status MacShell::resize_window_points(std::uint32_t width_pt, std::uint32_t height_pt,
+                                      std::uint32_t retina_scale) {
+  if (width_pt == 0 || height_pt == 0 || retina_scale == 0) {
+    return invalid("window points and retina scale must be positive");
+  }
+  const std::uint64_t width_px = static_cast<std::uint64_t>(width_pt) * retina_scale;
+  const std::uint64_t height_px = static_cast<std::uint64_t>(height_pt) * retina_scale;
+  if (width_px > 0x7FFFFFFFull || height_px > 0x7FFFFFFFull) {
+    return invalid("surface dimensions overflow int32");
+  }
+  return resize_pixels(static_cast<std::uint32_t>(width_px),
+                       static_cast<std::uint32_t>(height_px), retina_scale);
+}
+
+Status MacShell::set_layout_policy(const LayoutPolicy& policy) {
+  if (!initialized_) return invalid("the shell is not initialized");
+  const Status valid = validate_layout_policy(policy);
+  if (!valid.ok()) return valid;
+  layout_policy_ = policy;
+  if (layout_policy_.digest.empty()) {
+    layout_policy_.digest = layout_policy_digest(layout_policy_);
+  }
+  const Status applied = screen_.set_layout_policy(layout_policy_);
+  if (!applied.ok()) return applied;
+  return screen_.update_layout().status;
+}
+
+Status MacShell::apply_menu_layout_config() {
+  if (!initialized_ || menu_actions_ == nullptr) {
+    return invalid("menu actions are not initialized");
+  }
+  const auto policy = make_layout_policy_from_menu_config(menu_actions_->config());
+  if (!policy.status.ok() || !policy.value.has_value()) return policy.status;
+  return set_layout_policy(*policy.value);
+}
+
+Status MacShell::set_surface_policy(const MacSurfacePolicy& policy) {
+  if (!initialized_) return invalid("the shell is not initialized");
+  if (policy.retina_scale == 0) return invalid("retina scale must be positive");
+  const auto geom = vm_->query_geometry();
+  if (!geom.status.ok() || !geom.value.has_value()) return geom.status;
+  std::uint32_t w = 0, h = 0;
+  const Status sized = screen_.draw_size(&w, &h);
+  if (!sized.ok()) return sized;
+  const auto check = calculate_mac_layout_px(
+      w, h, geom.value->screen_width, geom.value->screen_height,
+      layout_policy_, policy, options_.file_icon_count, options_.system_icon_count,
+      screen_.layout_generation() + 1u);
+  if (!check.status.ok()) return check.status;
+  surface_policy_ = policy;
+  const Status applied = screen_.set_surface_policy(surface_policy_);
+  if (!applied.ok()) return applied;
+  return screen_.update_layout().status;
+}
+
+Status MacShell::set_filter_settings(const FilterSettings& settings) {
+  if (!initialized_) return invalid("the shell is not initialized");
+  const Status applied = screen_.set_filter_settings(settings);
+  if (!applied.ok()) return applied;
+  filter_settings_ = settings;
+  return Status{};
+}
+
+Status MacShell::set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui) {
+  if (!initialized_) return invalid("the shell is not initialized");
+  FilterSettings next = filter_settings_;
+  next.color_vision = to_string(mode);
+  next.ui_color_vision = apply_to_ui;
+  return set_filter_settings(next);
+}
+
+void MacShell::set_progress(bool visible, std::uint32_t percent) {
+  screen_.set_progress(visible, percent);
 }
 
 } // namespace neo::mac

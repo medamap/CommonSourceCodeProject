@@ -37,6 +37,9 @@ class SoftwareSurface final : public ISurfacePort {
   // must have the size of the surface.
   Status present_cpu(ImageView image) override;
 
+  // Changes the presented size of the software buffer.
+  Status resize(std::uint32_t width, std::uint32_t height);
+
   // Number of frames that were copied into the buffer.
   std::uint64_t presented_frames() const { return presented_frames_; }
 

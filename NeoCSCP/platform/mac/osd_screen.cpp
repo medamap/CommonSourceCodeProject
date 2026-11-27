@@ -1,10 +1,15 @@
 #include "osd_screen.hpp"
 
+#include "render/pixel.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace neo::mac {
 namespace {
@@ -27,6 +32,52 @@ std::uint32_t bytes_per_pixel(PixelFormat format) {
 
 bool supported_format(PixelFormat format) { return bytes_per_pixel(format) != 0; }
 
+bool layout_policy_is_uninitialized(const LayoutPolicy& p) {
+  return p.digest.empty() && p.top_margin == 0 && p.bottom_margin == 0 &&
+         p.vertical_system_icon == 0 && p.horizontal_system_icon == 0 &&
+         p.vertical_media_icon == 0 && p.horizontal_media_icon == 0 &&
+         p.seekbar.height == 0;
+}
+
+Result<ByteBuffer> canonicalize_vm_frame_rgba8(const FrameLease& lease) {
+  if (!lease.storage) {
+    return {status(Status::InvalidArgument, "the VM frame storage is absent"), std::nullopt};
+  }
+  const ImageView view{lease.format, lease.width, lease.height, lease.stride_bytes,
+                       Bytes{lease.storage->data(), lease.storage->size()}};
+  if (lease.format == PixelFormat::Rgb565LE || lease.format == PixelFormat::Rgb555LE) {
+    return pixel::convert_little_endian(view);
+  }
+  if (lease.format == PixelFormat::LegacyArgb8888Value) {
+    if (lease.storage->size() % sizeof(std::uint32_t) != 0 ||
+        lease.stride_bytes % sizeof(std::uint32_t) != 0) {
+      return {status(Status::InvalidArgument, "legacy VM frame is not aligned to uint32"),
+              std::nullopt};
+    }
+    const std::size_t count = lease.storage->size() / sizeof(std::uint32_t);
+    std::vector<std::uint32_t> values(count);
+    std::memcpy(values.data(), lease.storage->data(), count * sizeof(std::uint32_t));
+    return pixel::convert_legacy_argb8888_values(
+        values.data(), count, lease.width, lease.height,
+        lease.stride_bytes / static_cast<std::uint32_t>(sizeof(std::uint32_t)));
+  }
+  if (lease.format != PixelFormat::Rgba8888) {
+    return {status(Status::UnsupportedFormat, "unsupported VM pixel format"), std::nullopt};
+  }
+  const std::size_t row_bytes = static_cast<std::size_t>(lease.width) * 4u;
+  if (lease.stride_bytes < row_bytes ||
+      lease.storage->size() < static_cast<std::size_t>(lease.height) * lease.stride_bytes) {
+    return {status(Status::InvalidArgument, "malformed Rgba8888 VM frame"), std::nullopt};
+  }
+  ByteBuffer out(row_bytes * lease.height);
+  for (std::uint32_t y = 0; y < lease.height; ++y) {
+    std::memcpy(out.data() + static_cast<std::size_t>(y) * row_bytes,
+                lease.storage->data() + static_cast<std::size_t>(y) * lease.stride_bytes,
+                row_bytes);
+  }
+  return {ok(), std::move(out)};
+}
+
 } // namespace
 
 MacScreen::~MacScreen() { release(); }
@@ -38,11 +89,33 @@ Status MacScreen::initialize(const ScreenConfig& config) {
   if (config.surface == nullptr) return status(Status::InvalidArgument, "the surface port is missing");
   if (config.host_window_width == 0 || config.host_window_height == 0)
     return status(Status::InvalidArgument, "the host window size is zero");
+
   config_ = config;
+  if (config_.apply_layout) {
+    if (layout_policy_is_uninitialized(config_.layout_policy)) {
+      config_.layout_policy = make_default_layout_policy();
+    }
+    const Status valid_policy = validate_layout_policy(config_.layout_policy);
+    if (!valid_policy.ok()) {
+      config_ = {};
+      return valid_policy;
+    }
+    const auto valid_cv = parse_color_vision_mode(config_.filter_settings.color_vision);
+    if (!valid_cv.status.ok()) {
+      config_ = {};
+      return valid_cv.status;
+    }
+  }
+  layout_controller_ = MacLayoutController{};
+  backend_capabilities_ = Capabilities{};
+  effective_filters_ = FilterSelection{};
+  last_layout_status_ = ok();
+
   if (config_.borrowed_metrics) {
     metrics_ = *config_.borrowed_metrics;
     generation_ = metrics_.generation;
     backend_open_ = true;
+    (void)refresh_backend_capabilities();
   }
   initialized_ = true;
   return ok();
@@ -54,6 +127,10 @@ Status MacScreen::release() {
   backend_open_ = false;
   initialized_ = false;
   config_ = {};
+  layout_controller_ = MacLayoutController{};
+  backend_capabilities_ = Capabilities{};
+  effective_filters_ = FilterSelection{};
+  last_layout_status_ = ok();
   return closed;
 }
 
@@ -101,6 +178,91 @@ Status MacScreen::set_host_window_size(int window_width, int window_height, Wind
   config_.host_window_height = static_cast<std::uint32_t>(window_height);
   config_.mode = mode;
   return ok();
+}
+
+Status MacScreen::set_host_window_points(std::uint32_t width_pt, std::uint32_t height_pt,
+                                         std::uint32_t retina_scale, WindowMode mode) {
+  if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
+  if (width_pt == 0 || height_pt == 0 || retina_scale == 0) {
+    return status(Status::InvalidArgument, "window points and retina scale must be positive");
+  }
+  const std::uint64_t width_px = static_cast<std::uint64_t>(width_pt) * retina_scale;
+  const std::uint64_t height_px = static_cast<std::uint64_t>(height_pt) * retina_scale;
+  if (width_px > static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max()) ||
+      height_px > static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())) {
+    return status(Status::InvalidArgument, "surface dimensions overflow int32");
+  }
+  config_.surface_policy.retina_scale = retina_scale;
+  config_.host_window_width = static_cast<std::uint32_t>(width_px);
+  config_.host_window_height = static_cast<std::uint32_t>(height_px);
+  config_.mode = mode;
+  return ok();
+}
+
+Status MacScreen::set_layout_policy(const LayoutPolicy& policy) {
+  if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
+  const Status valid = validate_layout_policy(policy);
+  if (!valid.ok()) return valid;
+  config_.layout_policy = policy;
+  if (config_.layout_policy.digest.empty()) {
+    config_.layout_policy.digest = layout_policy_digest(config_.layout_policy);
+  }
+  return ok();
+}
+
+Status MacScreen::set_surface_policy(const MacSurfacePolicy& policy) {
+  if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
+  if (policy.retina_scale == 0) {
+    return status(Status::InvalidArgument, "retina scale must be positive");
+  }
+  config_.surface_policy = policy;
+  return ok();
+}
+
+Status MacScreen::set_filter_settings(const FilterSettings& settings) {
+  if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
+  const auto valid_cv = parse_color_vision_mode(settings.color_vision);
+  if (!valid_cv.status.ok()) return valid_cv.status;
+  config_.filter_settings = settings;
+  if (backend_open_) {
+    const auto negotiated = negotiate_mac_filters(config_.filter_settings, backend_capabilities_);
+    if (!negotiated.status.ok()) return negotiated.status;
+    if (negotiated.value.has_value()) effective_filters_ = *negotiated.value;
+  }
+  return ok();
+}
+
+void MacScreen::set_progress(bool visible, std::uint32_t percent) {
+  config_.progress_visible = visible;
+  config_.progress_percent = percent;
+}
+
+void MacScreen::set_icon_counts(std::uint32_t file_count, std::uint32_t system_count) {
+  config_.file_icon_count = file_count;
+  config_.system_icon_count = system_count;
+}
+
+Result<std::shared_ptr<const MacLayoutState>> MacScreen::update_layout() {
+  if (!initialized_) {
+    return {status(Status::InvalidArgument, "screen layer is not initialized"), std::nullopt};
+  }
+  if (geometry_.screen_width == 0 || geometry_.screen_height == 0) {
+    const auto queried = config_.source->query_geometry();
+    if (!queried.status.ok() || !queried.value.has_value()) {
+      return {queried.status, std::nullopt};
+    }
+    const auto adopted = adopt_source_geometry(*queried.value);
+    if (!adopted.ok()) return {adopted, std::nullopt};
+  }
+  std::uint32_t draw_width = 0, draw_height = 0;
+  const auto sized = compute_draw_size(&draw_width, &draw_height);
+  if (!sized.ok()) return {sized, std::nullopt};
+  auto updated = layout_controller_.update_px(
+      draw_width, draw_height, geometry_.screen_width, geometry_.screen_height,
+      config_.layout_policy, config_.surface_policy,
+      config_.file_icon_count, config_.system_icon_count);
+  last_layout_status_ = updated.status;
+  return updated;
 }
 
 Status MacScreen::adopt_source_geometry(const ScreenGeometry& source) {
@@ -170,6 +332,18 @@ Status MacScreen::compute_draw_size(std::uint32_t* width, std::uint32_t* height)
   return ok();
 }
 
+Status MacScreen::refresh_backend_capabilities() {
+  if (config_.backend == nullptr) return status(Status::NoSurface, "no backend is configured");
+  const ProbeResult probed = config_.backend->probe(metrics_);
+  backend_capabilities_ = probed.capabilities;
+  const auto negotiated = negotiate_mac_filters(config_.filter_settings, backend_capabilities_);
+  if (!negotiated.status.ok()) return negotiated.status;
+  if (negotiated.value.has_value()) {
+    effective_filters_ = *negotiated.value;
+  }
+  return ok();
+}
+
 Status MacScreen::reopen_backend() {
   std::uint32_t draw_width = 0, draw_height = 0;
   const auto sized = compute_draw_size(&draw_width, &draw_height);
@@ -179,18 +353,24 @@ Status MacScreen::reopen_backend() {
     if (!closed.ok()) return closed;
     backend_open_ = false;
   }
+  if (config_.surface_resizer) {
+    const auto resized = config_.surface_resizer(draw_width, draw_height);
+    if (!resized.ok()) return resized;
+  }
   ++generation_;
   metrics_ = SurfaceMetrics{};
   metrics_.width_px = draw_width;
   metrics_.height_px = draw_height;
-  metrics_.logical_scale = Rational{draw_width, geometry_.screen_width};
+  metrics_.logical_scale = config_.apply_layout
+                               ? Rational{config_.surface_policy.retina_scale, 1u}
+                               : Rational{draw_width, geometry_.screen_width};
   metrics_.safe_rect_px = Rect{0, 0, static_cast<std::int32_t>(draw_width), static_cast<std::int32_t>(draw_height)};
   metrics_.orientation = config_.orientation;
   metrics_.generation = generation_;
   const auto opened = config_.backend->open(*config_.surface, metrics_, generation_);
   if (!opened.ok()) return opened;
   backend_open_ = true;
-  return ok();
+  return refresh_backend_capabilities();
 }
 
 Status MacScreen::build_frame(std::shared_ptr<const ByteBuffer>* storage, FrameLease* lease) {
@@ -216,6 +396,143 @@ Status MacScreen::build_frame(std::shared_ptr<const ByteBuffer>* storage, FrameL
   return ok();
 }
 
+Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
+                                          const std::shared_ptr<const MacLayoutState>& layout) {
+  if (!layout) return status(Status::InvalidArgument, "missing layout snapshot");
+  const auto negotiated = negotiate_mac_filters(config_.filter_settings, backend_capabilities_);
+  if (!negotiated.status.ok() || !negotiated.value.has_value()) {
+    return negotiated.status;
+  }
+  effective_filters_ = *negotiated.value;
+
+  const auto cv_parsed = parse_color_vision_mode(effective_filters_.effective.color_vision);
+  if (!cv_parsed.status.ok() || !cv_parsed.value.has_value()) {
+    return cv_parsed.status;
+  }
+  const MacColorVisionMode cv_mode = *cv_parsed.value;
+
+  // Color-vision application point for the VM framebuffer.
+  ByteBuffer transformed_rgba;
+  ImageView vm_upload_view{};
+  if (cv_mode == MacColorVisionMode::C) {
+    vm_upload_view = ImageView{lease.format, lease.width, lease.height, lease.stride_bytes,
+                               Bytes{lease.storage->data(), lease.storage->size()}};
+  } else {
+    auto canonical = canonicalize_vm_frame_rgba8(lease);
+    if (!canonical.status.ok() || !canonical.value.has_value()) {
+      return canonical.status;
+    }
+    transformed_rgba = std::move(*canonical.value);
+    const Status applied = apply_color_vision_rgba8(
+        transformed_rgba.data(), lease.width, lease.height, lease.width * 4u, cv_mode);
+    if (!applied.ok()) return applied;
+    vm_upload_view = ImageView{PixelFormat::Rgba8888, lease.width, lease.height,
+                               lease.width * 4u,
+                               Bytes{transformed_rgba.data(), transformed_rgba.size()}};
+  }
+
+  const auto uploaded = config_.backend->upload(vm_upload_view);
+  if (!uploaded.status.ok() || !uploaded.value.has_value()) {
+    return uploaded.status.ok() ? status(Status::Unavailable, "VM texture upload returned no key")
+                                : uploaded.status;
+  }
+  const TextureKey vm_texture = *uploaded.value;
+
+  auto release_vm_texture = [&]() {
+    (void)config_.backend->release_texture(vm_texture);
+  };
+
+  auto draw_list = std::make_shared<DrawList>();
+  draw_list->layout_generation = metrics_.generation;
+
+  // z=1: VM screen quad at TEM-0033 vm_screen_rect with negotiated Nearest/Bilinear sampling.
+  DrawCommand vm_cmd;
+  vm_cmd.kind = DrawKind::Image;
+  vm_cmd.destination = layout->vm_screen_rect;
+  vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(lease.width),
+                       static_cast<std::int32_t>(lease.height)};
+  vm_cmd.texture = vm_texture;
+  vm_cmd.sampling = effective_filters_.effective.sampling;
+  draw_list->commands.push_back(std::move(vm_cmd));
+
+  // z=2: Progress bar (TEM-0033 §3.3 / §7), only drawn when active (e.g. USE_TAPE).
+  if (config_.progress_visible && layout->progress_bar_rect.width > 0 &&
+      layout->progress_bar_rect.height > 0) {
+    const Rect fill_rect =
+        compute_progress_fill_rect(layout->progress_bar_rect, config_.progress_percent);
+    if (fill_rect.width > 0 && fill_rect.height > 0) {
+      PackedRgba8 bar_color{0x00FF00FFu};  // RGB(0, 255, 0) per TEM-0033 §3.3.
+      if (effective_filters_.effective.ui_color_vision && cv_mode != MacColorVisionMode::C) {
+        bar_color = apply_color_vision_packed(bar_color, cv_mode);
+      }
+      DrawCommand pb_cmd;
+      pb_cmd.kind = DrawKind::FillRect;
+      pb_cmd.destination = fill_rect;
+      pb_cmd.sampling = Sampling::Nearest;
+      pb_cmd.premultiplied_rgba = bar_color;
+      draw_list->commands.push_back(std::move(pb_cmd));
+    }
+  }
+
+  // z=3 & z=4: Icon band placements clipped to viewport (TEM-0033 §5.8 / §6.3).
+  if (config_.draw_layout_placeholders && !layout->icons.empty()) {
+    DrawCommand push_clip;
+    push_clip.kind = DrawKind::PushClip;
+    push_clip.destination = layout->viewport_rect;
+    draw_list->commands.push_back(push_clip);
+
+    // §6.5 default icon color RGB 0.3 gray (77/255, premultiplied alpha=255).
+    PackedRgba8 icon_color{0x4D4D4DFFu};
+    if (effective_filters_.effective.ui_color_vision && cv_mode != MacColorVisionMode::C) {
+      icon_color = apply_color_vision_packed(icon_color, cv_mode);
+    }
+    for (const MacIconPlacement& icon : layout->icons) {
+      if (!icon.visible_in_viewport) continue;
+      DrawCommand icon_cmd;
+      icon_cmd.kind = DrawKind::FillRect;
+      icon_cmd.destination = icon.clipped_rect;
+      icon_cmd.sampling = Sampling::Nearest;
+      icon_cmd.premultiplied_rgba = icon_color;
+      draw_list->commands.push_back(std::move(icon_cmd));
+    }
+
+    DrawCommand pop_clip;
+    pop_clip.kind = DrawKind::PopClip;
+    draw_list->commands.push_back(pop_clip);
+  }
+
+  // z=5: Software GUI menu overlay (TEM-0087 / TEM-0088) drawn above layout.
+  if (config_.gui_provider) {
+    auto gui = config_.gui_provider(metrics_.generation);
+    if (!gui.status.ok()) {
+      release_vm_texture();
+      return gui.status;
+    }
+    if (gui.value.has_value() && *gui.value) {
+      for (const DrawCommand& cmd : (*gui.value)->commands) {
+        draw_list->commands.push_back(cmd);
+      }
+    }
+  }
+
+  FramePacket packet;
+  packet.vm_frame = nullptr;  // VM quad is explicitly placed in draw_list at vm_screen_rect.
+  packet.gui = draw_list;
+  packet.metrics = metrics_;
+  packet.effective_filters = std::make_shared<const FilterSettings>(effective_filters_.effective);
+
+  const auto token = config_.backend->render(packet);
+  if (!token.status.ok()) {
+    release_vm_texture();
+    return token.status;
+  }
+  const auto presented = config_.backend->present(*token.value);
+  release_vm_texture();
+  if (!presented.ok()) return presented;
+  ++presented_frames_;
+  return ok();
+}
+
 Status MacScreen::draw_screen() {
   if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
   const auto queried = config_.source->query_geometry();
@@ -226,6 +543,43 @@ Status MacScreen::draw_screen() {
   std::uint32_t draw_width = 0, draw_height = 0;
   const auto sized = compute_draw_size(&draw_width, &draw_height);
   if (!sized.ok()) return sized;
+
+  if (config_.apply_layout) {
+    // §8.1: recalculate layout every frame; §5.9: retain previous snapshot on rejection.
+    auto updated = layout_controller_.update_px(
+        draw_width, draw_height, geometry_.screen_width, geometry_.screen_height,
+        config_.layout_policy, config_.surface_policy,
+        config_.file_icon_count, config_.system_icon_count);
+    last_layout_status_ = updated.status;
+    std::shared_ptr<const MacLayoutState> active_layout;
+    if (updated.status.ok() && updated.value.has_value()) {
+      active_layout = *updated.value;
+      const bool surface_changed = !backend_open_ || metrics_.width_px != draw_width ||
+                                   metrics_.height_px != draw_height;
+      if (surface_changed) {
+        if (config_.borrowed_metrics) {
+          return status(Status::InvalidArgument, "the screen size differs from the switched surface");
+        }
+        const auto opened = reopen_backend();
+        if (!opened.ok()) return opened;
+      }
+      metrics_.orientation = active_layout->orientation;
+      metrics_.safe_rect_px = active_layout->safe_rect_px;
+      metrics_.logical_scale = Rational{active_layout->retina_scale, 1u};
+    } else if (layout_controller_.current() && backend_open_) {
+      // §5.9 / §8.1: rejected resize keeps drawing the previous valid snapshot.
+      active_layout = layout_controller_.current();
+    } else {
+      return updated.status;
+    }
+
+    std::shared_ptr<const ByteBuffer> storage;
+    FrameLease lease;
+    const auto built = build_frame(&storage, &lease);
+    if (!built.ok()) return built;
+    return draw_screen_with_layout(lease, active_layout);
+  }
+
   const bool surface_changed = !backend_open_ || metrics_.width_px != draw_width ||
                                metrics_.height_px != draw_height;
   if (surface_changed) {
@@ -292,9 +646,15 @@ Status MacScreen::adopt_render_path(IRenderBackend* backend, ISurfacePort* surfa
   config_.backend = backend;
   config_.surface = surface;
   config_.borrowed_metrics = metrics;
+  if (config_.mode == WindowMode::Window ||
+      config_.fullscreen_stretch == FullscreenStretch::Fill) {
+    config_.host_window_width = metrics.width_px;
+    config_.host_window_height = metrics.height_px;
+  }
   metrics_ = metrics;
   generation_ = metrics.generation;
   backend_open_ = true;
+  (void)refresh_backend_capabilities();
   return ok();
 }
 
