@@ -45,7 +45,8 @@ class MacX1Vm final : public IMacVm,
                       public IMacFrameTiming,
                       public IMacVmState,
                       public IMacVmConfig,
-                      public IMacVmMemory {
+                      public IMacVmMemory,
+                      public IMacVmControl {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -88,6 +89,15 @@ class MacX1Vm final : public IMacVm,
                                      std::uint64_t offset_bytes,
                                      std::uint64_t length_bytes) const override;
 
+  // Operation commands (key delivery and resets) through the core EMU
+  // without modifying protected core code (TEM-0097).
+  Status vm_key_down(int legacy_code, bool repeat) override;
+  Status vm_key_up(int legacy_code) override;
+  Status vm_reset() override;
+  Status vm_special_reset() override;
+  bool vm_key_pressed(int legacy_code) const override;
+  std::uint64_t vm_reset_count() const override;
+
   // The framebuffer of the core.
   Result<ScreenGeometry> query_geometry() const override;
   Status copy_rows(int first_row, int row_count, ByteBuffer* out) const override;
@@ -108,9 +118,10 @@ class MacX1Vm final : public IMacVm,
   // The name of the machine of the core.
   const std::string& device_name() const;
 
-  // Read-only core execution probes (main CPU PC, event manager clock, and
-  // active EMU sound sample rate) for diagnostics and round-trip verification.
+  // Read-only core execution probes (main CPU PC / next PC, event manager
+  // clock, and active EMU sound sample rate) for diagnostics and verification.
   std::uint32_t main_cpu_pc() const;
+  std::uint32_t main_cpu_next_pc() const;
   std::uint32_t event_clock() const;
   int emu_sound_rate() const;
 

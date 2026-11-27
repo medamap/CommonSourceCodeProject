@@ -1,0 +1,1032 @@
+#include "mac_cp_control.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <sstream>
+
+namespace neo::mac {
+namespace {
+
+Status invalid(const std::string& detail) {
+  return Status{Status::InvalidArgument, detail};
+}
+
+const char* status_code_name(Status::Code code) {
+  switch (code) {
+    case Status::Ok: return "Ok";
+    case Status::InvalidArgument: return "InvalidArgument";
+    case Status::Unsupported: return "Unsupported";
+    case Status::StaleGeneration: return "StaleGeneration";
+    case Status::Backpressure: return "Backpressure";
+    case Status::OutOfMemory: return "OutOfMemory";
+    case Status::NoSurface: return "NoSurface";
+    case Status::DeviceLost: return "DeviceLost";
+    case Status::UnsupportedFormat: return "UnsupportedFormat";
+    case Status::Cancelled: return "Cancelled";
+    case Status::NoRenderableBackend: return "NoRenderableBackend";
+    case Status::UnsupportedComposition: return "UnsupportedComposition";
+    case Status::UnsupportedOrientation: return "UnsupportedOrientation";
+    case Status::Unavailable: return "Unavailable";
+  }
+  return "Unknown";
+}
+
+std::string to_lower_ascii(const std::string& text) {
+  std::string out = text;
+  for (char& ch : out) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
+std::string to_upper_ascii(const std::string& text) {
+  std::string out = text;
+  for (char& ch : out) {
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
+std::string trim_ascii(const std::string& text) {
+  std::size_t begin = 0;
+  while (begin < text.size() &&
+         std::isspace(static_cast<unsigned char>(text[begin])) != 0) {
+    ++begin;
+  }
+  std::size_t end = text.size();
+  while (end > begin &&
+         std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+    --end;
+  }
+  return text.substr(begin, end - begin);
+}
+
+std::string json_escape(const std::string& input) {
+  std::string out;
+  out.reserve(input.size() + 8);
+  for (unsigned char c : input) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\b': out += "\\b"; break;
+      case '\f': out += "\\f"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20u) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+          out += buf;
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
+        break;
+    }
+  }
+  return out;
+}
+
+std::string json_string(const std::string& value) {
+  return "\"" + json_escape(value) + "\"";
+}
+
+bool parse_u64(const std::string& raw, std::uint64_t* out) {
+  if (out == nullptr) return false;
+  const std::string s = trim_ascii(raw);
+  if (s.empty() || s[0] == '-') return false;
+  char* end = nullptr;
+  const int base = (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) ? 16 : 10;
+  const unsigned long long val = std::strtoull(s.c_str(), &end, base);
+  if (end == s.c_str() || *end != '\0') return false;
+  *out = static_cast<std::uint64_t>(val);
+  return true;
+}
+
+bool parse_bool_flag(const std::string& raw, bool* out) {
+  if (out == nullptr) return false;
+  const std::string s = to_lower_ascii(trim_ascii(raw));
+  if (s == "1" || s == "true" || s == "yes" || s == "on") {
+    *out = true;
+    return true;
+  }
+  if (s == "0" || s == "false" || s == "no" || s == "off") {
+    *out = false;
+    return true;
+  }
+  return false;
+}
+
+// Parses either whitespace-separated `key=value` pairs or a flat JSON object,
+// matching `MacObserveController` wire payload parsing semantics.
+Status parse_command_params(const std::string& payload,
+                            std::map<std::string, std::string>* out) {
+  if (out == nullptr) return invalid("parameter destination is null");
+  out->clear();
+  const std::string trimmed = trim_ascii(payload);
+  if (trimmed.empty()) return Status{};
+
+  if (trimmed.front() == '{') {
+    if (trimmed.back() != '}') {
+      return invalid("malformed JSON payload: missing closing brace");
+    }
+    std::size_t pos = 1;
+    const std::size_t end = trimmed.size() - 1;
+    auto skip_ws = [&]() {
+      while (pos < end && std::isspace(static_cast<unsigned char>(trimmed[pos])) != 0) {
+        ++pos;
+      }
+    };
+    auto parse_jstr = [&](std::string* str_out) -> bool {
+      if (pos >= end || trimmed[pos] != '"') return false;
+      ++pos;
+      std::string acc;
+      while (pos < end) {
+        const char ch = trimmed[pos++];
+        if (ch == '"') {
+          *str_out = std::move(acc);
+          return true;
+        }
+        if (ch == '\\') {
+          if (pos >= end) return false;
+          const char esc = trimmed[pos++];
+          switch (esc) {
+            case '"': acc.push_back('"'); break;
+            case '\\': acc.push_back('\\'); break;
+            case '/': acc.push_back('/'); break;
+            case 'n': acc.push_back('\n'); break;
+            case 'r': acc.push_back('\r'); break;
+            case 't': acc.push_back('\t'); break;
+            default: acc.push_back(esc); break;
+          }
+        } else {
+          acc.push_back(ch);
+        }
+      }
+      return false;
+    };
+
+    skip_ws();
+    while (pos < end) {
+      std::string key;
+      if (!parse_jstr(&key)) {
+        return invalid("malformed JSON payload: expected string key");
+      }
+      skip_ws();
+      if (pos >= end || trimmed[pos] != ':') {
+        return invalid("malformed JSON payload: expected ':' after key");
+      }
+      ++pos;
+      skip_ws();
+      std::string value;
+      if (pos < end && trimmed[pos] == '"') {
+        if (!parse_jstr(&value)) {
+          return invalid("malformed JSON payload: unterminated string value");
+        }
+      } else {
+        const std::size_t val_start = pos;
+        while (pos < end && trimmed[pos] != ',' &&
+               std::isspace(static_cast<unsigned char>(trimmed[pos])) == 0) {
+          ++pos;
+        }
+        value = trimmed.substr(val_start, pos - val_start);
+        if (value == "null") value.clear();
+      }
+      (*out)[to_lower_ascii(key)] = std::move(value);
+      skip_ws();
+      if (pos < end) {
+        if (trimmed[pos] != ',') {
+          return invalid("malformed JSON payload: expected ','");
+        }
+        ++pos;
+        skip_ws();
+      }
+    }
+    return Status{};
+  }
+
+  std::size_t pos = 0;
+  const std::size_t n = trimmed.size();
+  while (pos < n) {
+    while (pos < n && std::isspace(static_cast<unsigned char>(trimmed[pos])) != 0) ++pos;
+    if (pos >= n) break;
+    const std::size_t eq = trimmed.find('=', pos);
+    if (eq == std::string::npos) {
+      return invalid("malformed key=value payload token near: " + trimmed.substr(pos));
+    }
+    const std::string key = to_lower_ascii(trim_ascii(trimmed.substr(pos, eq - pos)));
+    pos = eq + 1;
+    std::string value;
+    if (pos < n && trimmed[pos] == '"') {
+      ++pos;
+      while (pos < n && trimmed[pos] != '"') {
+        if (trimmed[pos] == '\\' && pos + 1 < n) ++pos;
+        value.push_back(trimmed[pos++]);
+      }
+      if (pos >= n || trimmed[pos] != '"') {
+        return invalid("unterminated quoted value in payload");
+      }
+      ++pos;
+    } else {
+      const std::size_t val_start = pos;
+      while (pos < n && std::isspace(static_cast<unsigned char>(trimmed[pos])) == 0) {
+        ++pos;
+      }
+      value = trimmed.substr(val_start, pos - val_start);
+    }
+    if (key.empty()) return invalid("empty parameter key in payload");
+    (*out)[key] = std::move(value);
+  }
+  return Status{};
+}
+
+std::string format_key_reply_json(const MacKeyCommandReply& r) {
+  std::ostringstream os;
+  os << "{";
+  os << "\"protocol_version\":1,";
+  os << "\"command\":\"control.key\",";
+  os << "\"request_id\":" << json_string(r.request_id) << ",";
+  os << "\"status\":" << json_string(r.status.ok() ? "ok" : "error") << ",";
+  os << "\"action\":" << json_string(to_string(r.action)) << ",";
+  os << "\"virtual_key\":"
+     << (r.virtual_key.empty() ? "null" : json_string(r.virtual_key)) << ",";
+  if (r.has_native_code) {
+    os << "\"native_code\":" << r.native_code << ",";
+  } else {
+    os << "\"native_code\":null,";
+  }
+  if (r.legacy_vk >= 0) {
+    os << "\"legacy_vk\":" << r.legacy_vk << ",";
+  } else {
+    os << "\"legacy_vk\":null,";
+  }
+  os << "\"repeat\":" << (r.repeat ? "true" : "false") << ",";
+  os << "\"hold_frames\":" << r.hold_frames << ",";
+  os << "\"source_id\":" << r.source_id << ",";
+  os << "\"binding_generation\":" << r.binding_generation << ",";
+  os << "\"frame_index\":" << r.frame_index << ",";
+  os << "\"input_path\":\"osd_input/input_router\",";
+  os << "\"key_pressed\":" << (r.key_pressed ? "true" : "false") << ",";
+  os << "\"released_count\":" << r.released_count << ",";
+  if (!r.status.ok()) {
+    os << "\"error\":{\"code\":" << json_string(status_code_name(r.status.code))
+       << ",\"detail\":" << json_string(r.status.detail) << "}";
+  } else {
+    os << "\"error\":null";
+  }
+  os << "}";
+  return os.str();
+}
+
+std::string format_reset_reply_json(const MacResetCommandReply& r) {
+  std::ostringstream os;
+  os << "{";
+  os << "\"protocol_version\":1,";
+  os << "\"command\":\"control.reset\",";
+  os << "\"request_id\":" << json_string(r.request_id) << ",";
+  os << "\"status\":" << json_string(r.status.ok() ? "ok" : "error") << ",";
+  os << "\"reset_kind\":" << json_string(to_string(r.kind)) << ",";
+  os << "\"reset_count\":" << r.reset_count << ",";
+  os << "\"memory_generation\":" << r.memory_generation << ",";
+  os << "\"released_keys\":" << r.released_keys << ",";
+  os << "\"frame_index\":" << r.frame_index << ",";
+  if (!r.status.ok()) {
+    os << "\"error\":{\"code\":" << json_string(status_code_name(r.status.code))
+       << ",\"detail\":" << json_string(r.status.detail) << "}";
+  } else {
+    os << "\"error\":null";
+  }
+  os << "}";
+  return os.str();
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// LegacySink adapter delivering osd_input / input_router output to IMacVmControl
+// ---------------------------------------------------------------------------
+
+class MacControlController::VmLegacySink final : public neo::LegacySink {
+ public:
+  explicit VmLegacySink(IMacVmControl* vm_control) : vm_control_(vm_control) {}
+
+  void clear_error() { last_error_ = Status{}; }
+  const Status& last_error() const { return last_error_; }
+
+  void key_down(int code, bool repeat) override {
+    if (vm_control_ == nullptr) return;
+    const Status s = vm_control_->vm_key_down(code, repeat);
+    if (!s.ok() && last_error_.ok()) {
+      last_error_ = s;
+    }
+  }
+
+  void key_up(int code) override {
+    if (vm_control_ == nullptr) return;
+    const Status s = vm_control_->vm_key_up(code);
+    if (!s.ok() && last_error_.ok()) {
+      last_error_ = s;
+    }
+  }
+
+ private:
+  IMacVmControl* vm_control_ = nullptr;
+  Status last_error_{};
+};
+
+// ---------------------------------------------------------------------------
+// Enum & VirtualKey helpers
+// ---------------------------------------------------------------------------
+
+const char* to_string(MacKeyAction action) {
+  switch (action) {
+    case MacKeyAction::Down: return "down";
+    case MacKeyAction::Up: return "up";
+    case MacKeyAction::Tap: return "tap";
+    case MacKeyAction::ReleaseAll: return "release_all";
+  }
+  return "tap";
+}
+
+std::optional<MacKeyAction> parse_key_action(const std::string& text) {
+  const std::string s = to_lower_ascii(trim_ascii(text));
+  if (s.empty() || s == "tap" || s == "press" || s == "click") {
+    return MacKeyAction::Tap;
+  }
+  if (s == "down" || s == "hold") {
+    return MacKeyAction::Down;
+  }
+  if (s == "up" || s == "release") {
+    return MacKeyAction::Up;
+  }
+  if (s == "release_all" || s == "release-all" || s == "clear") {
+    return MacKeyAction::ReleaseAll;
+  }
+  return std::nullopt;
+}
+
+const char* to_string(MacResetKind kind) {
+  switch (kind) {
+    case MacResetKind::Hard: return "hard";
+    case MacResetKind::Special: return "special";
+  }
+  return "hard";
+}
+
+std::optional<MacResetKind> parse_reset_kind(const std::string& text) {
+  const std::string s = to_lower_ascii(trim_ascii(text));
+  if (s.empty() || s == "hard" || s == "normal" || s == "cold" || s == "reset") {
+    return MacResetKind::Hard;
+  }
+  if (s == "special" || s == "nmi" || s == "soft") {
+    return MacResetKind::Special;
+  }
+  return std::nullopt;
+}
+
+neo::VirtualKey normalize_virtual_key_name(const std::string& raw) {
+  const std::string trimmed = trim_ascii(raw);
+  if (trimmed.empty()) return neo::VirtualKey{""};
+  // Preserve already-namespaced virtual keys (e.g. "Keyboard.Legacy.VK_A").
+  if (trimmed.find('.') != std::string::npos) {
+    return neo::VirtualKey{trimmed};
+  }
+  const std::string upper = to_upper_ascii(trimmed);
+  if (upper.compare(0, 3, "VK_") == 0) {
+    return neo::VirtualKey{"Keyboard.Legacy." + upper};
+  }
+  if (upper == "ENTER" || upper == "RET" || upper == "RETURN") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_RETURN"};
+  }
+  if (upper == "ESC" || upper == "ESCAPE") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_ESCAPE"};
+  }
+  if (upper == "SPACE" || upper == "SPC") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_SPACE"};
+  }
+  if (upper == "BACKSPACE" || upper == "BS" || upper == "BACK") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_BACK"};
+  }
+  if (upper == "DEL" || upper == "DELETE") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_DELETE"};
+  }
+  if (upper == "SHIFT" || upper == "LSHIFT") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_LSHIFT"};
+  }
+  if (upper == "RSHIFT") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_RSHIFT"};
+  }
+  if (upper == "CTRL" || upper == "CONTROL" || upper == "LCTRL" || upper == "LCONTROL") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_LCONTROL"};
+  }
+  if (upper == "RCTRL" || upper == "RCONTROL") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_RCONTROL"};
+  }
+  if (upper == "ALT" || upper == "OPTION" || upper == "MENU" ||
+      upper == "LALT" || upper == "LMENU") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_LMENU"};
+  }
+  if (upper == "RALT" || upper == "RMENU") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_RMENU"};
+  }
+  if (upper == "CAPS" || upper == "CAPSLOCK" || upper == "CAPITAL") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_CAPITAL"};
+  }
+  if (upper == "PAGEUP" || upper == "PGUP") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_PRIOR"};
+  }
+  if (upper == "PAGEDOWN" || upper == "PGDN") {
+    return neo::VirtualKey{"Keyboard.Legacy.VK_NEXT"};
+  }
+  return neo::VirtualKey{"Keyboard.Legacy.VK_" + upper};
+}
+
+// ---------------------------------------------------------------------------
+// MacControlController lifecycle
+// ---------------------------------------------------------------------------
+
+MacControlController::MacControlController(
+    IMacVmControl* vm_control,
+    const IMacVmMemory* vm_memory,
+    std::shared_ptr<const neo::ImmutableKeyProfile> profile,
+    std::shared_ptr<const neo::IKeyMapper> mapper,
+    Generation profile_generation)
+    : vm_control_(vm_control),
+      vm_memory_(vm_memory),
+      profile_(std::move(profile)),
+      mapper_(std::move(mapper)),
+      profile_generation_(profile_generation) {}
+
+MacControlController::~MacControlController() {
+  if (input_ != nullptr && input_->initialized()) {
+    (void)release_all_keys();
+  }
+  if (owned_input_ != nullptr) {
+    (void)owned_input_->release();
+  }
+}
+
+Result<std::unique_ptr<MacControlController>> MacControlController::create(
+    IMacVmControl* vm_control,
+    const IMacVmMemory* vm_memory,
+    const MacControlOptions& options) {
+  if (vm_control == nullptr) {
+    return {invalid("IMacVmControl is required for MacControlController"), std::nullopt};
+  }
+  if (options.shared_input != nullptr && !options.shared_input->initialized()) {
+    return {invalid("shared MacInput must be initialized before attaching"), std::nullopt};
+  }
+
+  std::shared_ptr<const neo::ImmutableKeyProfile> profile =
+      options.profile ? options.profile : MacInput::default_profile();
+  if (!profile) {
+    return {invalid("failed to construct ImmutableKeyProfile"), std::nullopt};
+  }
+  std::shared_ptr<const neo::IKeyMapper> mapper =
+      options.mapper
+          ? options.mapper
+          : std::shared_ptr<const neo::IKeyMapper>(
+                std::make_shared<neo::ProfileKeyMapper>(profile, options.profile_generation));
+
+  std::unique_ptr<MacControlController> ctrl(new MacControlController(
+      vm_control, vm_memory, std::move(profile), std::move(mapper),
+      options.profile_generation));
+
+  if (options.shared_input != nullptr) {
+    ctrl->input_ = options.shared_input;
+  } else {
+    ctrl->vm_sink_ = std::make_unique<VmLegacySink>(vm_control);
+    ctrl->owned_input_ = std::make_unique<MacInput>();
+    MacInputConfig input_cfg;
+    input_cfg.profile = ctrl->profile_;
+    input_cfg.mapper = ctrl->mapper_;
+    input_cfg.gui = options.gui;
+    input_cfg.text = options.text;
+    input_cfg.vm = ctrl->vm_sink_.get();
+    input_cfg.queue_capacity = options.queue_capacity;
+    input_cfg.generation = options.profile_generation;
+    const Status init_status = ctrl->owned_input_->initialize(input_cfg);
+    if (!init_status.ok()) {
+      return {init_status, std::nullopt};
+    }
+    ctrl->input_ = ctrl->owned_input_.get();
+  }
+
+  return {Status{}, std::move(ctrl)};
+}
+
+// ---------------------------------------------------------------------------
+// Virtual key resolution (shared ImmutableKeyProfile / IKeyMapper semantics)
+// ---------------------------------------------------------------------------
+
+Result<MacControlController::ResolvedKey> MacControlController::resolve_virtual_key(
+    const std::string& raw_name,
+    Generation expected_generation) const {
+  const neo::VirtualKey vk = normalize_virtual_key_name(raw_name);
+  if (vk.name.empty()) {
+    return {invalid("virtual key name is empty"), std::nullopt};
+  }
+  if (!profile_) {
+    return {invalid("control controller has no key profile"), std::nullopt};
+  }
+
+  const std::vector<neo::HostKey> candidates = profile_->host_candidates(vk);
+  if (candidates.empty()) {
+    return {Status{Status::Unsupported, "unknown virtual key: " + vk.name}, std::nullopt};
+  }
+
+  std::optional<neo::Mapping> selected;
+  neo::HostKey selected_host{};
+  bool have_standard = false;
+  for (const neo::HostKey& candidate : candidates) {
+    const std::optional<neo::Mapping> mapped = profile_->map(candidate);
+    if (!mapped.has_value()) {
+      return {Status{Status::Unsupported, "ambiguous or invalid virtual key binding: " + vk.name},
+              std::nullopt};
+    }
+    const Generation effective =
+        mapper_ ? mapper_->effective_generation(mapped->generation)
+                : (mapped->generation != 0 ? mapped->generation : profile_generation_);
+    if (expected_generation != 0 && effective != expected_generation) {
+      return {Status{Status::StaleGeneration,
+                     "virtual key binding generation differs from profile"},
+              std::nullopt};
+    }
+    if (selected.has_value() && selected->legacy_vk != mapped->legacy_vk) {
+      return {Status{Status::Unsupported,
+                     "virtual key maps to multiple legacy keys: " + vk.name},
+              std::nullopt};
+    }
+    if (!selected.has_value() ||
+        (!have_standard && candidate.location == neo::KeyLocation::Standard)) {
+      selected = *mapped;
+      selected->generation = effective;
+      selected_host = candidate;
+      if (candidate.location == neo::KeyLocation::Standard) {
+        have_standard = true;
+      }
+    }
+  }
+
+  ResolvedKey resolved;
+  resolved.virtual_key = vk;
+  resolved.native_code = selected_host.code;
+  resolved.legacy_vk = selected->legacy_vk;
+  resolved.effective_generation = selected->generation;
+  return {Status{}, resolved};
+}
+
+// ---------------------------------------------------------------------------
+// Operation commands: key send & reset
+// ---------------------------------------------------------------------------
+
+std::uint64_t MacControlController::release_all_keys() {
+  if (input_ == nullptr || !input_->initialized() || held_keys_.empty()) {
+    held_keys_.clear();
+    return 0;
+  }
+  std::uint64_t released = 0;
+  for (const auto& entry : held_keys_) {
+    const HeldKeyState& held = entry.second;
+    MacKeyEvent ev;
+    ev.native_code = held.native_code;
+    ev.phase = neo::KeyPhase::Up;
+    ev.repeat = false;
+    ev.modifiers = 0;
+    ev.source_id = held.source_id;
+    (void)input_->host_key(ev);
+    ++released;
+  }
+  held_keys_.clear();
+  (void)input_->update_input();
+  return released;
+}
+
+void MacControlController::process_scheduled_releases(std::uint64_t frame_index) {
+  if (input_ == nullptr || !input_->initialized() || held_keys_.empty()) return;
+  std::vector<std::string> expired;
+  for (const auto& entry : held_keys_) {
+    const HeldKeyState& held = entry.second;
+    if (held.release_at_frame != 0 && frame_index >= held.release_at_frame) {
+      expired.push_back(entry.first);
+    }
+  }
+  if (expired.empty()) return;
+  for (const std::string& key_name : expired) {
+    auto it = held_keys_.find(key_name);
+    if (it == held_keys_.end()) continue;
+    MacKeyEvent ev;
+    ev.native_code = it->second.native_code;
+    ev.phase = neo::KeyPhase::Up;
+    ev.repeat = false;
+    ev.modifiers = 0;
+    ev.source_id = it->second.source_id;
+    (void)input_->host_key(ev);
+    held_keys_.erase(it);
+    ++auto_released_keys_;
+  }
+  (void)input_->update_input();
+}
+
+MacKeyCommandReply MacControlController::send_key(const MacKeyCommandRequest& request,
+                                                  std::uint64_t frame_index,
+                                                  bool defer_tap_release) {
+  ++handled_key_commands_;
+  MacKeyCommandReply reply;
+  reply.request_id = request.request_id;
+  reply.action = request.action;
+  reply.repeat = request.repeat;
+  reply.hold_frames = request.hold_frames;
+  reply.frame_index = frame_index;
+
+  auto finalize = [&]() -> MacKeyCommandReply {
+    reply.json_payload = format_key_reply_json(reply);
+    return reply;
+  };
+
+  if (input_ == nullptr || !input_->initialized()) {
+    reply.status = Status{Status::Unavailable, "MacInput layer is not initialized"};
+    return finalize();
+  }
+
+  if (request.action == MacKeyAction::ReleaseAll) {
+    reply.released_count = release_all_keys();
+    reply.status = Status{};
+    return finalize();
+  }
+
+  const Result<ResolvedKey> resolved =
+      resolve_virtual_key(request.virtual_key, request.expected_generation);
+  if (!resolved.status.ok() || !resolved.value.has_value()) {
+    reply.virtual_key = normalize_virtual_key_name(request.virtual_key).name;
+    reply.status = resolved.status;
+    return finalize();
+  }
+
+  const ResolvedKey& key = *resolved.value;
+  reply.virtual_key = key.virtual_key.name;
+  reply.native_code = key.native_code;
+  reply.has_native_code = true;
+  reply.legacy_vk = key.legacy_vk;
+  reply.binding_generation = key.effective_generation;
+
+  auto flush_input = [&]() -> Status {
+    if (vm_sink_ != nullptr) vm_sink_->clear_error();
+    const Status drained = input_->update_input();
+    if (!drained.ok()) return drained;
+    if (vm_sink_ != nullptr && !vm_sink_->last_error().ok()) {
+      return vm_sink_->last_error();
+    }
+    return Status{};
+  };
+
+  if (request.action == MacKeyAction::Down) {
+    auto existing = held_keys_.find(key.virtual_key.name);
+    std::uint64_t source_id = 0;
+    bool effective_repeat = request.repeat;
+    if (existing != held_keys_.end()) {
+      source_id = existing->second.source_id;
+      effective_repeat = true;
+      existing->second.release_at_frame = 0;
+    } else {
+      source_id = next_source_id_++;
+    }
+    MacKeyEvent ev;
+    ev.native_code = key.native_code;
+    ev.phase = neo::KeyPhase::Down;
+    ev.repeat = effective_repeat;
+    ev.modifiers = request.modifiers;
+    ev.source_id = source_id;
+
+    const Status routed = input_->host_key(ev);
+    if (!routed.ok()) {
+      reply.status = routed;
+      return finalize();
+    }
+    const Status flushed = flush_input();
+    if (!flushed.ok()) {
+      reply.status = flushed;
+      return finalize();
+    }
+    if (existing == held_keys_.end()) {
+      HeldKeyState state;
+      state.virtual_key = key.virtual_key.name;
+      state.native_code = key.native_code;
+      state.legacy_vk = key.legacy_vk;
+      state.source_id = source_id;
+      state.release_at_frame = 0;
+      held_keys_.emplace(key.virtual_key.name, std::move(state));
+    }
+    reply.source_id = source_id;
+    reply.repeat = effective_repeat;
+    reply.key_pressed = vm_control_->vm_key_pressed(key.legacy_vk);
+    reply.status = Status{};
+    return finalize();
+  }
+
+  if (request.action == MacKeyAction::Up) {
+    auto existing = held_keys_.find(key.virtual_key.name);
+    if (existing == held_keys_.end()) {
+      reply.status = Status{Status::Unsupported,
+                            "virtual key is not currently held: " + key.virtual_key.name};
+      reply.key_pressed = vm_control_->vm_key_pressed(key.legacy_vk);
+      return finalize();
+    }
+    const std::uint64_t source_id = existing->second.source_id;
+    MacKeyEvent ev;
+    ev.native_code = existing->second.native_code;
+    ev.phase = neo::KeyPhase::Up;
+    ev.repeat = false;
+    ev.modifiers = 0;
+    ev.source_id = source_id;
+
+    const Status routed = input_->host_key(ev);
+    if (!routed.ok()) {
+      reply.status = routed;
+      return finalize();
+    }
+    const Status flushed = flush_input();
+    if (!flushed.ok()) {
+      reply.status = flushed;
+      return finalize();
+    }
+    held_keys_.erase(existing);
+    reply.source_id = source_id;
+    reply.released_count = 1;
+    reply.key_pressed = vm_control_->vm_key_pressed(key.legacy_vk);
+    reply.status = Status{};
+    return finalize();
+  }
+
+  // MacKeyAction::Tap: press down now; release either on a future frame
+  // boundary (`defer_tap_release && hold_frames > 0`) or immediately.
+  auto existing = held_keys_.find(key.virtual_key.name);
+  if (existing != held_keys_.end()) {
+    MacKeyEvent release_ev;
+    release_ev.native_code = existing->second.native_code;
+    release_ev.phase = neo::KeyPhase::Up;
+    release_ev.repeat = false;
+    release_ev.modifiers = 0;
+    release_ev.source_id = existing->second.source_id;
+    (void)input_->host_key(release_ev);
+    held_keys_.erase(existing);
+    (void)flush_input();
+  }
+
+  const std::uint64_t source_id = next_source_id_++;
+  MacKeyEvent down_ev;
+  down_ev.native_code = key.native_code;
+  down_ev.phase = neo::KeyPhase::Down;
+  down_ev.repeat = false;
+  down_ev.modifiers = request.modifiers;
+  down_ev.source_id = source_id;
+
+  const Status routed_down = input_->host_key(down_ev);
+  if (!routed_down.ok()) {
+    reply.status = routed_down;
+    return finalize();
+  }
+  const Status flushed_down = flush_input();
+  if (!flushed_down.ok()) {
+    reply.status = flushed_down;
+    return finalize();
+  }
+
+  reply.source_id = source_id;
+  if (defer_tap_release && request.hold_frames > 0) {
+    HeldKeyState state;
+    state.virtual_key = key.virtual_key.name;
+    state.native_code = key.native_code;
+    state.legacy_vk = key.legacy_vk;
+    state.source_id = source_id;
+    state.release_at_frame = frame_index + request.hold_frames;
+    held_keys_.emplace(key.virtual_key.name, std::move(state));
+    reply.key_pressed = vm_control_->vm_key_pressed(key.legacy_vk);
+    reply.status = Status{};
+    return finalize();
+  }
+
+  MacKeyEvent up_ev;
+  up_ev.native_code = key.native_code;
+  up_ev.phase = neo::KeyPhase::Up;
+  up_ev.repeat = false;
+  up_ev.modifiers = 0;
+  up_ev.source_id = source_id;
+  const Status routed_up = input_->host_key(up_ev);
+  if (!routed_up.ok()) {
+    reply.status = routed_up;
+    return finalize();
+  }
+  const Status flushed_up = flush_input();
+  if (!flushed_up.ok()) {
+    reply.status = flushed_up;
+    return finalize();
+  }
+  reply.released_count = 1;
+  reply.key_pressed = vm_control_->vm_key_pressed(key.legacy_vk);
+  reply.status = Status{};
+  return finalize();
+}
+
+MacResetCommandReply MacControlController::reset_vm(const MacResetCommandRequest& request,
+                                                    std::uint64_t frame_index) {
+  ++handled_reset_commands_;
+  MacResetCommandReply reply;
+  reply.request_id = request.request_id;
+  reply.kind = request.kind;
+  reply.frame_index = frame_index;
+
+  if (request.kind == MacResetKind::Hard) {
+    reply.released_keys = release_all_keys();
+    reply.status = vm_control_->vm_reset();
+  } else {
+    reply.status = vm_control_->vm_special_reset();
+  }
+  reply.reset_count = vm_control_->vm_reset_count();
+  reply.memory_generation = vm_memory_ != nullptr ? vm_memory_->memory_generation() : 0;
+  reply.json_payload = format_reset_reply_json(reply);
+  return reply;
+}
+
+// ---------------------------------------------------------------------------
+// Message dispatch & IMacStepHooks frame-boundary integration
+// ---------------------------------------------------------------------------
+
+bool MacControlController::is_control_topic(const std::string& topic) {
+  return topic == "control.key" || topic == "key.send" || topic == "control.key_send" ||
+         topic == "control.reset" || topic == "vm.reset";
+}
+
+MacControlMessage MacControlController::dispatch_message(const MacControlMessage& message,
+                                                         std::uint64_t frame_index,
+                                                         bool defer_tap_release) {
+  std::map<std::string, std::string> params;
+  const Status parsed = parse_command_params(message.payload, &params);
+  auto get_param = [&](const char* a, const char* b = nullptr) -> std::string {
+    auto it = params.find(a);
+    if (it != params.end()) return it->second;
+    if (b != nullptr) {
+      it = params.find(b);
+      if (it != params.end()) return it->second;
+    }
+    return std::string();
+  };
+
+  if (message.topic == "control.key" || message.topic == "key.send" ||
+      message.topic == "control.key_send") {
+    MacKeyCommandRequest req;
+    req.request_id = get_param("request_id", "id");
+    if (!parsed.ok()) {
+      MacKeyCommandReply err;
+      err.request_id = req.request_id;
+      err.frame_index = frame_index;
+      err.status = parsed;
+      err.json_payload = format_key_reply_json(err);
+      return MacControlMessage{"control.key.reply", err.json_payload};
+    }
+    const std::string action_str = get_param("action", "phase");
+    const auto parsed_action = parse_key_action(action_str);
+    if (!parsed_action.has_value()) {
+      MacKeyCommandReply err;
+      err.request_id = req.request_id;
+      err.frame_index = frame_index;
+      err.status = invalid("unsupported key action (expected down, up, tap, or release_all): " +
+                           action_str);
+      err.json_payload = format_key_reply_json(err);
+      return MacControlMessage{"control.key.reply", err.json_payload};
+    }
+    req.action = *parsed_action;
+    req.virtual_key = get_param("virtual_key", "key");
+    if (req.virtual_key.empty()) {
+      req.virtual_key = get_param("vk");
+    }
+    const std::string repeat_str = get_param("repeat");
+    if (!repeat_str.empty() && !parse_bool_flag(repeat_str, &req.repeat)) {
+      MacKeyCommandReply err;
+      err.request_id = req.request_id;
+      err.action = req.action;
+      err.frame_index = frame_index;
+      err.status = invalid("invalid repeat flag: " + repeat_str);
+      err.json_payload = format_key_reply_json(err);
+      return MacControlMessage{"control.key.reply", err.json_payload};
+    }
+    const std::string hold_str = get_param("hold_frames", "frames");
+    if (!hold_str.empty()) {
+      std::uint64_t hold_val = 0;
+      if (!parse_u64(hold_str, &hold_val) || hold_val > 600u) {
+        MacKeyCommandReply err;
+        err.request_id = req.request_id;
+        err.action = req.action;
+        err.frame_index = frame_index;
+        err.status = invalid("invalid hold_frames value (expected 0..600): " + hold_str);
+        err.json_payload = format_key_reply_json(err);
+        return MacControlMessage{"control.key.reply", err.json_payload};
+      }
+      req.hold_frames = static_cast<std::uint32_t>(hold_val);
+    }
+    const std::string mod_str = get_param("modifiers");
+    if (!mod_str.empty()) {
+      std::uint64_t mod_val = 0;
+      if (!parse_u64(mod_str, &mod_val)) {
+        MacKeyCommandReply err;
+        err.request_id = req.request_id;
+        err.action = req.action;
+        err.frame_index = frame_index;
+        err.status = invalid("invalid modifiers value: " + mod_str);
+        err.json_payload = format_key_reply_json(err);
+        return MacControlMessage{"control.key.reply", err.json_payload};
+      }
+      req.modifiers = static_cast<std::uint32_t>(mod_val);
+    }
+    const std::string gen_str = get_param("generation", "binding_generation");
+    if (!gen_str.empty() && !parse_u64(gen_str, &req.expected_generation)) {
+      MacKeyCommandReply err;
+      err.request_id = req.request_id;
+      err.action = req.action;
+      err.frame_index = frame_index;
+      err.status = invalid("invalid generation value: " + gen_str);
+      err.json_payload = format_key_reply_json(err);
+      return MacControlMessage{"control.key.reply", err.json_payload};
+    }
+
+    const MacKeyCommandReply reply = send_key(req, frame_index, defer_tap_release);
+    return MacControlMessage{"control.key.reply", reply.json_payload};
+  }
+
+  if (message.topic == "control.reset" || message.topic == "vm.reset") {
+    MacResetCommandRequest req;
+    req.request_id = get_param("request_id", "id");
+    if (!parsed.ok()) {
+      MacResetCommandReply err;
+      err.request_id = req.request_id;
+      err.frame_index = frame_index;
+      err.status = parsed;
+      err.json_payload = format_reset_reply_json(err);
+      return MacControlMessage{"control.reset.reply", err.json_payload};
+    }
+    const std::string kind_str = get_param("kind", "mode");
+    const auto parsed_kind = parse_reset_kind(kind_str);
+    if (!parsed_kind.has_value()) {
+      MacResetCommandReply err;
+      err.request_id = req.request_id;
+      err.frame_index = frame_index;
+      err.status = invalid("unsupported reset kind (expected hard or special): " + kind_str);
+      err.json_payload = format_reset_reply_json(err);
+      return MacControlMessage{"control.reset.reply", err.json_payload};
+    }
+    req.kind = *parsed_kind;
+    const MacResetCommandReply reply = reset_vm(req, frame_index);
+    return MacControlMessage{"control.reset.reply", reply.json_payload};
+  }
+
+  return MacControlMessage{
+      "control.error",
+      "{\"protocol_version\":1,\"status\":\"error\",\"error\":{\"code\":\"Unsupported\","
+      "\"detail\":\"unknown control topic: " + json_escape(message.topic) + "\"}}"};
+}
+
+void MacControlController::on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) {
+  process_scheduled_releases(frame.index);
+  if (inbox == nullptr || inbox->empty()) return;
+
+  std::deque<MacControlMessage> control_messages;
+  std::deque<MacControlMessage> passthrough;
+  MacControlMessage msg;
+  while (inbox->pop(&msg)) {
+    if (is_control_topic(msg.topic)) {
+      control_messages.push_back(std::move(msg));
+    } else {
+      passthrough.push_back(std::move(msg));
+    }
+  }
+  while (!passthrough.empty()) {
+    inbox->push(std::move(passthrough.front()));
+    passthrough.pop_front();
+  }
+
+  // Inject control operations at frame start so the VM runs this frame with
+  // the injected key/reset state already applied; replies are emitted to
+  // outbox at frame end.
+  while (!control_messages.empty()) {
+    MacControlMessage current = std::move(control_messages.front());
+    control_messages.pop_front();
+    pending_replies_.push_back(
+        dispatch_message(current, frame.index, /*defer_tap_release=*/true));
+  }
+}
+
+void MacControlController::on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) {
+  (void)frame;
+  if (pending_replies_.empty()) return;
+  while (!pending_replies_.empty()) {
+    MacControlMessage reply = std::move(pending_replies_.front());
+    pending_replies_.pop_front();
+    if (outbox != nullptr) {
+      outbox->push(std::move(reply));
+    }
+  }
+}
+
+} // namespace neo::mac

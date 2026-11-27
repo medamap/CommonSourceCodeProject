@@ -147,6 +147,33 @@ class IMacVmMemory {
                                              std::uint64_t length_bytes) const = 0;
 };
 
+// Optional operation (control) capability of a Mac VM backend (TEM-0097).
+//
+// Backends that wrap the core EMU (such as MacX1Vm) implement this interface
+// alongside IMacVm so control-plane operation commands can deliver legacy key
+// codes (the output of the shared osd_input / input_router chain) and trigger
+// resets without coupling control-plane translation units to core headers.
+class IMacVmControl {
+ public:
+  virtual ~IMacVmControl() = default;
+
+  // Delivers a legacy (Win32-compatible) key code to the core matching Win32
+  // semantics: updates the core OSD key buffer and notifies the VM key handler.
+  virtual Status vm_key_down(int legacy_code, bool repeat) = 0;
+  virtual Status vm_key_up(int legacy_code) = 0;
+
+  // Hard reset (EMU::reset) and machine-specific special reset
+  // (EMU::special_reset; Unsupported when the machine has none).
+  virtual Status vm_reset() = 0;
+  virtual Status vm_special_reset() = 0;
+
+  // True when the core key buffer currently holds `legacy_code` pressed.
+  virtual bool vm_key_pressed(int legacy_code) const = 0;
+
+  // Monotonic count of resets performed through this interface.
+  virtual std::uint64_t vm_reset_count() const = 0;
+};
+
 // Sets or reads the `{machine}.ini` path used by the VM backend when the shell
 // constructs a VM through `create_mac_vm()`, allowing `load_config()` to run
 // before `new EMU()` without altering the `MacVmFactory` signature.

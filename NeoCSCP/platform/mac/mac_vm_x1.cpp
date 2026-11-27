@@ -88,6 +88,7 @@ struct MacX1Vm::Impl {
   Generation memory_generation = 1;
   std::string device{};
   std::string config_path{};
+  std::uint64_t reset_count = 0;
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -249,10 +250,79 @@ Status MacX1Vm::load_state_from_file(const std::string& file_path) {
 #endif
 }
 
+Status MacX1Vm::vm_key_down(int legacy_code, bool repeat) {
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) {
+    return invalid("the core X1 VM is not built");
+  }
+  if (legacy_code <= 0 || legacy_code >= 256) {
+    return invalid("legacy key code out of range");
+  }
+  // Match Win32 OSD semantics: update core key buffer and notify VM key handler.
+  impl_->emu->key_down(legacy_code, false, repeat);
+  impl_->emu->get_vm()->key_down(legacy_code, repeat);
+  return Status{};
+}
+
+Status MacX1Vm::vm_key_up(int legacy_code) {
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) {
+    return invalid("the core X1 VM is not built");
+  }
+  if (legacy_code <= 0 || legacy_code >= 256) {
+    return invalid("legacy key code out of range");
+  }
+  impl_->emu->key_up(legacy_code, false);
+  impl_->emu->get_vm()->key_up(legacy_code);
+  return Status{};
+}
+
+Status MacX1Vm::vm_reset() {
+  if (impl_->emu == nullptr) {
+    return invalid("the core X1 VM is not built");
+  }
+  impl_->emu->reset();
+  impl_->osd = impl_->emu->get_osd();
+  if (impl_->emu->get_vm() != nullptr) {
+    impl_->device = impl_->emu->get_vm()->device_name();
+  }
+  ++impl_->reset_count;
+  ++impl_->memory_generation;
+  return Status{};
+}
+
+Status MacX1Vm::vm_special_reset() {
+  if (impl_->emu == nullptr) {
+    return invalid("the core X1 VM is not built");
+  }
+#ifdef USE_SPECIAL_RESET
+  impl_->emu->special_reset();
+  ++impl_->reset_count;
+  ++impl_->memory_generation;
+  return Status{};
+#else
+  return Status{Status::Unsupported, "the core VM has no special reset"};
+#endif
+}
+
+bool MacX1Vm::vm_key_pressed(int legacy_code) const {
+  if (impl_->emu == nullptr || legacy_code <= 0 || legacy_code >= 256) {
+    return false;
+  }
+  const uint8_t* buffer = impl_->emu->get_key_buffer();
+  return buffer != nullptr && buffer[legacy_code] != 0;
+}
+
+std::uint64_t MacX1Vm::vm_reset_count() const { return impl_->reset_count; }
+
 std::uint32_t MacX1Vm::main_cpu_pc() const {
   if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return 0;
   DEVICE* cpu = impl_->emu->get_vm()->get_cpu(0);
   return cpu != nullptr ? cpu->get_pc() : 0;
+}
+
+std::uint32_t MacX1Vm::main_cpu_next_pc() const {
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return 0;
+  DEVICE* cpu = impl_->emu->get_vm()->get_cpu(0);
+  return cpu != nullptr ? cpu->get_next_pc() : 0;
 }
 
 std::uint32_t MacX1Vm::event_clock() const {
