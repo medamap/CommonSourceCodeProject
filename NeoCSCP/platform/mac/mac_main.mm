@@ -222,7 +222,19 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
   return {Status{}, std::move(host)};
 }
 
-Status MacMainHost::initialize() { return impl_->state.shell->initialize(); }
+Status MacMainHost::initialize() {
+  const Status init = impl_->state.shell->initialize();
+  if (!init.ok()) return init;
+  if (impl_->state.shell->media() == nullptr) {
+    IMacVmMedia* vm_media = impl_->state.shell->vm_media();
+    if (vm_media != nullptr && vm_media->media_port() != nullptr) {
+      const Status media_ok = impl_->state.shell->enable_media(
+          vm_media->media_profile(), vm_media->media_port());
+      if (!media_ok.ok()) return media_ok;
+    }
+  }
+  return Status{};
+}
 
 Status MacMainHost::open_window() {
   MacHostState& state = impl_->state;

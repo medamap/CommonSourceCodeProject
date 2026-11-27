@@ -2,7 +2,9 @@
 
 #include "mac_config.hpp"
 #include "mac_cp_base.hpp"
+#include "mac_cp_control.hpp"
 #include "mac_cp_device_catalog.hpp"
+#include "mac_cp_media.hpp"
 #include "mac_cp_observe.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_media.hpp"
@@ -273,6 +275,14 @@ class MacShell {
   IMacVmSemantic* vm_semantic() { return vm_semantic_; }
   const IMacVmSemantic* vm_semantic() const { return vm_semantic_; }
 
+  // Access to the VM operation seam when the VM implements IMacVmControl (TEM-0097).
+  IMacVmControl* vm_control() { return vm_control_; }
+  const IMacVmControl* vm_control() const { return vm_control_; }
+
+  // Access to the real media port seam when the VM implements IMacVmMedia (TEM-0126).
+  IMacVmMedia* vm_media() { return vm_media_; }
+  const IMacVmMedia* vm_media() const { return vm_media_; }
+
   // Enables or reconfigures TEM-0095 control-plane inbox and outbox foundation
   // (swappable transport, contract-level sync, 9 dump commands, debugger core).
   // Auto-enabled during initialize().
@@ -294,6 +304,19 @@ class MacShell {
   MacObserveController* observe() { return observe_.get(); }
   const MacObserveController* observe() const { return observe_.get(); }
 
+  // Enables or reconfigures TEM-0097 control-plane operation commands
+  // (`control.key`, `control.reset`). Auto-enabled during initialize() when
+  // the VM implements IMacVmControl.
+  Status enable_control(const MacControlOptions& options = {});
+  MacControlController* control() { return control_.get(); }
+  const MacControlController* control() const { return control_.get(); }
+
+  // Control-plane media mailbox controller (`media.mount`, `media.eject`,
+  // `media.status`, `media.list`) backed by the shell's MacMediaController
+  // (TEM-0126). Active whenever `enable_media(...)` has succeeded.
+  MacMediaControlController* media_control() { return media_control_.get(); }
+  const MacMediaControlController* media_control() const { return media_control_.get(); }
+
   // Resolved `{machine}.ini` path bound to this shell (empty when in-memory only).
   const std::string& machine_config_path() const { return machine_ini_path_; }
 
@@ -304,6 +327,7 @@ class MacShell {
  private:
   struct GuiOverlayState;
   class StepHooksBridge;
+  class VmMediaActivityAdapter;
   MacShell();
   void refresh_menu_hooks();
 
@@ -316,6 +340,8 @@ class MacShell {
   IMacVmConfig* vm_config_ = nullptr;
   IMacVmMemory* vm_memory_ = nullptr;
   IMacVmSemantic* vm_semantic_ = nullptr;
+  IMacVmControl* vm_control_ = nullptr;
+  IMacVmMedia* vm_media_ = nullptr;
   std::string machine_ini_path_;
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;
@@ -323,6 +349,9 @@ class MacShell {
   std::unique_ptr<MacControlPlane> control_plane_;
   std::unique_ptr<MacDeviceCatalogController> device_catalog_;
   std::unique_ptr<MacObserveController> observe_;
+  std::unique_ptr<MacControlController> control_;
+  std::unique_ptr<MacMediaControlController> media_control_;
+  std::unique_ptr<VmMediaActivityAdapter> media_activity_adapter_;
   std::unique_ptr<MacMenuController> menu_;
   std::unique_ptr<MacMenuActions> menu_actions_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;

@@ -127,9 +127,11 @@ class MacMediaController final : public IMacIconActionTarget,
   MacMediaController(const MacMediaController&) = delete;
   MacMediaController& operator=(const MacMediaController&) = delete;
 
-  // Underlying TEM-0091 MediaManager and portable in-canvas picker.
+  // Underlying TEM-0091 MediaManager, IMediaPort, and portable in-canvas picker.
   media::MediaManager& manager() { return *manager_; }
   const media::MediaManager& manager() const { return *manager_; }
+  media::IMediaPort* port() { return port_; }
+  const media::IMediaPort* port() const { return port_; }
   gui::MediaFilePicker& picker() { return picker_; }
   const gui::MediaFilePicker& picker() const { return picker_; }
   bool picker_open() const { return picker_.is_open(); }

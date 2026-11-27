@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <sys/stat.h>
 #include <utility>
 
@@ -76,6 +77,526 @@ Status validate_core_state_envelope(const std::string& file_path) {
   return Status{};
 }
 
+// Validates that `path` exists as a non-empty regular file and fits in `_MAX_PATH`.
+Status validate_media_file_path(const std::string& path, std::uint64_t* out_size) {
+  if (path.empty()) {
+    return invalid("media file path is empty");
+  }
+  if (path.size() >= static_cast<std::size_t>(_MAX_PATH)) {
+    return invalid("media file path exceeds core _MAX_PATH limit");
+  }
+  struct stat st {};
+  if (::stat(path.c_str(), &st) != 0) {
+    return Status{Status::Unavailable, "media file does not exist: " + path};
+  }
+  if (!S_ISREG(st.st_mode)) {
+    return Status{Status::InvalidArgument, "media path is not a regular file: " + path};
+  }
+  if (st.st_size <= 0) {
+    return Status{Status::UnsupportedFormat, "media file is empty: " + path};
+  }
+  if (out_size != nullptr) {
+    *out_size = static_cast<std::uint64_t>(st.st_size);
+  }
+  return Status{};
+}
+
+bool is_d88_family_extension(const std::string& ext) {
+  return ext == ".d88" || ext == ".d8e" || ext == ".d77" || ext == ".1dd";
+}
+
+// Validates D88-family container headers (including 2D, 2DD, 2HD, 144 and
+// multi-bank D88 images) before handing the file to core EMU::open_floppy_disk,
+// preventing out-of-range bank reads or oversized-bank overflows in DISK::open.
+Status validate_d88_container(const std::string& path,
+                              std::uint64_t file_size,
+                              std::uint32_t bank) {
+  constexpr std::uint64_t kD88HeaderMinBytes = 0x2b0u;
+  constexpr std::uint64_t kD88MaxBankBytes = 0x380000u;  // DISK_BUFFER_SIZE (3.5 MB)
+  if (file_size < kD88HeaderMinBytes) {
+    return Status{Status::UnsupportedFormat, "D88 image is shorter than 0x2b0 header"};
+  }
+  FILE* fp = std::fopen(path.c_str(), "rb");
+  if (fp == nullptr) {
+    return Status{Status::Unavailable, "failed to open D88 image for validation: " + path};
+  }
+
+  std::uint64_t offset = 0;
+  std::uint32_t bank_count = 0;
+  while (offset + kD88HeaderMinBytes <= file_size && bank_count < 64u) {
+    if (std::fseek(fp, static_cast<long>(offset + 0x1cu), SEEK_SET) != 0) {
+      std::fclose(fp);
+      return Status{Status::UnsupportedFormat, "failed to seek D88 bank size header"};
+    }
+    unsigned char size_bytes[4] = {0, 0, 0, 0};
+    if (std::fread(size_bytes, 1, 4, fp) != 4) {
+      std::fclose(fp);
+      return Status{Status::UnsupportedFormat, "truncated D88 bank size header"};
+    }
+    const std::uint32_t bank_size =
+        static_cast<std::uint32_t>(size_bytes[0]) |
+        (static_cast<std::uint32_t>(size_bytes[1]) << 8) |
+        (static_cast<std::uint32_t>(size_bytes[2]) << 16) |
+        (static_cast<std::uint32_t>(size_bytes[3]) << 24);
+    if (bank_size < kD88HeaderMinBytes || bank_size > kD88MaxBankBytes ||
+        offset + static_cast<std::uint64_t>(bank_size) > file_size) {
+      std::fclose(fp);
+      return Status{Status::UnsupportedFormat,
+                    "invalid D88 bank size in container header"};
+    }
+    offset += static_cast<std::uint64_t>(bank_size);
+    ++bank_count;
+  }
+  std::fclose(fp);
+
+  if (bank_count == 0u) {
+    return Status{Status::UnsupportedFormat, "D88 image contains no valid banks"};
+  }
+  if (bank >= bank_count) {
+    return Status{Status::InvalidArgument,
+                  "requested D88 bank index exceeds available banks"};
+  }
+  return Status{};
+}
+
+// Concrete IMediaPort wired directly to core EMU media entry points according
+// to neo::media::MediaCatalog bindings (TEM-0126).
+class MacX1MediaPort final : public media::IMediaPort {
+ public:
+  explicit MacX1MediaPort(EMU* emu) : emu_(emu) {}
+
+  Status insert(media::MediaKind kind, std::uint32_t slot,
+                const std::string& path, std::uint32_t bank) override {
+    if (emu_ == nullptr) {
+      return Status{Status::Unavailable, "the core X1 VM is not built"};
+    }
+    std::uint64_t file_size = 0;
+    const Status path_ok = validate_media_file_path(path, &file_size);
+    if (!path_ok.ok()) return path_ok;
+
+    const int drv = static_cast<int>(slot);
+    switch (kind) {
+      case media::MediaKind::Floppy: {
+#ifdef USE_FLOPPY_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_FLOPPY_DISK)) {
+          return invalid("floppy drive slot out of range");
+        }
+        const std::string ext = media::media_extension_of(path);
+        if (is_d88_family_extension(ext)) {
+          const Status d88_ok = validate_d88_container(path, file_size, bank);
+          if (!d88_ok.ok()) return d88_ok;
+        }
+        const bool was_inserted = emu_->is_floppy_disk_inserted(drv);
+        emu_->open_floppy_disk(drv, path.c_str(), static_cast<int>(bank));
+        if (!was_inserted && !emu_->is_floppy_disk_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::open_floppy_disk refused the floppy image"};
+        }
+        record_mounted(kind, slot, path, bank);
+        return Status{};
+#else
+        (void)drv;
+        (void)bank;
+        return Status{Status::Unsupported, "the core VM was built without USE_FLOPPY_DISK"};
+#endif
+      }
+      case media::MediaKind::HardDisk: {
+#ifdef USE_HARD_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_HARD_DISK)) {
+          return invalid("hard disk slot out of range");
+        }
+        const bool was_inserted = emu_->is_hard_disk_inserted(drv);
+        emu_->open_hard_disk(drv, path.c_str());
+        if (!was_inserted && !emu_->is_hard_disk_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::open_hard_disk refused the hard disk image"};
+        }
+        record_mounted(kind, slot, path, 0u);
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_HARD_DISK"};
+#endif
+      }
+      case media::MediaKind::Tape: {
+#ifdef USE_TAPE
+        if (slot >= static_cast<std::uint32_t>(USE_TAPE)) {
+          return invalid("tape slot out of range");
+        }
+        const bool was_inserted = emu_->is_tape_inserted(drv);
+        emu_->play_tape(drv, path.c_str());
+        if (!was_inserted && !emu_->is_tape_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::play_tape refused the tape image"};
+        }
+        record_mounted(kind, slot, path, 0u);
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_TAPE"};
+#endif
+      }
+      case media::MediaKind::Cartridge:
+      case media::MediaKind::MemoryCard: {
+#ifdef USE_CART
+        if (slot >= static_cast<std::uint32_t>(USE_CART)) {
+          return invalid("cartridge slot out of range");
+        }
+        emu_->open_cart(drv, path.c_str());
+        if (!emu_->is_cart_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::open_cart refused the cartridge image"};
+        }
+        record_mounted(kind, slot, path, 0u);
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_CART"};
+#endif
+      }
+      case media::MediaKind::QuickDisk: {
+#ifdef USE_QUICK_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_QUICK_DISK)) {
+          return invalid("quick disk slot out of range");
+        }
+        const bool was_inserted = emu_->is_quick_disk_inserted(drv);
+        emu_->open_quick_disk(drv, path.c_str());
+        if (!was_inserted && !emu_->is_quick_disk_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::open_quick_disk refused the quick disk image"};
+        }
+        record_mounted(kind, slot, path, 0u);
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_QUICK_DISK"};
+#endif
+      }
+      case media::MediaKind::CompactDisc: {
+#ifdef USE_COMPACT_DISC
+        if (slot >= static_cast<std::uint32_t>(USE_COMPACT_DISC)) {
+          return invalid("compact disc slot out of range");
+        }
+        const bool was_inserted = emu_->is_compact_disc_inserted(drv);
+        emu_->open_compact_disc(drv, path.c_str());
+        if (!was_inserted && !emu_->is_compact_disc_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::open_compact_disc refused the compact disc image"};
+        }
+        record_mounted(kind, slot, path, 0u);
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_COMPACT_DISC"};
+#endif
+      }
+      case media::MediaKind::LaserDisc: {
+#ifdef USE_LASER_DISC
+        if (slot >= static_cast<std::uint32_t>(USE_LASER_DISC)) {
+          return invalid("laser disc slot out of range");
+        }
+        const bool was_inserted = emu_->is_laser_disc_inserted(drv);
+        emu_->open_laser_disc(drv, path.c_str());
+        if (!was_inserted && !emu_->is_laser_disc_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::open_laser_disc refused the laser disc image"};
+        }
+        record_mounted(kind, slot, path, 0u);
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_LASER_DISC"};
+#endif
+      }
+      case media::MediaKind::Bubble: {
+#ifdef USE_BUBBLE
+        if (slot >= static_cast<std::uint32_t>(USE_BUBBLE)) {
+          return invalid("bubble casette slot out of range");
+        }
+        const bool was_inserted = emu_->is_bubble_casette_inserted(drv);
+        emu_->open_bubble_casette(drv, path.c_str(), static_cast<int>(bank));
+        if (!was_inserted && !emu_->is_bubble_casette_inserted(drv)) {
+          return Status{Status::UnsupportedFormat,
+                        "core EMU::open_bubble_casette refused the bubble image"};
+        }
+        record_mounted(kind, slot, path, bank);
+        return Status{};
+#else
+        (void)drv;
+        (void)bank;
+        return Status{Status::Unsupported, "the core VM was built without USE_BUBBLE"};
+#endif
+      }
+    }
+    return Status{Status::Unsupported, "unknown media kind"};
+  }
+
+  Status eject(media::MediaKind kind, std::uint32_t slot) override {
+    if (emu_ == nullptr) {
+      return Status{Status::Unavailable, "the core X1 VM is not built"};
+    }
+    const int drv = static_cast<int>(slot);
+    switch (kind) {
+      case media::MediaKind::Floppy: {
+#ifdef USE_FLOPPY_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_FLOPPY_DISK)) {
+          return invalid("floppy drive slot out of range");
+        }
+        emu_->close_floppy_disk(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_FLOPPY_DISK"};
+#endif
+      }
+      case media::MediaKind::HardDisk: {
+#ifdef USE_HARD_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_HARD_DISK)) {
+          return invalid("hard disk slot out of range");
+        }
+        emu_->close_hard_disk(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_HARD_DISK"};
+#endif
+      }
+      case media::MediaKind::Tape: {
+#ifdef USE_TAPE
+        if (slot >= static_cast<std::uint32_t>(USE_TAPE)) {
+          return invalid("tape slot out of range");
+        }
+        emu_->close_tape(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_TAPE"};
+#endif
+      }
+      case media::MediaKind::Cartridge:
+      case media::MediaKind::MemoryCard: {
+#ifdef USE_CART
+        if (slot >= static_cast<std::uint32_t>(USE_CART)) {
+          return invalid("cartridge slot out of range");
+        }
+        emu_->close_cart(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_CART"};
+#endif
+      }
+      case media::MediaKind::QuickDisk: {
+#ifdef USE_QUICK_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_QUICK_DISK)) {
+          return invalid("quick disk slot out of range");
+        }
+        emu_->close_quick_disk(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_QUICK_DISK"};
+#endif
+      }
+      case media::MediaKind::CompactDisc: {
+#ifdef USE_COMPACT_DISC
+        if (slot >= static_cast<std::uint32_t>(USE_COMPACT_DISC)) {
+          return invalid("compact disc slot out of range");
+        }
+        emu_->close_compact_disc(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_COMPACT_DISC"};
+#endif
+      }
+      case media::MediaKind::LaserDisc: {
+#ifdef USE_LASER_DISC
+        if (slot >= static_cast<std::uint32_t>(USE_LASER_DISC)) {
+          return invalid("laser disc slot out of range");
+        }
+        emu_->close_laser_disc(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_LASER_DISC"};
+#endif
+      }
+      case media::MediaKind::Bubble: {
+#ifdef USE_BUBBLE
+        if (slot >= static_cast<std::uint32_t>(USE_BUBBLE)) {
+          return invalid("bubble casette slot out of range");
+        }
+        emu_->close_bubble_casette(drv);
+        tracked_.erase(SlotKey{kind, slot});
+        return Status{};
+#else
+        (void)drv;
+        return Status{Status::Unsupported, "the core VM was built without USE_BUBBLE"};
+#endif
+      }
+    }
+    return Status{Status::Unsupported, "unknown media kind"};
+  }
+
+  Result<media::MediaSlotState> query(media::MediaKind kind,
+                                      std::uint32_t slot) const override {
+    if (emu_ == nullptr) {
+      return {Status{Status::Unavailable, "the core X1 VM is not built"}, std::nullopt};
+    }
+    media::MediaSlotState state;
+    state.kind = kind;
+    state.slot = slot;
+    const int drv = static_cast<int>(slot);
+    bool inserted = false;
+    switch (kind) {
+      case media::MediaKind::Floppy: {
+#ifdef USE_FLOPPY_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_FLOPPY_DISK)) {
+          return {invalid("floppy drive slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_floppy_disk_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_FLOPPY_DISK"},
+                std::nullopt};
+#endif
+      }
+      case media::MediaKind::HardDisk: {
+#ifdef USE_HARD_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_HARD_DISK)) {
+          return {invalid("hard disk slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_hard_disk_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_HARD_DISK"},
+                std::nullopt};
+#endif
+      }
+      case media::MediaKind::Tape: {
+#ifdef USE_TAPE
+        if (slot >= static_cast<std::uint32_t>(USE_TAPE)) {
+          return {invalid("tape slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_tape_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_TAPE"},
+                std::nullopt};
+#endif
+      }
+      case media::MediaKind::Cartridge:
+      case media::MediaKind::MemoryCard: {
+#ifdef USE_CART
+        if (slot >= static_cast<std::uint32_t>(USE_CART)) {
+          return {invalid("cartridge slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_cart_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_CART"},
+                std::nullopt};
+#endif
+      }
+      case media::MediaKind::QuickDisk: {
+#ifdef USE_QUICK_DISK
+        if (slot >= static_cast<std::uint32_t>(USE_QUICK_DISK)) {
+          return {invalid("quick disk slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_quick_disk_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_QUICK_DISK"},
+                std::nullopt};
+#endif
+      }
+      case media::MediaKind::CompactDisc: {
+#ifdef USE_COMPACT_DISC
+        if (slot >= static_cast<std::uint32_t>(USE_COMPACT_DISC)) {
+          return {invalid("compact disc slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_compact_disc_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_COMPACT_DISC"},
+                std::nullopt};
+#endif
+      }
+      case media::MediaKind::LaserDisc: {
+#ifdef USE_LASER_DISC
+        if (slot >= static_cast<std::uint32_t>(USE_LASER_DISC)) {
+          return {invalid("laser disc slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_laser_disc_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_LASER_DISC"},
+                std::nullopt};
+#endif
+      }
+      case media::MediaKind::Bubble: {
+#ifdef USE_BUBBLE
+        if (slot >= static_cast<std::uint32_t>(USE_BUBBLE)) {
+          return {invalid("bubble casette slot out of range"), std::nullopt};
+        }
+        inserted = emu_->is_bubble_casette_inserted(drv);
+        break;
+#else
+        (void)drv;
+        return {Status{Status::Unsupported, "the core VM was built without USE_BUBBLE"},
+                std::nullopt};
+#endif
+      }
+    }
+
+    state.occupied = inserted;
+    if (inserted) {
+      const auto it = tracked_.find(SlotKey{kind, slot});
+      if (it != tracked_.end()) {
+        state.path = it->second.path;
+        state.label = it->second.label;
+        state.bank = it->second.bank;
+      }
+    }
+    return {Status{}, state};
+  }
+
+ private:
+  using SlotKey = std::pair<media::MediaKind, std::uint32_t>;
+  struct TrackedSlot {
+    std::string path;
+    std::string label;
+    std::uint32_t bank = 0;
+  };
+
+  void record_mounted(media::MediaKind kind, std::uint32_t slot,
+                      const std::string& path, std::uint32_t bank) {
+    TrackedSlot info;
+    info.path = path;
+    info.label = media::media_file_name_of(path);
+    info.bank = bank;
+    tracked_[SlotKey{kind, slot}] = std::move(info);
+  }
+
+  EMU* emu_ = nullptr;
+  std::map<SlotKey, TrackedSlot> tracked_;
+};
+
 } // namespace
 
 struct MacX1Vm::Impl {
@@ -91,6 +612,7 @@ struct MacX1Vm::Impl {
   std::string config_path{};
   std::uint64_t reset_count = 0;
   VmTemplateDeviceCatalog device_catalog{};
+  std::unique_ptr<MacX1MediaPort> media_port;
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -129,6 +651,7 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   std::unique_ptr<MacX1Vm> vm(new MacX1Vm());
   vm->impl_->config_path = config_path;
   vm->impl_->emu.reset(new EMU());
+  vm->impl_->media_port.reset(new MacX1MediaPort(vm->impl_->emu.get()));
   vm->impl_->osd = vm->impl_->emu->get_osd();
   if (vm->impl_->osd == nullptr) {
     return Result<std::unique_ptr<IMacVm>>{
@@ -340,6 +863,139 @@ MachineKey MacX1Vm::semantic_machine_key() const {
 
 std::vector<std::string> MacX1Vm::unsupported_semantic_devices() const {
   return impl_->device_catalog.unsupported_devices();
+}
+
+media::MediaMachineProfile MacX1Vm::media_profile() const {
+  media::MediaMachineProfile profile;
+  profile.machine_id = std::string(CONFIG_NAME);
+#ifdef USE_FLOPPY_DISK
+  profile.slots.push_back({media::MediaKind::Floppy,
+                           static_cast<std::uint32_t>(USE_FLOPPY_DISK)});
+#endif
+#ifdef USE_HARD_DISK
+  profile.slots.push_back({media::MediaKind::HardDisk,
+                           static_cast<std::uint32_t>(USE_HARD_DISK)});
+#endif
+#ifdef USE_TAPE
+  profile.slots.push_back({media::MediaKind::Tape,
+                           static_cast<std::uint32_t>(USE_TAPE)});
+#endif
+#ifdef USE_CART
+  profile.slots.push_back({media::MediaKind::Cartridge,
+                           static_cast<std::uint32_t>(USE_CART)});
+#endif
+#ifdef USE_QUICK_DISK
+  profile.slots.push_back({media::MediaKind::QuickDisk,
+                           static_cast<std::uint32_t>(USE_QUICK_DISK)});
+#endif
+#ifdef USE_COMPACT_DISC
+  profile.slots.push_back({media::MediaKind::CompactDisc,
+                           static_cast<std::uint32_t>(USE_COMPACT_DISC)});
+#endif
+#ifdef USE_LASER_DISC
+  profile.slots.push_back({media::MediaKind::LaserDisc,
+                           static_cast<std::uint32_t>(USE_LASER_DISC)});
+#endif
+#ifdef USE_BUBBLE
+  profile.slots.push_back({media::MediaKind::Bubble,
+                           static_cast<std::uint32_t>(USE_BUBBLE)});
+#endif
+  return profile;
+}
+
+media::IMediaPort* MacX1Vm::media_port() {
+  return impl_->media_port.get();
+}
+
+const media::IMediaPort* MacX1Vm::media_port() const {
+  return impl_->media_port.get();
+}
+
+MacVmMediaActivity MacX1Vm::query_media_activity(media::MediaKind kind,
+                                                 std::uint32_t slot) const {
+  MacVmMediaActivity act;
+  if (impl_->emu == nullptr || slot >= 32u) return act;
+  const std::uint32_t bit = 1u << slot;
+  switch (kind) {
+    case media::MediaKind::Floppy: {
+#ifdef USE_FLOPPY_DISK
+      if (slot < static_cast<std::uint32_t>(USE_FLOPPY_DISK)) {
+        act.loading = (impl_->emu->is_floppy_disk_accessed() & bit) != 0u;
+        act.indicator_green = (impl_->emu->floppy_disk_indicator_color() & bit) == 0u;
+      }
+#endif
+      break;
+    }
+    case media::MediaKind::HardDisk: {
+#ifdef USE_HARD_DISK
+      if (slot < static_cast<std::uint32_t>(USE_HARD_DISK)) {
+        act.loading = (impl_->emu->is_hard_disk_accessed() & bit) != 0u;
+        act.indicator_green = true;
+      }
+#endif
+      break;
+    }
+    case media::MediaKind::QuickDisk: {
+#ifdef USE_QUICK_DISK
+      if (slot < static_cast<std::uint32_t>(USE_QUICK_DISK)) {
+        act.loading = (impl_->emu->is_quick_disk_accessed() & bit) != 0u;
+      }
+#endif
+      break;
+    }
+    case media::MediaKind::CompactDisc: {
+#ifdef USE_COMPACT_DISC
+      if (slot < static_cast<std::uint32_t>(USE_COMPACT_DISC)) {
+        act.loading = (impl_->emu->is_compact_disc_accessed() & bit) != 0u;
+      }
+#endif
+      break;
+    }
+    case media::MediaKind::LaserDisc: {
+#ifdef USE_LASER_DISC
+      if (slot < static_cast<std::uint32_t>(USE_LASER_DISC)) {
+        act.loading = (impl_->emu->is_laser_disc_accessed() & bit) != 0u;
+      }
+#endif
+      break;
+    }
+    case media::MediaKind::Tape:
+    case media::MediaKind::Cartridge:
+    case media::MediaKind::MemoryCard:
+    case media::MediaKind::Bubble:
+      break;
+  }
+  return act;
+}
+
+bool MacX1Vm::is_floppy_disk_inserted(int drv) const {
+#ifdef USE_FLOPPY_DISK
+  if (impl_->emu == nullptr || drv < 0 || drv >= USE_FLOPPY_DISK) return false;
+  return impl_->emu->is_floppy_disk_inserted(drv);
+#else
+  (void)drv;
+  return false;
+#endif
+}
+
+int MacX1Vm::floppy_d88_bank_count(int drv) const {
+#ifdef USE_FLOPPY_DISK
+  if (impl_->emu == nullptr || drv < 0 || drv >= USE_FLOPPY_DISK) return 0;
+  return impl_->emu->d88_file[drv].bank_num;
+#else
+  (void)drv;
+  return 0;
+#endif
+}
+
+int MacX1Vm::floppy_d88_current_bank(int drv) const {
+#ifdef USE_FLOPPY_DISK
+  if (impl_->emu == nullptr || drv < 0 || drv >= USE_FLOPPY_DISK) return -1;
+  return impl_->emu->d88_file[drv].cur_bank;
+#else
+  (void)drv;
+  return -1;
+#endif
 }
 
 std::uint32_t MacX1Vm::main_cpu_pc() const {

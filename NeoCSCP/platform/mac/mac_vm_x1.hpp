@@ -47,7 +47,8 @@ class MacX1Vm final : public IMacVm,
                       public IMacVmConfig,
                       public IMacVmMemory,
                       public IMacVmControl,
-                      public IMacVmSemantic {
+                      public IMacVmSemantic,
+                      public IMacVmMedia {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -106,6 +107,19 @@ class MacX1Vm final : public IMacVm,
   Generation semantic_generation() const override;
   MachineKey semantic_machine_key() const override;
   std::vector<std::string> unsupported_semantic_devices() const override;
+
+  // Real media port (IMediaPort) wired to core EMU media functions according
+  // to neo::media::MediaCatalog bindings (TEM-0126).
+  media::MediaMachineProfile media_profile() const override;
+  media::IMediaPort* media_port() override;
+  const media::IMediaPort* media_port() const override;
+  MacVmMediaActivity query_media_activity(media::MediaKind kind,
+                                          std::uint32_t slot) const override;
+
+  // Read-only core media probes for verification and diagnostics.
+  bool is_floppy_disk_inserted(int drv) const;
+  int floppy_d88_bank_count(int drv) const;
+  int floppy_d88_current_bank(int drv) const;
 
   // The framebuffer of the core.
   Result<ScreenGeometry> query_geometry() const override;

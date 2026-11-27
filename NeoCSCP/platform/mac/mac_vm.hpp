@@ -2,6 +2,7 @@
 
 #include "mac_switch.hpp"
 #include "osd_screen.hpp"
+#include "neo/media.hpp"
 #include "neo/render.hpp"
 #include "neo/semantic.hpp"
 
@@ -201,6 +202,42 @@ class IMacVmSemantic {
 
   // Unsupported core devices encountered during VM_TEMPLATE traversal.
   virtual std::vector<std::string> unsupported_semantic_devices() const = 0;
+};
+
+// Live media access / LED indicator state reported by a Mac VM backend
+// (TEM-0126). `indicator_green == false` represents X1turbo dual-color 2HD red.
+struct MacVmMediaActivity {
+  bool loading = false;
+  bool indicator_green = true;
+};
+
+// Optional real media port capability of a Mac VM backend (TEM-0126).
+//
+// Backends that wrap the core EMU (such as MacX1Vm) implement this interface
+// alongside IMacVm so MacMainHost / MacShell can bind MediaManager +
+// MacMediaController + media mailbox topics directly to the live core EMU
+// media entry points without coupling shell or GUI translation units to core
+// headers.
+class IMacVmMedia {
+ public:
+  virtual ~IMacVmMedia() = default;
+
+  // Machine media slot profile derived from the compiled core machine
+  // capabilities (e.g. X1turbo: 4 floppy, 4 hard disk, 1 tape).
+  virtual media::MediaMachineProfile media_profile() const = 0;
+
+  // Concrete IMediaPort connected to the core EMU media functions according
+  // to neo::media::MediaCatalog bindings.
+  virtual media::IMediaPort* media_port() = 0;
+  virtual const media::IMediaPort* media_port() const = 0;
+
+  // Queries live access / dual-color LED state for a media slot.
+  virtual MacVmMediaActivity query_media_activity(media::MediaKind kind,
+                                                  std::uint32_t slot) const {
+    (void)kind;
+    (void)slot;
+    return MacVmMediaActivity{};
+  }
 };
 
 // Sets or reads the `{machine}.ini` path used by the VM backend when the shell

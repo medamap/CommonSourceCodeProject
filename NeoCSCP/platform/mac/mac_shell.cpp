@@ -65,18 +65,24 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 
 } // namespace
 
-// Step-boundary hook bridge combining MacDeviceCatalogController (TEM-0098),
-// MacObserveController (TEM-0096), and any caller-supplied IMacStepHooks
-// without invalidating MacStepper::Deps::hooks.
+// Step-boundary hook bridge combining MacControlPlane (TEM-0095),
+// MacMediaControlController (TEM-0126), MacControlController (TEM-0097),
+// MacDeviceCatalogController (TEM-0098), MacObserveController (TEM-0096),
+// and any caller-supplied IMacStepHooks without invalidating
+// MacStepper::Deps::hooks.
 class MacShell::StepHooksBridge final : public IMacStepHooks {
  public:
   MacControlPlane* control_plane = nullptr;
+  MacMediaControlController* media_control = nullptr;
+  MacControlController* control = nullptr;
   MacDeviceCatalogController* device_catalog = nullptr;
   MacObserveController* observe = nullptr;
   IMacStepHooks* user_hooks = nullptr;
 
   void on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) override {
     if (control_plane != nullptr) control_plane->on_frame_begin(frame, inbox);
+    if (media_control != nullptr) media_control->on_frame_begin(frame, inbox);
+    if (control != nullptr) control->on_frame_begin(frame, inbox);
     if (device_catalog != nullptr) device_catalog->on_frame_begin(frame, inbox);
     if (observe != nullptr) observe->on_frame_begin(frame, inbox);
     if (user_hooks != nullptr) user_hooks->on_frame_begin(frame, inbox);
@@ -84,10 +90,32 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
 
   void on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) override {
     if (control_plane != nullptr) control_plane->on_frame_end(frame, outbox);
+    if (media_control != nullptr) media_control->on_frame_end(frame, outbox);
+    if (control != nullptr) control->on_frame_end(frame, outbox);
     if (device_catalog != nullptr) device_catalog->on_frame_end(frame, outbox);
     if (observe != nullptr) observe->on_frame_end(frame, outbox);
     if (user_hooks != nullptr) user_hooks->on_frame_end(frame, outbox);
   }
+};
+
+// Bridges IMacVmMedia::query_media_activity into MacMediaController's
+// IMediaActivitySource without coupling mac_vm.hpp to mac_media.hpp.
+class MacShell::VmMediaActivityAdapter final : public IMediaActivitySource {
+ public:
+  explicit VmMediaActivityAdapter(const IMacVmMedia* vm_media) : vm_media_(vm_media) {}
+
+  MediaAccessState query_activity(media::MediaKind kind,
+                                  std::uint32_t slot) const override {
+    MediaAccessState out;
+    if (vm_media_ == nullptr) return out;
+    const MacVmMediaActivity act = vm_media_->query_media_activity(kind, slot);
+    out.loading = act.loading;
+    out.indicator_green = act.indicator_green;
+    return out;
+  }
+
+ private:
+  const IMacVmMedia* vm_media_ = nullptr;
 };
 
 // Shared overlay state combining the software GUI menu (z=5), the optional
@@ -391,6 +419,8 @@ Status MacShell::initialize() {
   vm_config_ = dynamic_cast<IMacVmConfig*>(vm_.get());
   vm_memory_ = dynamic_cast<IMacVmMemory*>(vm_.get());
   vm_semantic_ = dynamic_cast<IMacVmSemantic*>(vm_.get());
+  vm_control_ = dynamic_cast<IMacVmControl*>(vm_.get());
+  vm_media_ = dynamic_cast<IMacVmMedia*>(vm_.get());
   if (machine_ini_path_.empty() && vm_config_ != nullptr) {
     if (!vm_config_->config_file_path().empty()) {
       machine_ini_path_ = vm_config_->config_file_path();
@@ -561,8 +591,17 @@ Status MacShell::initialize() {
       control_plane_ = std::move(*created_cp.value);
     }
   }
+  control_.reset();
+  if (vm_control_ != nullptr) {
+    auto created_ctrl = MacControlController::create(vm_control_, vm_memory_, MacControlOptions{});
+    if (created_ctrl.status.ok() && created_ctrl.value.has_value()) {
+      control_ = std::move(*created_ctrl.value);
+    }
+  }
   step_hooks_bridge_.reset(new StepHooksBridge());
   step_hooks_bridge_->control_plane = control_plane_.get();
+  step_hooks_bridge_->media_control = media_control_.get();
+  step_hooks_bridge_->control = control_.get();
   step_hooks_bridge_->device_catalog = device_catalog_.get();
   step_hooks_bridge_->observe = observe_.get();
   step_hooks_bridge_->user_hooks = options_.hooks;
@@ -653,6 +692,8 @@ Status MacShell::shutdown() {
   }
   stepper_.reset();
   step_hooks_bridge_.reset();
+  media_control_.reset();
+  control_.reset();
   control_plane_.reset();
   device_catalog_.reset();
   observe_.reset();
@@ -673,6 +714,7 @@ Status MacShell::shutdown() {
   }
   state_.reset();
   media_.reset();
+  media_activity_adapter_.reset();
   if (screen_.initialized()) {
     screen_.set_frame_composer({});
     const Status released = screen_.release();
@@ -686,6 +728,8 @@ Status MacShell::shutdown() {
   vm_config_ = nullptr;
   vm_memory_ = nullptr;
   vm_semantic_ = nullptr;
+  vm_control_ = nullptr;
+  vm_media_ = nullptr;
   machine_ini_path_.clear();
   vm_.reset();
   initialized_ = false;
@@ -866,6 +910,11 @@ Status MacShell::enable_media(const media::MediaMachineProfile& profile,
       icons_wallpaper_->action_target() != media_.get()) {
     opts.downstream_icon_target = icons_wallpaper_->action_target();
   }
+  media_activity_adapter_.reset();
+  if (opts.activity_source == nullptr && vm_media_ != nullptr) {
+    media_activity_adapter_.reset(new VmMediaActivityAdapter(vm_media_));
+    opts.activity_source = media_activity_adapter_.get();
+  }
   auto created = MacMediaController::create(profile, port, icons_wallpaper_.get(), opts);
   if (!created.status.ok() || !created.value.has_value()) {
     return created.status.ok()
@@ -873,6 +922,16 @@ Status MacShell::enable_media(const media::MediaMachineProfile& profile,
                : created.status;
   }
   media_ = std::move(*created.value);
+  auto created_media_cp = MacMediaControlController::create(media_.get());
+  if (!created_media_cp.status.ok() || !created_media_cp.value.has_value()) {
+    return created_media_cp.status.ok()
+               ? Status{Status::Unavailable, "media control controller creation failed"}
+               : created_media_cp.status;
+  }
+  media_control_ = std::move(*created_media_cp.value);
+  if (step_hooks_bridge_ != nullptr) {
+    step_hooks_bridge_->media_control = media_control_.get();
+  }
   std::uint32_t w = window_width();
   std::uint32_t h = window_height();
   (void)screen_.draw_size(&w, &h);
@@ -993,6 +1052,26 @@ Status MacShell::enable_observe(const MacObserveOptions& options) {
   observe_ = std::move(*created.value);
   if (step_hooks_bridge_ != nullptr) {
     step_hooks_bridge_->observe = observe_.get();
+  }
+  return Status{};
+}
+
+Status MacShell::enable_control(const MacControlOptions& options) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  if (vm_control_ == nullptr) {
+    return Status{Status::Unsupported, "the active VM does not implement IMacVmControl"};
+  }
+  auto created = MacControlController::create(vm_control_, vm_memory_, options);
+  if (!created.status.ok() || !created.value.has_value()) {
+    return created.status.ok()
+               ? Status{Status::Unavailable, "control controller creation failed"}
+               : created.status;
+  }
+  control_ = std::move(*created.value);
+  if (step_hooks_bridge_ != nullptr) {
+    step_hooks_bridge_->control = control_.get();
   }
   return Status{};
 }
