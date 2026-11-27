@@ -4,6 +4,82 @@
 #include "mac_vm.hpp"
 
 namespace neo::mac {
+namespace {
+
+bool has_spec(const std::vector<neo::MenuActionSpec>& specs, const std::string& command) {
+  for (const auto& s : specs) {
+    if (s.command == command) return true;
+  }
+  return false;
+}
+
+void append_vm_hardware_switch_specs(std::vector<neo::MenuActionSpec>* specs,
+                                     std::vector<neo::MenuActionGroup>* groups) {
+  if (specs == nullptr || groups == nullptr) return;
+  const auto next_group_index = static_cast<std::int32_t>(groups->size());
+
+  // Drive 0 device type radio group: ID_VM_DRIVE_TYPE0..7 (41071..41078)
+  // Matches src/res/resource.h and X1turbo VM::update_dipswitch().
+  if (!has_spec(*specs, "ID_VM_DRIVE_TYPE0")) {
+    neo::MenuActionGroup drive_group;
+    drive_group.index = next_group_index;
+    drive_group.name = "drive_type:ID_VM_DRIVE_TYPE0";
+    drive_group.field = "drive_type";
+    drive_group.first_id = 41071;
+    drive_group.last_id = 41078;
+    for (std::int32_t i = 0; i < 8; ++i) {
+      const std::string cmd = "ID_VM_DRIVE_TYPE" + std::to_string(i);
+      drive_group.members.push_back(cmd);
+      neo::MenuActionSpec spec;
+      spec.command = cmd;
+      spec.id = 41071 + i;
+      spec.kind = neo::MenuActionKind::kRadio;
+      spec.group = drive_group.name;
+      spec.value = i;
+      spec.field = "drive_type";
+      spec.predicate = neo::MenuCheckPredicate::kNonZero;
+      spec.rule = neo::MenuCheckRule::kNone;
+      spec.modulus = 0;
+      spec.action = neo::MenuCommandAction::kNone;
+      spec.argument = 0;
+      spec.effects = {neo::MenuEffect::kUpdateConfig};
+      specs->push_back(std::move(spec));
+    }
+    groups->push_back(std::move(drive_group));
+  }
+
+  // Monitor type radio group: ID_VM_MONITOR_TYPE0..1 (41131..41132)
+  // 0 = High Resolution, 1 = Standard (X1turbo VM::update_dipswitch()).
+  if (!has_spec(*specs, "ID_VM_MONITOR_TYPE0")) {
+    neo::MenuActionGroup mon_group;
+    mon_group.index = static_cast<std::int32_t>(groups->size());
+    mon_group.name = "monitor_type:ID_VM_MONITOR_TYPE0";
+    mon_group.field = "monitor_type";
+    mon_group.first_id = 41131;
+    mon_group.last_id = 41132;
+    for (std::int32_t i = 0; i < 2; ++i) {
+      const std::string cmd = "ID_VM_MONITOR_TYPE" + std::to_string(i);
+      mon_group.members.push_back(cmd);
+      neo::MenuActionSpec spec;
+      spec.command = cmd;
+      spec.id = 41131 + i;
+      spec.kind = neo::MenuActionKind::kRadio;
+      spec.group = mon_group.name;
+      spec.value = i;
+      spec.field = "monitor_type";
+      spec.predicate = neo::MenuCheckPredicate::kNonZero;
+      spec.rule = neo::MenuCheckRule::kNone;
+      spec.modulus = 0;
+      spec.action = neo::MenuCommandAction::kNone;
+      spec.argument = 0;
+      spec.effects = {neo::MenuEffect::kUpdateConfig};
+      specs->push_back(std::move(spec));
+    }
+    groups->push_back(std::move(mon_group));
+  }
+}
+
+}  // namespace
 
 MacMenuActions::MacMenuActions(neo::MenuActionEngine engine,
                                std::string config_path,
@@ -15,8 +91,11 @@ MacMenuActions::MacMenuActions(neo::MenuActionEngine engine,
 std::unique_ptr<MacMenuActions> MacMenuActions::create(
     const std::string& config_path,
     IMacVmConfig* core_config) {
+  std::vector<neo::MenuActionSpec> specs = mac_menu_action_specs();
+  std::vector<neo::MenuActionGroup> groups = mac_menu_action_groups();
+  append_vm_hardware_switch_specs(&specs, &groups);
   auto actions = std::unique_ptr<MacMenuActions>(new MacMenuActions(
-      neo::MenuActionEngine(mac_menu_action_specs(), mac_menu_action_groups()),
+      neo::MenuActionEngine(std::move(specs), std::move(groups)),
       config_path, core_config));
   if (core_config != nullptr) {
     if (!config_path.empty()) {

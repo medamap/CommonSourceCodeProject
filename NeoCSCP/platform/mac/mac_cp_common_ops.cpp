@@ -1,0 +1,628 @@
+#include "mac_cp_common_ops.hpp"
+
+#include "mac_menu_actions.hpp"
+#include "mac_menu_config.hpp"
+#include "mac_shell.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <climits>
+#include <cstdlib>
+#include <vector>
+
+namespace neo::mac {
+namespace {
+
+using neo::mailbox::IMediaOpsPort;
+using neo::mailbox::IMenuCommandPort;
+using neo::mailbox::IParameterPort;
+using neo::mailbox::MailboxMessage;
+using neo::mailbox::MailboxOpsDispatcher;
+using neo::mailbox::MediaListResult;
+using neo::mailbox::MediaSlotStatus;
+using neo::mailbox::MenuInvokeResult;
+using neo::mailbox::ParamDescriptor;
+using neo::mailbox::ParamReadResult;
+using neo::mailbox::ParamValueType;
+using neo::mailbox::ParamWriteResult;
+
+struct ParamSpec {
+  const char* key;
+  const char* scope;
+  ParamValueType type;
+  bool writable;
+  bool persisted;
+  bool has_range;
+  std::int32_t min_val;
+  std::int32_t max_val;
+  const char* description;
+};
+
+const ParamSpec kParamSpecs[] = {
+    // VM core config parameters (persisted via M4-generated save_config / {machine}.ini)
+    {"drive_type", "vm_config", ParamValueType::Int, true, true, true, 0, 7,
+     "Drive 0 device type (0=2D, 1=2DD, 2=2HD, 6=8in1S, 7=SASI)"},
+    {"monitor_type", "vm_config", ParamValueType::Int, true, true, true, 0, 1,
+     "Monitor type (0=High Resolution, 1=Standard)"},
+    {"scan_line", "vm_config", ParamValueType::Bool, true, true, true, 0, 1,
+     "Draw CRT scan lines"},
+    {"scan_line_auto", "vm_config", ParamValueType::Bool, true, true, true, 0, 1,
+     "Automatic scan line mode"},
+    {"drive_vm_in_opecode", "vm_config", ParamValueType::Bool, true, true, true, 0, 1,
+     "Drive VM in M1 opcode cycle"},
+    {"cpu_power", "vm_config", ParamValueType::Int, true, false, true, 0, 4,
+     "CPU speed multiplier index (0..4, session memory)"},
+    {"full_speed", "vm_config", ParamValueType::Bool, true, false, true, 0, 1,
+     "Run VM at full speed (session memory)"},
+    {"romaji_to_kana", "vm_config", ParamValueType::Bool, true, false, true, 0, 1,
+     "Auto-key romaji-to-kana conversion (session memory)"},
+    {"sound_frequency", "vm_config", ParamValueType::Int, true, true, true, 0, 7,
+     "Sound sample rate index (0..7)"},
+    {"sound_latency", "vm_config", ParamValueType::Int, true, true, true, 0, 4,
+     "Sound latency index (0..4)"},
+    {"sound_strict_rendering", "vm_config", ParamValueType::Bool, true, true, true, 0, 1,
+     "Strict sound rendering"},
+    {"sound_noise_fdd", "vm_config", ParamValueType::Bool, true, true, true, 0, 1,
+     "Floppy drive seek noise"},
+    {"sound_noise_cmt", "vm_config", ParamValueType::Bool, true, true, true, 0, 1,
+     "Tape motor noise"},
+    {"compress_state", "vm_config", ParamValueType::Bool, true, true, true, 0, 1,
+     "Compress state files"},
+    {"keyboard_type", "vm_config", ParamValueType::Int, true, true, true, 0, 7,
+     "Keyboard hardware type"},
+    {"sound_type", "vm_config", ParamValueType::Int, true, true, true, 0, 7,
+     "Sound board hardware type"},
+    {"printer_type", "vm_config", ParamValueType::Int, true, true, true, 0, 7,
+     "Printer device type"},
+    {"serial_type", "vm_config", ParamValueType::Int, true, true, true, 0, 7,
+     "Serial device type"},
+
+    // Common shell / frontend menu parameters (persisted in {machine}.ini or runtime)
+    {"mouse_sensitivity", "shell", ParamValueType::Int, true, true, true, 0, 10,
+     "Mouse sensitivity index (0..10)"},
+    {"shader_type", "shell", ParamValueType::Int, true, true, true, 0, 3,
+     "Screen filter shader type (0..3)"},
+    {"shader_dot", "shell", ParamValueType::Int, true, true, true, 0, 1,
+     "Screen filter dot mask (0..1)"},
+    {"shader_superimpose", "shell", ParamValueType::Int, true, true, true, 0, 1,
+     "Screen filter superimpose mode (0..1)"},
+    {"screen_top_margin", "shell", ParamValueType::Int, true, true, true, 0, 270,
+     "Screen top margin in pixels (0..270)"},
+    {"screen_bottom_margin", "shell", ParamValueType::Int, true, true, true, 0, 270,
+     "Screen bottom margin in pixels (0..270)"},
+    {"screen_vertical_system_iconsize", "shell", ParamValueType::Int, true, true, true, 0, 7,
+     "Vertical system icon size index (0..7)"},
+    {"screen_horizontal_system_iconsize", "shell", ParamValueType::Int, true, true, true, 0, 7,
+     "Horizontal system icon size index (0..7)"},
+    {"screen_vertical_file_iconsize", "shell", ParamValueType::Int, true, true, true, 0, 7,
+     "Vertical file icon size index (0..7)"},
+    {"screen_horizontal_file_iconsize", "shell", ParamValueType::Int, true, true, true, 0, 7,
+     "Horizontal file icon size index (0..7)"},
+    {"sound_on", "shell", ParamValueType::Bool, true, true, true, 0, 1,
+     "Host audio output enable"},
+    {"speed_mode", "shell", ParamValueType::String, true, false, false, 0, 0,
+     "Stepper speed mode (real_time | full_speed)"},
+
+    // Read-only identity / runtime metadata (explicitly denied on param.set)
+    {"machine_id", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Active machine identifier (read-only)"},
+    {"config_path", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Active {machine}.ini persistence path (read-only)"},
+    {"uses_generated_config", "vm_config", ParamValueType::Bool, false, false, false, 0, 1,
+     "Whether M4-generated core config is active (read-only)"},
+    {"frame_count", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Total stepped VM frames (read-only)"},
+};
+
+const ParamSpec* find_param_spec(const std::string& key) {
+  for (const ParamSpec& spec : kParamSpecs) {
+    if (key == spec.key) return &spec;
+  }
+  return nullptr;
+}
+
+ParamDescriptor to_descriptor(const ParamSpec& spec) {
+  ParamDescriptor d;
+  d.key = spec.key;
+  d.scope = spec.scope;
+  d.type = spec.type;
+  d.writable = spec.writable;
+  d.persisted = spec.persisted;
+  d.description = spec.description;
+  return d;
+}
+
+bool parse_int32_strict(const std::string& raw, std::int32_t* out) {
+  if (raw.empty() || out == nullptr) return false;
+  char* end = nullptr;
+  const long v = std::strtol(raw.c_str(), &end, 10);
+  if (end == nullptr || *end != '\0') return false;
+  if (v < INT32_MIN || v > INT32_MAX) return false;
+  *out = static_cast<std::int32_t>(v);
+  return true;
+}
+
+bool parse_bool_strict(const std::string& raw, std::int32_t* out) {
+  if (out == nullptr) return false;
+  std::string lower = raw;
+  for (char& ch : lower) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  if (lower == "1" || lower == "true" || lower == "on" || lower == "yes") {
+    *out = 1;
+    return true;
+  }
+  if (lower == "0" || lower == "false" || lower == "off" || lower == "no") {
+    *out = 0;
+    return true;
+  }
+  return false;
+}
+
+bool is_layout_param(const std::string& key) {
+  return key == "screen_top_margin" || key == "screen_bottom_margin" ||
+         key == "screen_vertical_system_iconsize" ||
+         key == "screen_horizontal_system_iconsize" ||
+         key == "screen_vertical_file_iconsize" ||
+         key == "screen_horizontal_file_iconsize";
+}
+
+// ---------------------------------------------------------------------------
+// 1. Thin Mac menu command adapter -> MacShell unified menu path
+// ---------------------------------------------------------------------------
+
+class MacMenuCommandPortAdapter final : public IMenuCommandPort {
+ public:
+  explicit MacMenuCommandPortAdapter(MacShell* shell) : shell_(shell) {}
+
+  MenuInvokeResult invoke_by_name(const std::string& command) override {
+    MenuInvokeResult res;
+    res.command = command;
+    if (shell_ == nullptr) {
+      res.status = Status{Status::Unavailable, "shell is not attached"};
+      return res;
+    }
+    bool config_changed = false;
+    res.status = shell_->invoke_menu_command(command, &config_changed);
+    res.config_changed = config_changed;
+    std::int32_t id = 0;
+    bool checked = false;
+    res.exists = shell_->query_menu_command(command, &id, &checked);
+    res.command_id = id;
+    res.checked = checked;
+    return res;
+  }
+
+  MenuInvokeResult invoke_by_id(std::int32_t command_id) override {
+    MenuInvokeResult res;
+    res.command_id = command_id;
+    if (shell_ == nullptr) {
+      res.status = Status{Status::Unavailable, "shell is not attached"};
+      return res;
+    }
+    bool config_changed = false;
+    res.status = shell_->invoke_menu_command_id(command_id, &config_changed);
+    res.config_changed = config_changed;
+    std::string name;
+    bool checked = false;
+    res.exists = shell_->query_menu_command_id(command_id, &name, &checked);
+    res.command = name;
+    res.checked = checked;
+    return res;
+  }
+
+  MenuInvokeResult query_by_name(const std::string& command) const override {
+    MenuInvokeResult res;
+    res.command = command;
+    if (shell_ == nullptr) {
+      res.status = Status{Status::Unavailable, "shell is not attached"};
+      return res;
+    }
+    std::int32_t id = 0;
+    bool checked = false;
+    res.exists = shell_->query_menu_command(command, &id, &checked);
+    res.command_id = id;
+    res.checked = checked;
+    if (!res.exists) {
+      res.status = Status{Status::InvalidArgument, "unknown menu command: " + command};
+    }
+    return res;
+  }
+
+  MenuInvokeResult query_by_id(std::int32_t command_id) const override {
+    MenuInvokeResult res;
+    res.command_id = command_id;
+    if (shell_ == nullptr) {
+      res.status = Status{Status::Unavailable, "shell is not attached"};
+      return res;
+    }
+    std::string name;
+    bool checked = false;
+    res.exists = shell_->query_menu_command_id(command_id, &name, &checked);
+    res.command = name;
+    res.checked = checked;
+    if (!res.exists) {
+      res.status = Status{Status::InvalidArgument,
+                          "unknown menu command id: " + std::to_string(command_id)};
+    }
+    return res;
+  }
+
+ private:
+  MacShell* shell_ = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// 2. Thin Mac parameter adapter -> IMacVmConfig + MacMenuActions + MacShell
+// ---------------------------------------------------------------------------
+
+class MacParameterPortAdapter final : public IParameterPort {
+ public:
+  explicit MacParameterPortAdapter(MacShell* shell) : shell_(shell) {}
+
+  std::vector<ParamDescriptor> list_parameters() const override {
+    std::vector<ParamDescriptor> out;
+    out.reserve(sizeof(kParamSpecs) / sizeof(kParamSpecs[0]));
+    for (const ParamSpec& spec : kParamSpecs) {
+      out.push_back(to_descriptor(spec));
+    }
+    return out;
+  }
+
+  ParamReadResult get_parameter(const std::string& key) const override {
+    ParamReadResult res;
+    const ParamSpec* spec = find_param_spec(key);
+    if (spec == nullptr) {
+      res.descriptor.key = key;
+      res.status = Status{Status::InvalidArgument, "unknown parameter: " + key};
+      return res;
+    }
+    res.descriptor = to_descriptor(*spec);
+    if (shell_ == nullptr) {
+      res.status = Status{Status::Unavailable, "shell is not attached"};
+      return res;
+    }
+
+    if (key == "machine_id") {
+      res.value = shell_->vm_config() != nullptr ? shell_->vm_config()->config_name()
+                                                 : shell_->config().machine;
+      res.found = true;
+      return res;
+    }
+    if (key == "config_path") {
+      res.value = shell_->machine_config_path();
+      res.found = true;
+      return res;
+    }
+    if (key == "uses_generated_config") {
+      const bool gen = shell_->vm_config() != nullptr &&
+                       shell_->vm_config()->uses_generated_config();
+      res.value = gen ? "1" : "0";
+      res.found = true;
+      return res;
+    }
+    if (key == "frame_count") {
+      res.value = std::to_string(shell_->frame_count());
+      res.found = true;
+      return res;
+    }
+    if (key == "speed_mode") {
+      res.value = (shell_->speed_mode() == MacSpeedMode::FullSpeed)
+                      ? "full_speed"
+                      : "real_time";
+      res.found = true;
+      return res;
+    }
+
+    std::int32_t int_val = 0;
+    if (shell_->menu_actions() != nullptr) {
+      MacMenuConfigPort port(const_cast<MacMenuConfig*>(&shell_->menu_actions()->config()),
+                             shell_->vm_config());
+      if (port.read(key, &int_val)) {
+        res.value = std::to_string(int_val);
+        res.found = true;
+        return res;
+      }
+    }
+    if (shell_->vm_config() != nullptr &&
+        shell_->vm_config()->read_core_config_int(key, &int_val)) {
+      res.value = std::to_string(int_val);
+      res.found = true;
+      return res;
+    }
+    res.status = Status{Status::Unavailable,
+                        "parameter not supported by active VM backend: " + key};
+    return res;
+  }
+
+  ParamWriteResult set_parameter(const std::string& key,
+                                 const std::string& raw_value,
+                                 bool persist,
+                                 bool apply) override {
+    ParamWriteResult res;
+    const ParamSpec* spec = find_param_spec(key);
+    if (spec == nullptr) {
+      res.descriptor.key = key;
+      res.status = Status{Status::InvalidArgument, "unknown parameter: " + key};
+      return res;
+    }
+    res.descriptor = to_descriptor(*spec);
+    if (!spec->writable) {
+      res.status = Status{Status::Unsupported,
+                          "parameter is read-only and cannot be modified: " + key};
+      return res;
+    }
+    if (shell_ == nullptr) {
+      res.status = Status{Status::Unavailable, "shell is not attached"};
+      return res;
+    }
+
+    if (key == "speed_mode") {
+      std::string lower = raw_value;
+      for (char& ch : lower) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      }
+      if (lower == "full_speed" || lower == "full" || lower == "1") {
+        shell_->set_speed_mode(MacSpeedMode::FullSpeed);
+      } else if (lower == "real_time" || lower == "realtime" || lower == "0") {
+        shell_->set_speed_mode(MacSpeedMode::RealTime);
+      } else {
+        res.status = Status{Status::InvalidArgument,
+                            "invalid speed_mode (expected real_time or full_speed): " + raw_value};
+        return res;
+      }
+      res.applied = true;
+      res.persisted = false;
+      res.value = get_parameter(key).value;
+      return res;
+    }
+
+    std::int32_t parsed = 0;
+    if (spec->type == ParamValueType::Bool) {
+      if (!parse_bool_strict(raw_value, &parsed)) {
+        res.status = Status{Status::InvalidArgument,
+                            "invalid boolean value for " + key + ": " + raw_value};
+        return res;
+      }
+    } else if (spec->type == ParamValueType::Int) {
+      if (!parse_int32_strict(raw_value, &parsed)) {
+        res.status = Status{Status::InvalidArgument,
+                            "invalid integer value for " + key + ": " + raw_value};
+        return res;
+      }
+    }
+    if (spec->has_range && (parsed < spec->min_val || parsed > spec->max_val)) {
+      res.status = Status{Status::InvalidArgument,
+                          "value out of range for " + key + ": " + raw_value};
+      return res;
+    }
+
+    bool written = false;
+    if (shell_->menu_actions() != nullptr) {
+      MacMenuConfigPort port(&shell_->menu_actions()->config(), shell_->vm_config());
+      written = port.write(key, parsed);
+    } else if (shell_->vm_config() != nullptr) {
+      written = shell_->vm_config()->write_core_config_int(key, parsed);
+    }
+    if (!written) {
+      res.status = Status{Status::Unavailable,
+                          "parameter cannot be written on active VM backend: " + key};
+      return res;
+    }
+
+    if (key == "full_speed" && apply) {
+      shell_->set_speed_mode(parsed != 0 ? MacSpeedMode::FullSpeed
+                                         : MacSpeedMode::RealTime);
+    }
+
+    if (persist && spec->persisted && !shell_->machine_config_path().empty()) {
+      const Status save_st = shell_->save_machine_config();
+      if (!save_st.ok()) {
+        res.status = save_st;
+        return res;
+      }
+      res.persisted = true;
+    }
+
+    if (apply) {
+      if (shell_->vm_config() != nullptr && std::string(spec->scope) == "vm_config") {
+        const Status apply_st = shell_->vm_config()->apply_core_config();
+        if (!apply_st.ok()) {
+          res.status = apply_st;
+          return res;
+        }
+      }
+      if (is_layout_param(key)) {
+        (void)shell_->apply_menu_layout_config();
+      }
+      res.applied = true;
+    }
+
+    // Read back through the canonical read path to prove consistency.
+    const ParamReadResult readback = get_parameter(key);
+    res.value = readback.value;
+    return res;
+  }
+
+ private:
+  MacShell* shell_ = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// 3. Thin Mac media adapter -> MacMediaController (MediaManager + IMediaPort)
+// ---------------------------------------------------------------------------
+
+class MacMediaOpsPortAdapter final : public IMediaOpsPort {
+ public:
+  explicit MacMediaOpsPortAdapter(MacShell* shell) : shell_(shell) {}
+
+  MediaSlotStatus mount_media(media::MediaKind kind,
+                              std::uint32_t slot,
+                              const std::string& path,
+                              std::uint32_t bank) override {
+    MediaSlotStatus out;
+    out.kind = kind;
+    out.slot = slot;
+    out.bank = bank;
+    MacMediaController* media = shell_ != nullptr ? shell_->media() : nullptr;
+    if (media == nullptr) {
+      out.status = Status{Status::Unavailable, "media controller is not enabled"};
+      return out;
+    }
+    out.status = media->open_media(kind, slot, path, bank);
+    populate_slot_state(media, kind, slot, &out);
+    return out;
+  }
+
+  MediaSlotStatus eject_media(media::MediaKind kind, std::uint32_t slot) override {
+    MediaSlotStatus out;
+    out.kind = kind;
+    out.slot = slot;
+    MacMediaController* media = shell_ != nullptr ? shell_->media() : nullptr;
+    if (media == nullptr) {
+      out.status = Status{Status::Unavailable, "media controller is not enabled"};
+      return out;
+    }
+    out.status = media->close_media(kind, slot);
+    populate_slot_state(media, kind, slot, &out);
+    return out;
+  }
+
+  MediaSlotStatus query_media(media::MediaKind kind, std::uint32_t slot) const override {
+    MediaSlotStatus out;
+    out.kind = kind;
+    out.slot = slot;
+    const MacMediaController* media = shell_ != nullptr ? shell_->media() : nullptr;
+    if (media == nullptr) {
+      out.status = Status{Status::Unavailable, "media controller is not enabled"};
+      return out;
+    }
+    const auto st = media->manager().state(kind, slot);
+    if (!st.status.ok() || !st.value.has_value()) {
+      out.status = st.status.ok() ? Status{Status::InvalidArgument, "slot not found"} : st.status;
+      return out;
+    }
+    populate_slot_state(media, kind, slot, &out);
+    out.recent = media->manager().recent_items(kind, slot);
+    return out;
+  }
+
+  MediaListResult list_media(std::optional<media::MediaKind> kind_filter) const override {
+    MediaListResult out;
+    const MacMediaController* media = shell_ != nullptr ? shell_->media() : nullptr;
+    if (media == nullptr) {
+      out.status = Status{Status::Unavailable, "media controller is not enabled"};
+      return out;
+    }
+    const media::MediaMachineProfile& profile = media->manager().profile();
+    out.machine_id = profile.machine_id;
+    for (const media::MediaSlotCount& entry : profile.slots) {
+      if (kind_filter.has_value() && entry.kind != *kind_filter) continue;
+      for (std::uint32_t slot = 0; slot < entry.count; ++slot) {
+        MediaSlotStatus s;
+        s.kind = entry.kind;
+        s.slot = slot;
+        populate_slot_state(media, entry.kind, slot, &s);
+        s.recent = media->manager().recent_items(entry.kind, slot);
+        out.slots.push_back(std::move(s));
+      }
+    }
+    return out;
+  }
+
+ private:
+  static void populate_slot_state(const MacMediaController* media,
+                                  media::MediaKind kind,
+                                  std::uint32_t slot,
+                                  MediaSlotStatus* out) {
+    if (media == nullptr || out == nullptr) return;
+    const auto st = media->manager().state(kind, slot);
+    if (st.status.ok() && st.value.has_value()) {
+      out->occupied = st.value->occupied;
+      out->path = st.value->path;
+      out->label = st.value->label;
+      out->bank = st.value->bank;
+    }
+    if (const media::IMediaPort* port = media->port(); port != nullptr) {
+      const auto vm_st = port->query(kind, slot);
+      if (vm_st.status.ok() && vm_st.value.has_value()) {
+        out->vm_inserted = vm_st.value->occupied;
+      }
+    }
+  }
+
+  MacShell* shell_ = nullptr;
+};
+
+}  // namespace
+
+struct MacCommonOpsController::Impl {
+  explicit Impl(MacShell* shell)
+      : menu_adapter(shell),
+        param_adapter(shell),
+        media_adapter(shell),
+        dispatcher(&menu_adapter, &param_adapter, &media_adapter) {}
+
+  MacMenuCommandPortAdapter menu_adapter;
+  MacParameterPortAdapter param_adapter;
+  MacMediaOpsPortAdapter media_adapter;
+  MailboxOpsDispatcher dispatcher;
+};
+
+Result<std::unique_ptr<MacCommonOpsController>> MacCommonOpsController::create(
+    MacShell* shell) {
+  if (shell == nullptr) {
+    return Result<std::unique_ptr<MacCommonOpsController>>{
+        Status{Status::InvalidArgument, "MacCommonOpsController requires a non-null MacShell"},
+        std::nullopt};
+  }
+  return Result<std::unique_ptr<MacCommonOpsController>>{
+      Status{}, std::unique_ptr<MacCommonOpsController>(new MacCommonOpsController(shell))};
+}
+
+MacCommonOpsController::MacCommonOpsController(MacShell* shell)
+    : impl_(std::make_unique<Impl>(shell)) {}
+
+MacCommonOpsController::~MacCommonOpsController() = default;
+
+const neo::mailbox::MailboxOpsDispatcher& MacCommonOpsController::dispatcher() const {
+  return impl_->dispatcher;
+}
+
+MacControlMessage MacCommonOpsController::dispatch_message(
+    const MacControlMessage& message,
+    std::uint64_t frame_index) {
+  const MailboxMessage req{message.topic, message.payload};
+  const MailboxMessage rep = impl_->dispatcher.dispatch(req, frame_index);
+  return MacControlMessage{rep.topic, rep.payload};
+}
+
+void MacCommonOpsController::on_frame_begin(const MacStepFrame& frame,
+                                            MacMessageQueue* inbox) {
+  if (inbox == nullptr || inbox->empty()) return;
+
+  std::vector<MacControlMessage> passthrough;
+  MacControlMessage msg;
+  while (inbox->pop(&msg)) {
+    if (MailboxOpsDispatcher::is_supported_topic(msg.topic)) {
+      pending_replies_.push_back(dispatch_message(msg, frame.index));
+    } else {
+      passthrough.push_back(std::move(msg));
+    }
+  }
+  for (const MacControlMessage& kept : passthrough) {
+    inbox->push(kept);
+  }
+}
+
+void MacCommonOpsController::on_frame_end(const MacStepFrame& frame,
+                                          MacMessageQueue* outbox) {
+  (void)frame;
+  if (outbox == nullptr) return;
+  while (!pending_replies_.empty()) {
+    outbox->push(pending_replies_.front());
+    pending_replies_.pop_front();
+  }
+}
+
+}  // namespace neo::mac

@@ -66,13 +66,15 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 } // namespace
 
 // Step-boundary hook bridge combining MacControlPlane (TEM-0095),
-// MacMediaControlController (TEM-0126), MacControlController (TEM-0097),
-// MacDeviceCatalogController (TEM-0098), MacObserveController (TEM-0096),
-// and any caller-supplied IMacStepHooks without invalidating
+// MacCommonOpsController (TEM-0127 platform-independent mailbox common ops),
+// MacMediaControlController (TEM-0126 fallback), MacControlController
+// (TEM-0097), MacDeviceCatalogController (TEM-0098), MacObserveController
+// (TEM-0096), and any caller-supplied IMacStepHooks without invalidating
 // MacStepper::Deps::hooks.
 class MacShell::StepHooksBridge final : public IMacStepHooks {
  public:
   MacControlPlane* control_plane = nullptr;
+  MacCommonOpsController* common_ops = nullptr;
   MacMediaControlController* media_control = nullptr;
   MacControlController* control = nullptr;
   MacDeviceCatalogController* device_catalog = nullptr;
@@ -81,6 +83,7 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
 
   void on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) override {
     if (control_plane != nullptr) control_plane->on_frame_begin(frame, inbox);
+    if (common_ops != nullptr) common_ops->on_frame_begin(frame, inbox);
     if (media_control != nullptr) media_control->on_frame_begin(frame, inbox);
     if (control != nullptr) control->on_frame_begin(frame, inbox);
     if (device_catalog != nullptr) device_catalog->on_frame_begin(frame, inbox);
@@ -90,12 +93,68 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
 
   void on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) override {
     if (control_plane != nullptr) control_plane->on_frame_end(frame, outbox);
+    if (common_ops != nullptr) common_ops->on_frame_end(frame, outbox);
     if (media_control != nullptr) media_control->on_frame_end(frame, outbox);
     if (control != nullptr) control->on_frame_end(frame, outbox);
     if (device_catalog != nullptr) device_catalog->on_frame_end(frame, outbox);
     if (observe != nullptr) observe->on_frame_end(frame, outbox);
     if (user_hooks != nullptr) user_hooks->on_frame_end(frame, outbox);
   }
+};
+
+// Built-in default MacMenuActionTarget wired to the shell's own VM/state/layout
+// subsystems so both GUI menu clicks and mailbox `menu.invoke` commands (such as
+// ID_RESET, ID_SAVE_STATE*, ID_LOAD_STATE*, config switches) execute cleanly even
+// when a host does not attach an external MacMenuActionTarget.
+class MacShell::DefaultMenuActionTarget final : public MacMenuActionTarget {
+ public:
+  explicit DefaultMenuActionTarget(MacShell* shell) : shell_(shell) {}
+
+  Status perform(neo::MenuCommandAction action, std::int32_t argument) override {
+    if (shell_ == nullptr) {
+      return Status{Status::Unavailable, "shell is not attached"};
+    }
+    switch (action) {
+      case neo::MenuCommandAction::kReset:
+        if (shell_->vm_control() != nullptr) {
+          return shell_->vm_control()->vm_reset();
+        }
+        return Status{Status::Unsupported, "active VM does not support reset"};
+      case neo::MenuCommandAction::kSaveState:
+        if (shell_->state() != nullptr) {
+          return shell_->state()->save_slot(argument);
+        }
+        return Status{Status::Unsupported, "state controller is not active"};
+      case neo::MenuCommandAction::kLoadState:
+        if (shell_->state() != nullptr) {
+          return shell_->state()->load_slot(argument);
+        }
+        return Status{Status::Unsupported, "state controller is not active"};
+      case neo::MenuCommandAction::kCaptureScreen:
+        return Status{};
+      default:
+        return Status{Status::Unsupported, "menu command action is not bound on this host"};
+    }
+  }
+
+  Status apply_config() override {
+    if (shell_ != nullptr && shell_->menu_actions() != nullptr) {
+      shell_->set_speed_mode(shell_->menu_actions()->config().full_speed
+                                 ? MacSpeedMode::FullSpeed
+                                 : MacSpeedMode::RealTime);
+    }
+    return Status{};
+  }
+
+  Status relayout_window() override {
+    if (shell_ != nullptr) {
+      return shell_->apply_menu_layout_config();
+    }
+    return Status{};
+  }
+
+ private:
+  MacShell* shell_ = nullptr;
 };
 
 // Bridges IMacVmMedia::query_media_activity into MacMediaController's
@@ -500,6 +559,7 @@ Status MacShell::initialize() {
       menu_error_ = menu.status.detail;
     }
   }
+  default_menu_target_.reset(new DefaultMenuActionTarget(this));
   if (menu_ != nullptr && menu_actions_ != nullptr) {
     MacMenuActions* actions = menu_actions_.get();
     menu_->set_state_hook([actions](const std::string& command, bool* radio) {
@@ -507,28 +567,7 @@ Status MacShell::initialize() {
       return actions->checked(command);
     });
     menu_->set_click_hook([this](const std::string& command) {
-      if (media_ != nullptr) {
-        if (media_->handle_menu_command(command).has_value()) {
-          return;
-        }
-      }
-      if (state_ != nullptr) {
-        if (state_->handle_menu_command(command).has_value()) {
-          return;
-        }
-      }
-      if (menu_actions_ != nullptr) {
-        const neo::MenuActionSpec* spec = menu_actions_->engine().find(command);
-        (void)menu_actions_->click(command, menu_action_target_);
-        if (spec != nullptr &&
-            (spec->field == "screen_top_margin" || spec->field == "screen_bottom_margin" ||
-             spec->field == "screen_vertical_system_iconsize" ||
-             spec->field == "screen_horizontal_system_iconsize" ||
-             spec->field == "screen_vertical_file_iconsize" ||
-             spec->field == "screen_horizontal_file_iconsize")) {
-          (void)apply_menu_layout_config();
-        }
-      }
+      (void)invoke_menu_command(command, nullptr);
     });
   }
   state_.reset();
@@ -598,8 +637,16 @@ Status MacShell::initialize() {
       control_ = std::move(*created_ctrl.value);
     }
   }
+  common_ops_.reset();
+  {
+    auto created_ops = MacCommonOpsController::create(this);
+    if (created_ops.status.ok() && created_ops.value.has_value()) {
+      common_ops_ = std::move(*created_ops.value);
+    }
+  }
   step_hooks_bridge_.reset(new StepHooksBridge());
   step_hooks_bridge_->control_plane = control_plane_.get();
+  step_hooks_bridge_->common_ops = common_ops_.get();
   step_hooks_bridge_->media_control = media_control_.get();
   step_hooks_bridge_->control = control_.get();
   step_hooks_bridge_->device_catalog = device_catalog_.get();
@@ -692,6 +739,7 @@ Status MacShell::shutdown() {
   }
   stepper_.reset();
   step_hooks_bridge_.reset();
+  common_ops_.reset();
   media_control_.reset();
   control_.reset();
   control_plane_.reset();
@@ -725,6 +773,7 @@ Status MacShell::shutdown() {
   chain_.reset();
   menu_.reset();
   menu_actions_.reset();
+  default_menu_target_.reset();
   vm_config_ = nullptr;
   vm_memory_ = nullptr;
   vm_semantic_ = nullptr;
@@ -950,17 +999,101 @@ void MacShell::sync_media_icons() {
   }
 }
 
+Status MacShell::invoke_menu_command(const std::string& command,
+                                     bool* config_changed_out) {
+  if (config_changed_out != nullptr) *config_changed_out = false;
+  if (command.empty()) {
+    return invalid("menu command is empty");
+  }
+  if (media_ != nullptr) {
+    if (auto media_res = media_->handle_menu_command(command); media_res.has_value()) {
+      return *media_res;
+    }
+  }
+  if (state_ != nullptr) {
+    if (auto state_res = state_->handle_menu_command(command); state_res.has_value()) {
+      return *state_res;
+    }
+  }
+  if (menu_actions_ == nullptr) {
+    return Status{Status::Unavailable, "menu actions are not initialized"};
+  }
+  const neo::MenuActionSpec* spec = menu_actions_->engine().find(command);
+  if (spec == nullptr) {
+    return Status{Status::InvalidArgument, "unknown menu command: " + command};
+  }
+  const bool was_checked = menu_actions_->checked(command);
+  MacMenuActionTarget* target =
+      menu_action_target_ != nullptr ? menu_action_target_ : default_menu_target_.get();
+  const Status st = menu_actions_->click(command, target);
+  if (!st.ok()) return st;
+
+  if (spec->kind == neo::MenuActionKind::kRadio ||
+      spec->kind == neo::MenuActionKind::kCheck) {
+    if (config_changed_out != nullptr) {
+      *config_changed_out = (spec->kind == neo::MenuActionKind::kCheck) || !was_checked;
+    }
+    if (spec->field == "full_speed") {
+      set_speed_mode(menu_actions_->config().full_speed ? MacSpeedMode::FullSpeed
+                                                        : MacSpeedMode::RealTime);
+    }
+    if (spec->field == "screen_top_margin" || spec->field == "screen_bottom_margin" ||
+        spec->field == "screen_vertical_system_iconsize" ||
+        spec->field == "screen_horizontal_system_iconsize" ||
+        spec->field == "screen_vertical_file_iconsize" ||
+        spec->field == "screen_horizontal_file_iconsize") {
+      (void)apply_menu_layout_config();
+    }
+  }
+  return Status{};
+}
+
+Status MacShell::invoke_menu_command_id(std::int32_t command_id,
+                                        bool* config_changed_out) {
+  if (config_changed_out != nullptr) *config_changed_out = false;
+  if (menu_actions_ == nullptr) {
+    return Status{Status::Unavailable, "menu actions are not initialized"};
+  }
+  const neo::MenuActionSpec* spec = menu_actions_->engine().find_by_id(command_id);
+  if (spec == nullptr) {
+    return Status{Status::InvalidArgument,
+                  "unknown menu command id: " + std::to_string(command_id)};
+  }
+  return invoke_menu_command(spec->command, config_changed_out);
+}
+
+bool MacShell::query_menu_command(const std::string& command,
+                                  std::int32_t* id_out,
+                                  bool* checked_out) const {
+  if (menu_actions_ == nullptr) return false;
+  const neo::MenuActionSpec* spec = menu_actions_->engine().find(command);
+  if (spec == nullptr) return false;
+  if (id_out != nullptr) *id_out = spec->id;
+  if (checked_out != nullptr) *checked_out = menu_actions_->checked(command);
+  return true;
+}
+
+bool MacShell::query_menu_command_id(std::int32_t command_id,
+                                     std::string* name_out,
+                                     bool* checked_out) const {
+  if (menu_actions_ == nullptr) return false;
+  const neo::MenuActionSpec* spec = menu_actions_->engine().find_by_id(command_id);
+  if (spec == nullptr) return false;
+  if (name_out != nullptr) *name_out = spec->command;
+  if (checked_out != nullptr) *checked_out = menu_actions_->checked(spec->command);
+  return true;
+}
+
 void MacShell::refresh_menu_hooks() {
   if (menu_ == nullptr) return;
-  if (media_ == nullptr && state_ == nullptr) {
-    menu_->set_command_state_hook({});
-    return;
-  }
   MacMediaController* raw_media = media_.get();
   MacStateController* raw_state = state_.get();
+  MacMenuActions* raw_actions = menu_actions_.get();
+  IMacVmConfig* raw_vm_config = vm_config_;
   menu_->set_command_state_hook(
-      [raw_media, raw_state](const std::string& command, bool* enabled, bool* checked,
-                             bool* radio, std::optional<std::string>* dynamic_label) {
+      [raw_media, raw_state, raw_actions, raw_vm_config](
+          const std::string& command, bool* enabled, bool* checked,
+          bool* radio, std::optional<std::string>* dynamic_label) {
         if (raw_media != nullptr &&
             raw_media->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
           return true;
@@ -968,6 +1101,17 @@ void MacShell::refresh_menu_hooks() {
         if (raw_state != nullptr &&
             raw_state->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
           return true;
+        }
+        if (raw_actions != nullptr && raw_vm_config != nullptr &&
+            (command.rfind("ID_VM_DRIVE_TYPE", 0) == 0 ||
+             command.rfind("ID_VM_MONITOR_TYPE", 0) == 0)) {
+          const neo::MenuActionSpec* spec = raw_actions->engine().find(command);
+          if (spec != nullptr) {
+            if (enabled != nullptr) *enabled = true;
+            if (radio != nullptr) *radio = (spec->kind == neo::MenuActionKind::kRadio);
+            if (checked != nullptr) *checked = raw_actions->checked(command);
+            return true;
+          }
         }
         return false;
       });

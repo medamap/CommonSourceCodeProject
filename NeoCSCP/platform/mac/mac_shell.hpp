@@ -2,6 +2,7 @@
 
 #include "mac_config.hpp"
 #include "mac_cp_base.hpp"
+#include "mac_cp_common_ops.hpp"
 #include "mac_cp_control.hpp"
 #include "mac_cp_device_catalog.hpp"
 #include "mac_cp_media.hpp"
@@ -317,6 +318,25 @@ class MacShell {
   MacMediaControlController* media_control() { return media_control_.get(); }
   const MacMediaControlController* media_control() const { return media_control_.get(); }
 
+  // Platform-independent mailbox common operation layer thin Mac binder
+  // (`menu.invoke`/`menu.query`, `param.get`/`param.set`/`param.list`,
+  // `media.mount`/`media.eject`/`media.status`/`media.list`, TEM-0127).
+  MacCommonOpsController* common_ops() { return common_ops_.get(); }
+  const MacCommonOpsController* common_ops() const { return common_ops_.get(); }
+
+  // Unified menu operation entry point shared by BOTH the GUI menu click hook
+  // and the common mailbox layer (`menu.invoke` / `menu.query`).
+  Status invoke_menu_command(const std::string& command,
+                             bool* config_changed_out = nullptr);
+  Status invoke_menu_command_id(std::int32_t command_id,
+                                bool* config_changed_out = nullptr);
+  bool query_menu_command(const std::string& command,
+                          std::int32_t* id_out = nullptr,
+                          bool* checked_out = nullptr) const;
+  bool query_menu_command_id(std::int32_t command_id,
+                             std::string* name_out = nullptr,
+                             bool* checked_out = nullptr) const;
+
   // Resolved `{machine}.ini` path bound to this shell (empty when in-memory only).
   const std::string& machine_config_path() const { return machine_ini_path_; }
 
@@ -328,6 +348,7 @@ class MacShell {
   struct GuiOverlayState;
   class StepHooksBridge;
   class VmMediaActivityAdapter;
+  class DefaultMenuActionTarget;
   MacShell();
   void refresh_menu_hooks();
 
@@ -347,6 +368,7 @@ class MacShell {
   std::unique_ptr<MacStepper> stepper_;
   std::unique_ptr<StepHooksBridge> step_hooks_bridge_;
   std::unique_ptr<MacControlPlane> control_plane_;
+  std::unique_ptr<MacCommonOpsController> common_ops_;
   std::unique_ptr<MacDeviceCatalogController> device_catalog_;
   std::unique_ptr<MacObserveController> observe_;
   std::unique_ptr<MacControlController> control_;
@@ -354,6 +376,7 @@ class MacShell {
   std::unique_ptr<VmMediaActivityAdapter> media_activity_adapter_;
   std::unique_ptr<MacMenuController> menu_;
   std::unique_ptr<MacMenuActions> menu_actions_;
+  std::unique_ptr<MacMenuActionTarget> default_menu_target_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
   std::unique_ptr<MacMediaController> media_;
   std::unique_ptr<MacStateController> state_;

@@ -205,6 +205,9 @@ bool MacMenuConfigPort::read(const std::string& field, std::int32_t* value) cons
     *value = load_value(*config_, memory->offset, memory->is_bool);
     return true;
   }
+  if (core_config_ != nullptr) {
+    return core_config_->read_core_config_int(field, value);
+  }
   return false;
 }
 
@@ -225,6 +228,9 @@ bool MacMenuConfigPort::write(const std::string& field, std::int32_t value) {
       (void)core_config_->write_core_config_int(field, value);
     }
     return true;
+  }
+  if (core_config_ != nullptr) {
+    return core_config_->write_core_config_int(field, value);
   }
   return false;
 }
