@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_config.hpp"
+#include "mac_cp_base.hpp"
 #include "mac_cp_device_catalog.hpp"
 #include "mac_cp_observe.hpp"
 #include "mac_icons_wallpaper.hpp"
@@ -272,6 +273,13 @@ class MacShell {
   IMacVmSemantic* vm_semantic() { return vm_semantic_; }
   const IMacVmSemantic* vm_semantic() const { return vm_semantic_; }
 
+  // Enables or reconfigures TEM-0095 control-plane inbox and outbox foundation
+  // (swappable transport, contract-level sync, 9 dump commands, debugger core).
+  // Auto-enabled during initialize().
+  Status enable_control_plane(const MacControlPlaneOptions& options = {});
+  MacControlPlane* control_plane() { return control_plane_.get(); }
+  const MacControlPlane* control_plane() const { return control_plane_.get(); }
+
   // Enables or reconfigures TEM-0098 control-plane DEVICE catalog aggregation,
   // main-loop outbox publication, and declaration-driven dump decoding.
   // Auto-enabled during initialize() when the VM implements IMacVmSemantic.
@@ -312,6 +320,7 @@ class MacShell {
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;
   std::unique_ptr<StepHooksBridge> step_hooks_bridge_;
+  std::unique_ptr<MacControlPlane> control_plane_;
   std::unique_ptr<MacDeviceCatalogController> device_catalog_;
   std::unique_ptr<MacObserveController> observe_;
   std::unique_ptr<MacMenuController> menu_;

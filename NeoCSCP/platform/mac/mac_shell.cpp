@@ -70,17 +70,20 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 // without invalidating MacStepper::Deps::hooks.
 class MacShell::StepHooksBridge final : public IMacStepHooks {
  public:
+  MacControlPlane* control_plane = nullptr;
   MacDeviceCatalogController* device_catalog = nullptr;
   MacObserveController* observe = nullptr;
   IMacStepHooks* user_hooks = nullptr;
 
   void on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) override {
+    if (control_plane != nullptr) control_plane->on_frame_begin(frame, inbox);
     if (device_catalog != nullptr) device_catalog->on_frame_begin(frame, inbox);
     if (observe != nullptr) observe->on_frame_begin(frame, inbox);
     if (user_hooks != nullptr) user_hooks->on_frame_begin(frame, inbox);
   }
 
   void on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) override {
+    if (control_plane != nullptr) control_plane->on_frame_end(frame, outbox);
     if (device_catalog != nullptr) device_catalog->on_frame_end(frame, outbox);
     if (observe != nullptr) observe->on_frame_end(frame, outbox);
     if (user_hooks != nullptr) user_hooks->on_frame_end(frame, outbox);
@@ -551,7 +554,15 @@ Status MacShell::initialize() {
       observe_ = std::move(*created_observe.value);
     }
   }
+  control_plane_.reset();
+  {
+    auto created_cp = MacControlPlane::create(vm_memory_, MacControlPlaneOptions{});
+    if (created_cp.status.ok() && created_cp.value.has_value()) {
+      control_plane_ = std::move(*created_cp.value);
+    }
+  }
   step_hooks_bridge_.reset(new StepHooksBridge());
+  step_hooks_bridge_->control_plane = control_plane_.get();
   step_hooks_bridge_->device_catalog = device_catalog_.get();
   step_hooks_bridge_->observe = observe_.get();
   step_hooks_bridge_->user_hooks = options_.hooks;
@@ -642,6 +653,7 @@ Status MacShell::shutdown() {
   }
   stepper_.reset();
   step_hooks_bridge_.reset();
+  control_plane_.reset();
   device_catalog_.reset();
   observe_.reset();
   step_vm_.reset();
@@ -931,6 +943,23 @@ Status MacShell::enable_state(IMacVmState* vm_state,
     gui_overlay_->reset_thumbnail_cache();
   }
   refresh_menu_hooks();
+  return Status{};
+}
+
+Status MacShell::enable_control_plane(const MacControlPlaneOptions& options) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  auto created = MacControlPlane::create(vm_memory_, options);
+  if (!created.status.ok() || !created.value.has_value()) {
+    return created.status.ok()
+               ? Status{Status::Unavailable, "control plane creation failed"}
+               : created.status;
+  }
+  control_plane_ = std::move(*created.value);
+  if (step_hooks_bridge_ != nullptr) {
+    step_hooks_bridge_->control_plane = control_plane_.get();
+  }
   return Status{};
 }
 
