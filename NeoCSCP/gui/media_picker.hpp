@@ -1,0 +1,266 @@
+#pragma once
+
+// Portable in-canvas software media file browser for NeoCSCP (TEM-0092).
+//
+// Design rationale:
+//   - NeoCSCP draws the entire user interface onto its backend-neutral render
+//     surface (Metal -> CoreGraphics -> Direct; zero native GUI controls).
+//   - Relying primarily on native macOS file panels would break fullscreen
+//     presentation, couple file selection to AppKit's modal runloop, prevent
+//     consistent cross-platform rollout (iOS, Android, Windows, Linux, RPi,
+//     Wasm), and block headless mechanical verification.
+//   - Therefore, MediaFilePicker implements a portable, extension-filtered,
+//     scrollable in-canvas file browser directly on DrawList, backed by an
+//     injectable IFileSystemPort (POSIX std::filesystem by default, or
+//     in-memory/sandboxed directory views in tests/Wasm).
+//   - An optional IMediaFilePickerPort seam allows a host to plug in an
+//     external/native picker if explicitly desired (e.g., macOS App Sandbox
+//     security-scoped bookmarks) without modifying core media wiring.
+
+#include "../include/neo/media.hpp"
+#include "../include/neo/render.hpp"
+#include "../include/neo/types.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace neo::gui {
+
+// ---------------------------------------------------------------------------
+// Portable filesystem abstraction
+// ---------------------------------------------------------------------------
+
+struct FileSystemEntry {
+  std::string name;
+  std::string full_path;
+  bool is_directory = false;
+  std::uint64_t size_bytes = 0;
+};
+
+class IFileSystemPort {
+ public:
+  virtual ~IFileSystemPort() = default;
+
+  // Lists entries inside `directory`. Implementations need not filter by
+  // extension; MediaFilePicker applies MediaCatalog/MediaMachineProfile filters.
+  virtual Result<std::vector<FileSystemEntry>> list_directory(
+      const std::string& directory) const = 0;
+
+  // Returns the parent directory of `directory`, or std::nullopt if at root
+  // (or clamped at a configured root jail).
+  virtual std::optional<std::string> parent_directory(
+      const std::string& directory) const = 0;
+
+  // Returns true if `path` exists as a regular file.
+  virtual bool is_regular_file(const std::string& path) const = 0;
+
+  // Returns true if `path` exists as a directory.
+  virtual bool is_directory(const std::string& path) const = 0;
+};
+
+// Default POSIX / std::filesystem implementation.
+// Optional `root_limit` clamps parent traversal so the browser cannot escape
+// a workspace/sandbox root directory.
+class PosixFileSystemPort final : public IFileSystemPort {
+ public:
+  explicit PosixFileSystemPort(std::string root_limit = "");
+
+  Result<std::vector<FileSystemEntry>> list_directory(
+      const std::string& directory) const override;
+  std::optional<std::string> parent_directory(
+      const std::string& directory) const override;
+  bool is_regular_file(const std::string& path) const override;
+  bool is_directory(const std::string& path) const override;
+
+  const std::string& root_limit() const { return root_limit_; }
+
+ private:
+  std::string root_limit_;
+};
+
+// ---------------------------------------------------------------------------
+// File picker request / outcome & optional external picker seam
+// ---------------------------------------------------------------------------
+
+struct MediaPickerRequest {
+  media::MediaKind kind = media::MediaKind::Floppy;
+  std::uint32_t slot = 0;
+  std::string title;
+  std::string initial_directory;
+  std::vector<std::string> allowed_extensions;  // lower-case with leading dot
+  std::vector<std::string> recent_paths;
+  bool slot_occupied = false;
+  std::string mounted_label;
+  bool banked = false;
+  std::uint32_t initial_bank = 0;
+  bool focus_recent = false;
+};
+
+enum class MediaPickerOutcomeKind {
+  None = 0,
+  SelectedFile,
+  EjectRequested,
+  Cancelled,
+};
+
+struct MediaPickerOutcome {
+  MediaPickerOutcomeKind kind = MediaPickerOutcomeKind::None;
+  media::MediaKind media_kind = media::MediaKind::Floppy;
+  std::uint32_t slot = 0;
+  std::string path;
+  std::uint32_t bank = 0;
+};
+
+// Optional seam for hosts that explicitly want to substitute an external
+// (e.g. OS-native or remote-controlled) file picker. When absent, Neo's
+// in-canvas MediaFilePicker handles selection with zero native panels.
+class IMediaFilePickerPort {
+ public:
+  virtual ~IMediaFilePickerPort() = default;
+  virtual Result<MediaPickerOutcome> pick_media(const MediaPickerRequest& request) = 0;
+};
+
+// ---------------------------------------------------------------------------
+// In-canvas MediaFilePicker metrics, colors, rows, and controller
+// ---------------------------------------------------------------------------
+
+struct MediaPickerMetrics {
+  std::int32_t header_height = 28;
+  std::int32_t row_height = 24;
+  std::int32_t footer_height = 28;
+  std::int32_t padding_x = 12;
+  std::int32_t scrollbar_width = 8;
+  std::int32_t min_panel_width = 320;
+  std::int32_t max_panel_width = 640;
+  std::int32_t min_panel_height = 200;
+  std::int32_t max_panel_height = 560;
+};
+
+struct MediaPickerColors {
+  PackedRgba8 backdrop{0x0A0A12C0u};        // Semi-transparent modal scrim
+  PackedRgba8 panel{0x181C26FFu};           // Main panel surface
+  PackedRgba8 border{0x4A6080FFu};          // Panel border
+  PackedRgba8 header{0x243044FFu};          // Title / breadcrumb bar
+  PackedRgba8 footer{0x202634FFu};          // Status / filter / cancel bar
+  PackedRgba8 selected{0x38548AFFu};        // Selected row highlight
+  PackedRgba8 text_file{0xE8ECF4FFu};       // Matching media file
+  PackedRgba8 text_dir{0xFFD600FFu};        // Directory / parent nav
+  PackedRgba8 text_recent{0x7CE898FFu};     // Recent mounted item
+  PackedRgba8 text_eject{0xFF7070FFu};      // Eject action row
+  PackedRgba8 text_cancel{0xC8CED8FFu};     // Cancel / close action row
+  PackedRgba8 text_error{0xFF5555FFu};      // Inline error banner
+  PackedRgba8 scrollbar_track{0x12161EFFu};
+  PackedRgba8 scrollbar_thumb{0x8894A8FFu};
+};
+
+enum class MediaPickerRowKind : std::uint8_t {
+  EjectCurrent = 0,
+  RecentFile,
+  ParentDir,
+  Directory,
+  MediaFile,
+  Cancel,
+};
+
+struct MediaPickerRow {
+  std::string id;
+  MediaPickerRowKind kind = MediaPickerRowKind::MediaFile;
+  std::string label;
+  std::string full_path;
+  Rect rect{};
+};
+
+// Optional text-shaping callback supplied by the host (e.g., DotGothic16
+// MacFontAtlas) so MediaFilePicker stays 100% OS-font independent.
+using MediaPickerTextFn = std::function<void(
+    const std::string& text, std::int32_t x, std::int32_t y,
+    PackedRgba8 tint, DrawList* out_list)>;
+
+class MediaFilePicker {
+ public:
+  explicit MediaFilePicker(std::shared_ptr<const IFileSystemPort> fs = nullptr);
+
+  // Opens the in-canvas browser for `request`. Reads `request.initial_directory`
+  // via IFileSystemPort, filters files by `request.allowed_extensions`, and
+  // builds the navigable row list.
+  Status open(const MediaPickerRequest& request);
+
+  // Closes the browser without emitting a selection.
+  void close();
+
+  bool is_open() const { return open_; }
+  const MediaPickerRequest& request() const { return request_; }
+  const std::string& current_directory() const { return current_dir_; }
+  const std::string& error_banner() const { return error_banner_; }
+  void set_error_banner(const std::string& message) { error_banner_ = message; }
+
+  // Selected row index and scroll offset (in rows).
+  std::size_t selected_index() const { return selected_index_; }
+  std::int32_t scroll_offset() const { return scroll_offset_; }
+
+  // Bank selection for banked media (Floppy d88, Bubble b77).
+  std::uint32_t selected_bank() const { return selected_bank_; }
+  void set_selected_bank(std::uint32_t bank) { selected_bank_ = bank; }
+
+  // All logical rows (unclipped) and currently visible rows (populated by layout/draw).
+  const std::vector<MediaPickerRow>& entries() const { return entries_; }
+  const std::vector<MediaPickerRow>& visible_rows() const { return visible_rows_; }
+
+  // Computes the centered panel rectangle inside `viewport`.
+  static Rect panel_rect(const MediaPickerMetrics& metrics, const Rect& viewport);
+  const MediaPickerMetrics& metrics() const { return metrics_; }
+  const MediaPickerColors& colors() const { return colors_; }
+
+  // Navigation & activation primitives (used by pointer, wheel, and keyboard).
+  void select_index(std::size_t index);
+  void move_selection(std::int32_t delta);
+  void scroll_lines(std::int32_t delta_lines);
+  Status navigate_directory(const std::string& directory);
+  MediaPickerOutcome activate_selected();
+  MediaPickerOutcome activate_row_id(const std::string& row_id);
+
+  // Hit-tests `x, y` against `visible_rows_` (computed by update_layout/draw).
+  std::string row_at(std::int32_t x, std::int32_t y) const;
+
+  // Pointer click at surface pixels (x, y). Clicking outside panel cancels;
+  // clicking a directory navigates into it; clicking a file/recent/eject/cancel
+  // returns the corresponding MediaPickerOutcome.
+  MediaPickerOutcome click_at(std::int32_t x, std::int32_t y, const Rect& viewport);
+
+  // Updates visible row rectangles for `viewport` (without requiring a DrawList).
+  void layout_for_viewport(const Rect& viewport);
+
+  // Emits a backend-neutral DrawList for the in-canvas picker overlay.
+  Result<DrawList> build_draw_list(Generation generation,
+                                   const Rect& viewport,
+                                   const MediaPickerTextFn& text_fn = {}) const;
+
+  // Header text showing media kind, slot, and current directory.
+  std::string header_text() const;
+  // Footer text showing active extension filter summary and bank (if banked).
+  std::string footer_text() const;
+
+ private:
+  Status refresh_entries();
+  bool extension_allowed(const std::string& path) const;
+
+  std::shared_ptr<const IFileSystemPort> fs_;
+  MediaPickerMetrics metrics_{};
+  MediaPickerColors colors_{};
+  bool open_ = false;
+  MediaPickerRequest request_{};
+  std::string current_dir_;
+  std::string error_banner_;
+  std::uint32_t selected_bank_ = 0;
+  std::size_t selected_index_ = 0;
+  mutable std::int32_t scroll_offset_ = 0;
+  std::vector<MediaPickerRow> entries_;
+  mutable std::vector<MediaPickerRow> visible_rows_;
+  mutable Rect last_panel_rect_{};
+};
+
+} // namespace neo::gui

@@ -212,10 +212,36 @@ std::string MacMenuController::command_of(const std::string& id) const {
   return found->second;
 }
 
+std::string MacMenuController::node_id_for_command(const std::string& command) const {
+  if (command.empty()) return std::string();
+  for (const auto& entry : impl_->commands) {
+    if (entry.second == command) return entry.first;
+  }
+  return std::string();
+}
+
+std::string MacMenuController::popup_id_by_label(const std::string& label) const {
+  for (const auto& root : impl_->tree.roots) {
+    if (root.kind == neo::gui::MenuNodeKind::Popup && root.label == label) {
+      return root.id;
+    }
+  }
+  return std::string();
+}
+
 void MacMenuController::activate(const std::string& id) {
   if (!click_hook_) return;
   const std::string command = command_of(id);
   if (command.empty()) return;
+  if (command_state_hook_) {
+    bool enabled = true;
+    bool checked = false;
+    bool radio = false;
+    std::optional<std::string> dyn;
+    if (command_state_hook_(command, &enabled, &checked, &radio, &dyn) && !enabled) {
+      return;
+    }
+  }
   click_hook_(command);
 }
 
@@ -265,6 +291,12 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     return Result<std::shared_ptr<const DrawList>>{
         invalid("the viewport of the menu is empty"), std::nullopt};
   }
+  if (!visible_) {
+    rows_.clear();
+    auto empty = std::make_shared<DrawList>();
+    empty->layout_generation = generation;
+    return Result<std::shared_ptr<const DrawList>>{Status{}, empty};
+  }
 
   const std::int32_t width = panel_width(metrics_, viewport);
   if (width <= 0) {
@@ -288,13 +320,16 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     neo::gui::MenuStateEntry state;
     state.node_id = entry.first;
     state.state.enabled = entry.second;
-    if (state_hook_) {
-      const std::string command = command_of(entry.first);
-      if (!command.empty()) {
-        bool radio = false;
-        state.state.checked = state_hook_(command, &radio);
-        state.state.radio = radio;
-      }
+    const std::string command = command_of(entry.first);
+    bool overridden = false;
+    if (command_state_hook_ && !command.empty()) {
+      overridden = command_state_hook_(command, &state.state.enabled, &state.state.checked,
+                                       &state.state.radio, &state.state.dynamic_label);
+    }
+    if (!overridden && state_hook_ && !command.empty()) {
+      bool radio = false;
+      state.state.checked = state_hook_(command, &radio);
+      state.state.radio = radio;
     }
     snapshot.entries.push_back(state);
   }
@@ -334,11 +369,6 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     bool visible = false;
     for (const auto& root : impl_->tree.roots) {
       if (root.id == selected_id_) visible = true;
-      const auto children = impl_->children.find(root.id);
-      if (children == impl_->children.end()) continue;
-      for (const auto& child : children->second) {
-        if (child == selected_id_) visible = true;
-      }
     }
     for (const auto& open : open_path_) {
       const auto children = impl_->children.find(open);

@@ -132,7 +132,7 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
                const std::string& region) override {
     (void)object_id;
     (void)region;
-    if (menu_ == nullptr) return false;
+    if (menu_ == nullptr || !menu_->visible()) return false;
     if (event.phase != neo::mac::MacPointerPhase::Down) return false;
     const std::string id = menu_->row_at(event.x, event.y);
     if (id.empty()) return false;
@@ -145,7 +145,7 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
 
   bool scroll(const neo::mac::MacScrollIntent& intent, const std::string& object_id) override {
     (void)object_id;
-    if (menu_ == nullptr) return false;
+    if (menu_ == nullptr || !menu_->visible()) return false;
     // The scroll intent is positive up and the offset of the panel grows
     // down, so the sign of the intent is turned here.
     menu_->scroll(-intent.dy);
@@ -290,23 +290,8 @@ Status MacMainHost::open_window() {
         neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
                   static_cast<std::int32_t>(pixel_height)});
     (void)sync_icons_wallpaper_events();
-    // The menu of the emulator is an object of the software window system:
-    // it is drawn on the surface and it takes the pointer and the wheel of
-    // the machine.
-    neo::mac::MacMenuController* menu = state.shell->menu();
-    if (menu != nullptr) {
-      const neo::Rect viewport{0, 0, static_cast<std::int32_t>(pixel_width),
-                               static_cast<std::int32_t>(pixel_height)};
-      const neo::Rect panel =
-          neo::mac::MacMenuController::panel_rect(menu->metrics(), viewport);
-      auto handler = std::make_shared<MacMenuHandler>(menu);
-      auto object = std::unique_ptr<neo::mac::WsObject>(
-          new neo::mac::WsObject("menu", panel, handler.get()));
-      object->set_interactive(true);
-      object->own_handler(handler);
-      impl_->menu_object = std::move(object);
-      impl_->event_root->add_child(std::move(impl_->menu_object));
-    }
+    (void)sync_menu_events();
+    (void)sync_media_events();
   }
   auto layer = neo::mac::MacAppKitEventLayer::create(impl_->router.get());
   if (!layer.status.ok() || !layer.value.has_value()) {
@@ -468,6 +453,11 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
             neo::mac::MacMenuController::panel_rect(menu->metrics(), viewport));
       }
     }
+    if (WsObject* picker_obj = impl_->event_root->child("media_picker")) {
+      picker_obj->set_bounds(
+          neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
+                    static_cast<std::int32_t>(pixel_height)});
+    }
   }
   if (state.view != nil) {
     if (ISurfacePort* surface = state.shell->active_surface()) {
@@ -499,6 +489,66 @@ Status MacMainHost::sync_icons_wallpaper_events() {
   }
   auto obj = std::unique_ptr<WsObject>(new WsObject("icons_wallpaper", bounds, layer));
   obj->set_interactive(true);
+  impl_->event_root->add_child(std::move(obj));
+  return Status{};
+}
+
+Status MacMainHost::sync_menu_events() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized() || !impl_->event_root) {
+    return {Status::InvalidArgument, "the host is not initialized"};
+  }
+  neo::mac::MacMenuController* menu = state.shell->menu();
+  if (menu == nullptr) return Status{};
+
+  std::uint32_t w = state.shell->window_width();
+  std::uint32_t h = state.shell->window_height();
+  (void)state.shell->screen().draw_size(&w, &h);
+  const neo::Rect viewport{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)};
+  const neo::Rect panel = neo::mac::MacMenuController::panel_rect(menu->metrics(), viewport);
+  impl_->event_root->set_bounds(viewport);
+
+  if (WsObject* existing = impl_->event_root->child("menu")) {
+    existing->set_bounds(panel);
+    existing->set_interactive(true);
+    return Status{};
+  }
+  auto handler = std::make_shared<MacMenuHandler>(menu);
+  auto object = std::unique_ptr<neo::mac::WsObject>(
+      new neo::mac::WsObject("menu", panel, handler.get()));
+  object->set_interactive(true);
+  object->own_handler(handler);
+  impl_->event_root->add_child(std::move(object));
+  return Status{};
+}
+
+Status MacMainHost::sync_media_events() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized() || !impl_->event_root) {
+    return {Status::InvalidArgument, "the host is not initialized"};
+  }
+  MacMediaController* media = state.shell->media();
+  if (media == nullptr) return Status{};
+
+  std::uint32_t w = state.shell->window_width();
+  std::uint32_t h = state.shell->window_height();
+  (void)state.shell->screen().draw_size(&w, &h);
+  const neo::Rect bounds{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)};
+  impl_->event_root->set_bounds(bounds);
+  media->set_viewport(bounds);
+
+  if (WsObject* existing = impl_->event_root->child("media_picker")) {
+    existing->set_bounds(bounds);
+    existing->set_handler(media);
+    existing->set_interactive(true);
+    existing->set_key_enabled(true);
+    existing->set_focusable(true);
+    return Status{};
+  }
+  auto obj = std::unique_ptr<WsObject>(new WsObject("media_picker", bounds, media));
+  obj->set_interactive(true);
+  obj->set_key_enabled(true);
+  obj->set_focusable(true);
   impl_->event_root->add_child(std::move(obj));
   return Status{};
 }

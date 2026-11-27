@@ -62,61 +62,82 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
   MacScreen* screen_ = nullptr;
 };
 
-// The provider of the draw list of the GUI.
-//
-// The provider is called by the screen layer after the backend is open.  It
-// uploads the texture of the font atlas of the menu when the backend was
-// reopened, and it builds the draw list of the menu for the generation of
-// the surface.
-class MacMenuProvider {
- public:
-  MacMenuProvider(MacMenuController* menu, MacScreen* screen)
-      : menu_(menu), screen_(screen) {}
+} // namespace
 
-  Result<std::shared_ptr<const DrawList>> operator()(Generation generation) {
-    if (menu_ == nullptr || screen_ == nullptr) {
+// Shared overlay state combining the software GUI menu (z=5) and the portable
+// in-canvas media file picker (z=6) onto MacScreen's gui_provider.
+struct MacShell::GuiOverlayState {
+  MacMenuController* menu = nullptr;
+  MacMediaController* media = nullptr;
+  MacScreen* screen = nullptr;
+  TextureKey atlas{};
+  Generation atlas_generation = 0;
+
+  Result<std::shared_ptr<const DrawList>> draw(Generation generation) {
+    const bool draw_menu = (menu != nullptr && menu->visible());
+    const bool draw_picker = (media != nullptr && media->picker_open());
+    if (screen == nullptr || (!draw_menu && !draw_picker)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
-    const auto metrics = screen_->metrics();
+    const auto metrics = screen->metrics();
     if (!metrics.status.ok() || !metrics.value.has_value()) {
       return Result<std::shared_ptr<const DrawList>>{metrics.status, std::nullopt};
     }
-    // The texture of the atlas belongs to the generation of the backend: it
-    // is uploaded again when the backend was reopened.
-    if (atlas_generation_ != generation) {
-      const MacFontAtlas& atlas = menu_->atlas();
-      ImageView image{PixelFormat::Rgba8888, atlas.width(), atlas.height(),
-                      atlas.width() * 4,
-                      Bytes{atlas.pixels().data(), atlas.pixels().size()}};
-      const auto uploaded = screen_->upload_texture(image);
-      if (!uploaded.status.ok() || !uploaded.value.has_value()) {
-        return Result<std::shared_ptr<const DrawList>>{
-            uploaded.status.ok() ? Status{Status::Unavailable, "the atlas of the menu is empty"}
-                                 : uploaded.status,
-            std::nullopt};
+    bool has_atlas = false;
+    if (menu != nullptr) {
+      if (atlas_generation != generation) {
+        const MacFontAtlas& font_atlas = menu->atlas();
+        ImageView image{PixelFormat::Rgba8888, font_atlas.width(), font_atlas.height(),
+                        font_atlas.width() * 4,
+                        Bytes{font_atlas.pixels().data(), font_atlas.pixels().size()}};
+        const auto uploaded = screen->upload_texture(image);
+        if (!uploaded.status.ok() || !uploaded.value.has_value()) {
+          return Result<std::shared_ptr<const DrawList>>{
+              uploaded.status.ok() ? Status{Status::Unavailable, "the atlas of the menu is empty"}
+                                   : uploaded.status,
+              std::nullopt};
+        }
+        atlas = *uploaded.value;
+        atlas_generation = generation;
       }
-      atlas_ = *uploaded.value;
-      atlas_generation_ = generation;
+      has_atlas = (atlas.slot != 0 && atlas_generation == generation);
     }
     const Rect viewport{0, 0, static_cast<std::int32_t>(metrics.value->width_px),
                         static_cast<std::int32_t>(metrics.value->height_px)};
-    const auto list = menu_->draw(generation, atlas_, viewport);
-    if (!list.status.ok() || !list.value.has_value()) {
-      return Result<std::shared_ptr<const DrawList>>{
-          list.status.ok() ? Status{Status::Unavailable, "the menu has no draw list"} : list.status,
-          std::nullopt};
+
+    auto combined = std::make_shared<DrawList>();
+    combined->layout_generation = generation;
+    if (draw_menu) {
+      const auto list = menu->draw(generation, atlas, viewport);
+      if (!list.status.ok() || !list.value.has_value()) {
+        return Result<std::shared_ptr<const DrawList>>{
+            list.status.ok() ? Status{Status::Unavailable, "the menu has no draw list"}
+                             : list.status,
+            std::nullopt};
+      }
+      for (const DrawCommand& cmd : (*list.value)->commands) {
+        combined->commands.push_back(cmd);
+      }
     }
-    return list;
+    if (draw_picker) {
+      const auto plist = media->draw_picker(
+          generation, has_atlas ? &atlas : nullptr,
+          menu != nullptr ? &menu->atlas() : nullptr, viewport);
+      if (!plist.status.ok()) {
+        return Result<std::shared_ptr<const DrawList>>{plist.status, std::nullopt};
+      }
+      if (plist.value.has_value() && *plist.value) {
+        for (const DrawCommand& cmd : (*plist.value)->commands) {
+          combined->commands.push_back(cmd);
+        }
+      }
+    }
+    if (combined->commands.empty()) {
+      return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
+    }
+    return Result<std::shared_ptr<const DrawList>>{Status{}, combined};
   }
-
- private:
-  MacMenuController* menu_ = nullptr;
-  MacScreen* screen_ = nullptr;
-  TextureKey atlas_{};
-  Generation atlas_generation_ = 0;
 };
-
-} // namespace
 
 const char* to_string(MacInitStep step) {
   switch (step) {
@@ -307,15 +328,24 @@ Status MacShell::initialize() {
       return actions->checked(command);
     });
     menu_->set_click_hook([this](const std::string& command) {
+      if (media_ != nullptr) {
+        if (media_->handle_menu_command(command).has_value()) {
+          return;
+        }
+      }
       if (menu_actions_ != nullptr) {
         (void)menu_actions_->click(command, menu_action_target_);
       }
     });
   }
-  if (menu_ != nullptr) {
-    auto provider = std::make_shared<MacMenuProvider>(menu_.get(), &screen_);
-    screen_config.gui_provider = [provider](Generation generation) { return (*provider)(generation); };
-  }
+  gui_overlay_ = std::make_shared<GuiOverlayState>();
+  gui_overlay_->menu = menu_.get();
+  gui_overlay_->media = media_.get();
+  gui_overlay_->screen = &screen_;
+  auto overlay = gui_overlay_;
+  screen_config.gui_provider = [overlay](Generation generation) {
+    return overlay->draw(generation);
+  };
 
   const Status configured = chain_->configure_screen(&screen_config);
   if (!configured.ok()) return configured;
@@ -347,6 +377,10 @@ Status MacShell::step() {
   }
   if (stepper_ == nullptr) {
     return {Status::InvalidArgument, "the shell has no stepper"};
+  }
+  // Sync live media mounted/loading states before stepping and presenting.
+  if (media_ != nullptr) {
+    media_->sync_icons();
   }
   // The step of the stepper is the whole main loop of one frame: the VM is
   // driven, the frame boundary is crossed, the speed control decides whether
@@ -394,11 +428,24 @@ Status MacShell::shutdown() {
   stepper_.reset();
   step_vm_.reset();
   step_presenter_.reset();
+  if (gui_overlay_) {
+    gui_overlay_->media = nullptr;
+    gui_overlay_->menu = nullptr;
+    gui_overlay_->screen = nullptr;
+  }
+  if (menu_ != nullptr) {
+    menu_->set_command_state_hook({});
+  }
+  if (icons_wallpaper_ != nullptr) {
+    icons_wallpaper_->set_action_target(nullptr);
+  }
+  media_.reset();
   if (screen_.initialized()) {
     screen_.set_frame_composer({});
     const Status released = screen_.release();
     if (!released.ok()) result = released;
   }
+  gui_overlay_.reset();
   icons_wallpaper_.reset();
   chain_.reset();
   menu_.reset();
@@ -439,6 +486,10 @@ Status MacShell::resize_pixels(std::uint32_t width_px, std::uint32_t height_px,
     (void)icons_wallpaper_->cancel_captures();
     (void)icons_wallpaper_->update_layout(width_px, height_px,
                                           geom.value->screen_width, geom.value->screen_height);
+  }
+  if (media_ != nullptr) {
+    media_->set_viewport(Rect{0, 0, static_cast<std::int32_t>(width_px),
+                              static_cast<std::int32_t>(height_px)});
   }
   const auto updated = screen_.update_layout();
   return updated.status;
@@ -552,7 +603,63 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
                                             geom.value->screen_height);
     }
   }
+  if (media_ != nullptr) {
+    media_->set_icons_layer(icons_wallpaper_.get());
+  }
   return Status{};
+}
+
+Status MacShell::enable_media(const media::MediaMachineProfile& profile,
+                              media::IMediaPort* port,
+                              const MacMediaOptions& options) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  if (port == nullptr) {
+    return invalid("media wiring requires a non-null IMediaPort");
+  }
+  if (!icons_wallpaper_) {
+    const Status icons_ok =
+        enable_icons_wallpaper(gui::make_machine_icon_capabilities(profile));
+    if (!icons_ok.ok()) return icons_ok;
+  }
+  MacMediaOptions opts = options;
+  if (opts.downstream_icon_target == nullptr && icons_wallpaper_ != nullptr &&
+      icons_wallpaper_->action_target() != nullptr &&
+      icons_wallpaper_->action_target() != media_.get()) {
+    opts.downstream_icon_target = icons_wallpaper_->action_target();
+  }
+  auto created = MacMediaController::create(profile, port, icons_wallpaper_.get(), opts);
+  if (!created.status.ok() || !created.value.has_value()) {
+    return created.status.ok()
+               ? Status{Status::Unavailable, "media controller creation failed"}
+               : created.status;
+  }
+  media_ = std::move(*created.value);
+  std::uint32_t w = window_width();
+  std::uint32_t h = window_height();
+  (void)screen_.draw_size(&w, &h);
+  media_->set_viewport(Rect{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)});
+  if (gui_overlay_) {
+    gui_overlay_->media = media_.get();
+  }
+  if (menu_ != nullptr) {
+    MacMediaController* raw_media = media_.get();
+    menu_->set_command_state_hook(
+        [raw_media](const std::string& command, bool* enabled, bool* checked,
+                    bool* radio, std::optional<std::string>* dynamic_label) {
+          return raw_media->query_menu_command_state(command, enabled, checked,
+                                                     radio, dynamic_label);
+        });
+  }
+  media_->sync_icons();
+  return Status{};
+}
+
+void MacShell::sync_media_icons() {
+  if (media_ != nullptr) {
+    media_->sync_icons();
+  }
 }
 
 } // namespace neo::mac

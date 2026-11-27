@@ -1,0 +1,239 @@
+#pragma once
+
+// Mac frontend media wiring connecting TEM-0091 (neo::media::MediaManager /
+// MediaCatalog / IMediaPort) with TEM-0090 (MacIconsWallpaperLayer /
+// IconsWallpaperController), TEM-0087/88 (MacMenuController / MacMenuActions),
+// and the portable in-canvas MediaFilePicker (TEM-0092).
+//
+// Zero native macOS file panels or controls are required on the
+// primary path; an optional IMediaFilePickerPort override seam is exposed for
+// hosts that explicitly request external/native integration.
+
+#include "gui/icons_wallpaper.hpp"
+#include "gui/media_picker.hpp"
+#include "mac_events.hpp"
+#include "mac_icons_wallpaper.hpp"
+#include "mac_menu_font.hpp"
+#include "neo/media.hpp"
+#include "neo/render.hpp"
+#include "neo/types.hpp"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace neo::mac {
+
+// ---------------------------------------------------------------------------
+// Media access / loading indicator source (VM -> icon green/red illumination)
+// ---------------------------------------------------------------------------
+
+struct MediaAccessState {
+  bool loading = false;
+  // True for bright green (RGB 77,255,77), false for red (RGB 255,77,77) on
+  // dual-color floppy access indicators.
+  bool indicator_green = true;
+};
+
+class IMediaActivitySource {
+ public:
+  virtual ~IMediaActivitySource() = default;
+  virtual MediaAccessState query_activity(media::MediaKind kind,
+                                          std::uint32_t slot) const = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Menu command decoding (CSCP resource command keys <-> MediaKind / slot)
+// ---------------------------------------------------------------------------
+
+enum class MacMediaMenuAction : std::uint8_t {
+  Open = 0,
+  Close,
+  Recent,
+};
+
+struct MacMediaMenuCommand {
+  MacMediaMenuAction action = MacMediaMenuAction::Open;
+  media::MediaKind kind = media::MediaKind::Floppy;
+  std::uint32_t slot = 0;  // 0-based (ID_OPEN_FD1 -> slot 0)
+};
+
+// Parses CSCP media menu command keys (e.g. ID_OPEN_FD1, ID_CLOSE_FD1,
+// ID_RECENT_FD1, ID_PLAY_TAPE1, ID_CLOSE_TAPE1, ID_OPEN_HD1, ID_CLOSE_HD1,
+// ID_OPEN_CD1, ID_OPEN_QD1, ID_OPEN_CART1, ID_OPEN_BUBBLE1, ID_OPEN_LD1,
+// ID_LOAD_BINARY1, ID_OPEN_MEMCARD1). Returns std::nullopt for non-media items.
+std::optional<MacMediaMenuCommand> parse_media_menu_command(const std::string& command);
+
+// Maps gui::MediaIconKind back to neo::media::MediaKind.
+std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind);
+
+// ---------------------------------------------------------------------------
+// Media event log entry for verification & diagnostics
+// ---------------------------------------------------------------------------
+
+struct MacMediaEvent {
+  enum class Kind : std::uint8_t {
+    PickerOpened = 0,
+    PickerCancelled,
+    MediaOpened,
+    MediaClosed,
+    MediaError,
+    DropProcessed,
+  };
+  Kind event_kind = Kind::PickerOpened;
+  media::MediaKind media_kind = media::MediaKind::Floppy;
+  std::uint32_t slot = 0;
+  std::uint32_t bank = 0;
+  std::string path;
+  std::string detail;
+};
+
+// ---------------------------------------------------------------------------
+// Configuration & controller
+// ---------------------------------------------------------------------------
+
+struct MacMediaOptions {
+  // Initial directory shown by the in-canvas MediaFilePicker.
+  std::string initial_directory;
+  // Optional root directory limit for PosixFileSystemPort (when filesystem is null).
+  std::string root_directory_limit;
+  // Optional injected filesystem port (defaults to PosixFileSystemPort).
+  std::shared_ptr<const gui::IFileSystemPort> filesystem;
+  // Optional activity source queried during sync_icons() for live loading state.
+  const IMediaActivitySource* activity_source = nullptr;
+  // Optional external/native picker override. When null (default), Neo's
+  // portable in-canvas MediaFilePicker is used with zero native panels.
+  gui::IMediaFilePickerPort* external_picker = nullptr;
+  // Optional downstream icon action target receiving non-media system icons.
+  IMacIconActionTarget* downstream_icon_target = nullptr;
+};
+
+// Connects MediaManager + IMediaPort + IconsWallpaperLayer + MacMenuController
+// + portable in-canvas MediaFilePicker (with optional external picker seam).
+class MacMediaController final : public IMacIconActionTarget,
+                                 public IWsObjectHandler {
+ public:
+  static Result<std::unique_ptr<MacMediaController>> create(
+      media::MediaMachineProfile profile,
+      media::IMediaPort* port,
+      MacIconsWallpaperLayer* icons_layer,
+      const MacMediaOptions& options = {});
+
+  ~MacMediaController() override = default;
+  MacMediaController(const MacMediaController&) = delete;
+  MacMediaController& operator=(const MacMediaController&) = delete;
+
+  // Underlying TEM-0091 MediaManager and portable in-canvas picker.
+  media::MediaManager& manager() { return *manager_; }
+  const media::MediaManager& manager() const { return *manager_; }
+  gui::MediaFilePicker& picker() { return picker_; }
+  const gui::MediaFilePicker& picker() const { return picker_; }
+  bool picker_open() const { return picker_.is_open(); }
+
+  // Runtime seam updates.
+  void set_icons_layer(MacIconsWallpaperLayer* icons_layer);
+  void set_activity_source(const IMediaActivitySource* source);
+  void set_external_picker(gui::IMediaFilePickerPort* external_picker) {
+    external_picker_ = external_picker;
+  }
+  void set_downstream_icon_target(IMacIconActionTarget* target) {
+    downstream_icon_target_ = target;
+  }
+  void set_viewport(const Rect& viewport) { viewport_ = viewport; }
+  const Rect& viewport() const { return viewport_; }
+
+  // Direct media operations (route through MediaManager -> IMediaPort -> icons).
+  Status open_media(media::MediaKind kind, std::uint32_t slot,
+                    const std::string& path, std::uint32_t bank = 0);
+  Status close_media(media::MediaKind kind, std::uint32_t slot);
+  std::vector<media::MediaManager::DropOutcome> accept_drop(
+      const std::vector<std::string>& paths);
+
+  // Explicit loading indicator control (combined with IMediaActivitySource).
+  Status set_slot_loading(media::MediaKind kind, std::uint32_t slot,
+                          bool loading, bool indicator_green = true);
+  void clear_slot_loading(media::MediaKind kind, std::uint32_t slot);
+
+  // Synchronizes all machine media slots from MediaManager + activity/loading
+  // state into MacIconsWallpaperLayer (empty dim / mounted idle / loading lit).
+  void sync_icons();
+
+  // Triggers file selection for `(kind, slot)` using external_picker_ if set
+  // or the portable in-canvas MediaFilePicker otherwise.
+  Status request_open_for_slot(media::MediaKind kind, std::uint32_t slot,
+                               bool focus_recent = false);
+
+  // Applies an outcome emitted by MediaFilePicker or IMediaFilePickerPort.
+  Status apply_picker_outcome(const gui::MediaPickerOutcome& outcome);
+
+  // Menu integration:
+  //   - query_menu_command_state: fills dynamic enabled/checked/label for media
+  //     menu items; returns false for non-media commands so TEM-0088 handles them.
+  //   - handle_menu_command: executes media menu commands; returns std::nullopt
+  //     for non-media commands.
+  bool query_menu_command_state(const std::string& command,
+                                bool* enabled,
+                                bool* checked,
+                                bool* radio,
+                                std::optional<std::string>* dynamic_label) const;
+  std::optional<Status> handle_menu_command(const std::string& command);
+
+  // Builds the in-canvas picker overlay DrawList (empty when picker is closed).
+  // Uses `font_atlas` + `font_atlas_key` (DotGothic16) when provided; falls
+  // back to geometric rects without OS fonts if unavailable.
+  Result<std::shared_ptr<const DrawList>> draw_picker(
+      Generation generation,
+      const TextureKey* font_atlas_key,
+      const MacFontAtlas* font_atlas,
+      const Rect& viewport) const;
+
+  // Diagnostic event history.
+  const std::vector<MacMediaEvent>& event_history() const { return history_; }
+  void clear_event_history() { history_.clear(); }
+  const std::string& last_error() const { return last_error_; }
+
+  // IMacIconActionTarget: intercepts media icon taps/clicks to open file
+  // selection; forwards system icon taps/clicks to downstream_icon_target_.
+  void on_icon_action(const gui::OverlayActionEvent& action) override;
+
+  // IWsObjectHandler: topmost modal handler for the in-canvas MediaFilePicker.
+  bool pointer(const MacPointerEvent& event, const std::string& object_id,
+               const std::string& region) override;
+  bool scroll(const MacScrollIntent& intent, const std::string& object_id) override;
+  bool key(const MacHostKeyEvent& event, const std::string& object_id) override;
+
+ private:
+  using SlotKey = std::pair<media::MediaKind, std::uint32_t>;
+
+  MacMediaController(std::unique_ptr<media::MediaManager> manager,
+                     media::IMediaPort* port,
+                     MacIconsWallpaperLayer* icons_layer,
+                     std::shared_ptr<const gui::IFileSystemPort> fs,
+                     const MacMediaOptions& options);
+
+  void record_event(MacMediaEvent::Kind event_kind,
+                    media::MediaKind media_kind,
+                    std::uint32_t slot,
+                    std::uint32_t bank,
+                    const std::string& path,
+                    const std::string& detail);
+
+  std::unique_ptr<media::MediaManager> manager_;
+  media::IMediaPort* port_ = nullptr;
+  MacIconsWallpaperLayer* icons_layer_ = nullptr;
+  const IMediaActivitySource* activity_source_ = nullptr;
+  gui::IMediaFilePickerPort* external_picker_ = nullptr;
+  IMacIconActionTarget* downstream_icon_target_ = nullptr;
+  gui::MediaFilePicker picker_;
+  std::string current_directory_;
+  mutable Rect viewport_{};
+  std::map<SlotKey, MediaAccessState> loading_overrides_;
+  std::vector<MacMediaEvent> history_;
+  std::string last_error_;
+};
+
+} // namespace neo::mac

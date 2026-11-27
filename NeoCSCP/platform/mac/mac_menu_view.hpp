@@ -128,9 +128,15 @@ class MacMenuController {
   const MacMenuColors& colors() const { return colors_; }
 
   // The state of the menu.
+  bool visible() const { return visible_; }
+  void set_visible(bool visible) { visible_ = visible; }
   const std::string& selected_id() const { return selected_id_; }
   const std::vector<std::string>& open_path() const { return open_path_; }
   std::int32_t scroll_offset() const { return scroll_offset_; }
+
+  // Looks up a node ID by its command key or a root popup ID by its label.
+  std::string node_id_for_command(const std::string& command) const;
+  std::string popup_id_by_label(const std::string& label) const;
 
   // Selects an item.  An id that is not in the menu is ignored.
   void select(const std::string& id);
@@ -180,8 +186,22 @@ class MacMenuController {
   // The hook is called with the command key of the item.
   using ClickHook = std::function<void(const std::string& command)>;
 
+  // Optional full command-state hook (TEM-0092 media wiring): when returning
+  // true for `command`, overrides enabled/checked/radio/dynamic_label over the
+  // static menu table while leaving non-matching commands untouched.
+  using CommandStateHook = std::function<bool(const std::string& command,
+                                              bool* enabled,
+                                              bool* checked,
+                                              bool* radio,
+                                              std::optional<std::string>* dynamic_label)>;
+
   // Sets the hook that answers the state of the items of the menu.
   void set_state_hook(StateHook hook) { state_hook_ = std::move(hook); }
+
+  // Sets the optional full command-state override hook.
+  void set_command_state_hook(CommandStateHook hook) {
+    command_state_hook_ = std::move(hook);
+  }
 
   // Sets the hook that performs the click of an item of the menu.
   void set_click_hook(ClickHook hook) { click_hook_ = std::move(hook); }
@@ -203,9 +223,11 @@ class MacMenuController {
   std::shared_ptr<const MacFontAtlas> atlas_;
   MacMenuMetrics metrics_{};
   MacMenuColors colors_{};
+  bool visible_ = true;
   std::string selected_id_;
   std::vector<std::string> open_path_;
   StateHook state_hook_;
+  CommandStateHook command_state_hook_;
   ClickHook click_hook_;
   mutable std::int32_t scroll_offset_ = 0;
   mutable std::vector<MacMenuRowInfo> rows_;

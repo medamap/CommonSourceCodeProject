@@ -141,6 +141,7 @@ void paint_atlas_tile(IconAtlasImage& atlas, std::uint32_t tile_index, bool is_m
                       std::uint32_t variant_bits) {
   const std::uint32_t tile = atlas.tile_px;
   const std::uint32_t ox = tile_index * tile;
+  const std::uint32_t media_kind = is_media ? (variant_bits - 1u) : 0u;
   for (std::uint32_t y = 0; y < tile; ++y) {
     for (std::uint32_t x = 0; x < tile; ++x) {
       bool on = false;
@@ -148,11 +149,94 @@ void paint_atlas_tile(IconAtlasImage& atlas, std::uint32_t tile_index, bool is_m
                           (x >= 1 && x <= tile - 2 && y >= 1 && y <= tile - 2);
       const bool center_badge = (x >= 5 && x <= 10 && y >= 5 && y <= 10);
       if (is_media) {
-        // Media cartridge/diskette silhouette + solid center LED/badge.
-        const bool corner_cut = (x >= tile - 4 && y <= 3);
-        const bool body = (x >= 2 && x <= tile - 3 && y >= 2 && y <= tile - 3) && !corner_cut;
-        const bool label_slot = (y >= 3 && y <= 4 && x >= 4 && x <= 11);
-        on = (body && (border || center_badge || !label_slot)) || center_badge;
+        // Distinct 16x16 per-MediaIconKind silhouettes, all sharing the solid
+        // center LED/badge (5..10, 5..10) for deterministic color readback.
+        switch (media_kind) {
+          case static_cast<std::uint32_t>(MediaIconKind::Floppy): {
+            const bool corner_cut = (x >= tile - 4 && y <= 3);
+            const bool body = (x >= 2 && x <= tile - 3 && y >= 2 && y <= tile - 3) && !corner_cut;
+            const bool shutter = (y >= 2 && y <= 4 && x >= 5 && x <= 9);
+            const bool bottom_notch = (y == tile - 3 && x >= 6 && x <= 9);
+            on = (body && !shutter && !bottom_notch) || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::HardDisk): {
+            const bool chassis = (x >= 1 && x <= 14 && y >= 3 && y <= 12);
+            const bool top_bevel = (y == 3 && (x == 1 || x == 14));
+            const bool vent = (y == 11 && (x == 3 || x == 5 || x == 10 || x == 12));
+            const bool led_bar = (y == 14 && x >= 3 && x <= 12);
+            on = (chassis && !top_bevel && !vent) || led_bar || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::CompactDisc): {
+            const int dx = static_cast<int>(x) * 2 - 15;
+            const int dy = static_cast<int>(y) * 2 - 15;
+            const int r2 = dx * dx + dy * dy;
+            const bool disc = (r2 <= 196 && r2 >= 96);
+            on = disc || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::QuickDisk): {
+            const bool sq = (x >= 2 && x <= 13 && y >= 2 && y <= 13);
+            const bool notch_tl = (x <= 3 && y <= 3);
+            const bool notch_br = (x >= 12 && y >= 12);
+            const bool slot = (y == 12 && x >= 4 && x <= 10);
+            on = (sq && !notch_tl && !notch_br && !slot) || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::Tape): {
+            const bool shell = (x >= 1 && x <= 14 && y >= 3 && y <= 12);
+            const bool left_reel = (x >= 2 && x <= 3 && y >= 7 && y <= 8);
+            const bool right_reel = (x >= 12 && x <= 13 && y >= 7 && y <= 8);
+            const bool capstan = (y == 12 && (x <= 3 || x >= 12));
+            on = (shell && !left_reel && !right_reel && !capstan) || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::Cartridge): {
+            const bool body = (x >= 2 && x <= 13 && y >= 3 && y <= 12);
+            const bool grip = (y == 1 && (x == 3 || x == 6 || x == 9 || x == 12));
+            const bool pins = (y == 14 && x >= 4 && x <= 11 && ((x & 1u) == 0u));
+            on = body || grip || pins || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::Bubble): {
+            const bool tab = (y >= 1 && y <= 2 && x >= 5 && x <= 10);
+            const bool capsule = (x >= 2 && x <= 13 && y >= 3 && y <= 13);
+            const bool track = (y >= 4 && y <= 11 && (x == 3 || x == 12));
+            on = tab || (capsule && !track) || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::Binary): {
+            const bool left_b = (x == 2 && y >= 2 && y <= 13) ||
+                                ((y == 2 || y == 13) && x >= 2 && x <= 4);
+            const bool right_b = (x == 13 && y >= 2 && y <= 13) ||
+                                 ((y == 2 || y == 13) && x >= 11 && x <= 13);
+            on = left_b || right_b || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::MemoryCard): {
+            const bool card = (x >= 3 && x <= 12 && y >= 1 && y <= 14);
+            const bool bevel = (x + y <= 6);
+            const bool contacts = (x == 14 && (y == 4 || y == 7 || y == 10));
+            on = (card && !bevel) || contacts || center_badge;
+            break;
+          }
+          case static_cast<std::uint32_t>(MediaIconKind::LaserDisc): {
+            const int dx = static_cast<int>(x) * 2 - 15;
+            const int dy = static_cast<int>(y) * 2 - 15;
+            const int r2 = dx * dx + dy * dy;
+            const bool ring = (r2 <= 225 && r2 >= 144);
+            const bool compass = ((x == 7 || x == 8) && (y == 1 || y == 14)) ||
+                                 ((y == 7 || y == 8) && (x == 1 || x == 14));
+            on = ring || compass || center_badge;
+            break;
+          }
+          default: {
+            const bool body = (x >= 2 && x <= tile - 3 && y >= 2 && y <= tile - 3);
+            on = (body && border) || center_badge;
+            break;
+          }
+        }
       } else {
         // System icon rounded frame + solid center badge + kind-specific ticks.
         const bool inner_cross = (x == 7 || x == 8 || y == 7 || y == 8) &&

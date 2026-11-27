@@ -1,0 +1,546 @@
+#include "media_picker.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <system_error>
+#include <utility>
+
+namespace neo::gui {
+namespace {
+
+namespace stdfs = std::filesystem;
+
+std::string to_lower_ascii(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return s;
+}
+
+bool case_insensitive_less(const std::string& a, const std::string& b) {
+  return to_lower_ascii(a) < to_lower_ascii(b);
+}
+
+bool is_within_root(const stdfs::path& candidate, const stdfs::path& root) {
+  if (root.empty()) return true;
+  std::error_code ec;
+  const stdfs::path norm_cand = stdfs::weakly_canonical(candidate, ec);
+  if (ec) return false;
+  const stdfs::path norm_root = stdfs::weakly_canonical(root, ec);
+  if (ec) return false;
+  auto it_root = norm_root.begin();
+  auto it_cand = norm_cand.begin();
+  for (; it_root != norm_root.end(); ++it_root, ++it_cand) {
+    if (it_cand == norm_cand.end() || *it_cand != *it_root) return false;
+  }
+  return true;
+}
+
+bool rect_contains(const Rect& r, std::int32_t x, std::int32_t y) {
+  return r.width > 0 && r.height > 0 &&
+         x >= r.x && x < r.x + r.width &&
+         y >= r.y && y < r.y + r.height;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// PosixFileSystemPort
+// ---------------------------------------------------------------------------
+
+PosixFileSystemPort::PosixFileSystemPort(std::string root_limit)
+    : root_limit_(std::move(root_limit)) {}
+
+Result<std::vector<FileSystemEntry>> PosixFileSystemPort::list_directory(
+    const std::string& directory) const {
+  if (directory.empty()) {
+    return {Status{Status::InvalidArgument, "directory path is empty"}, std::nullopt};
+  }
+  const stdfs::path dir_path(directory);
+  if (!root_limit_.empty() && !is_within_root(dir_path, stdfs::path(root_limit_))) {
+    return {Status{Status::InvalidArgument, "directory is outside allowed root"}, std::nullopt};
+  }
+  std::error_code ec;
+  if (!stdfs::exists(dir_path, ec) || ec || !stdfs::is_directory(dir_path, ec) || ec) {
+    return {Status{Status::Unavailable, "directory does not exist or is unreadable"}, std::nullopt};
+  }
+  std::vector<FileSystemEntry> entries;
+  stdfs::directory_iterator it(dir_path, stdfs::directory_options::skip_permission_denied, ec);
+  if (ec) {
+    return {Status{Status::Unavailable, "failed to enumerate directory"}, std::nullopt};
+  }
+  for (const auto& item : it) {
+    std::error_code item_ec;
+    const std::string name = item.path().filename().string();
+    if (name.empty() || name[0] == '.') continue;
+    FileSystemEntry e;
+    e.name = name;
+    e.full_path = item.path().string();
+    e.is_directory = item.is_directory(item_ec);
+    if (item_ec) continue;
+    if (!e.is_directory) {
+      if (!item.is_regular_file(item_ec) || item_ec) continue;
+      e.size_bytes = item.file_size(item_ec);
+      if (item_ec) e.size_bytes = 0;
+    }
+    entries.push_back(std::move(e));
+  }
+  return {Status{}, std::move(entries)};
+}
+
+std::optional<std::string> PosixFileSystemPort::parent_directory(
+    const std::string& directory) const {
+  if (directory.empty()) return std::nullopt;
+  std::error_code ec;
+  stdfs::path current = stdfs::weakly_canonical(stdfs::path(directory), ec);
+  if (ec) current = stdfs::path(directory).lexically_normal();
+  const stdfs::path parent = current.parent_path();
+  if (parent.empty() || parent == current) return std::nullopt;
+  if (!root_limit_.empty() && !is_within_root(parent, stdfs::path(root_limit_))) {
+    return std::nullopt;
+  }
+  return parent.string();
+}
+
+bool PosixFileSystemPort::is_regular_file(const std::string& path) const {
+  if (path.empty()) return false;
+  std::error_code ec;
+  const stdfs::path p(path);
+  if (!root_limit_.empty() && !is_within_root(p, stdfs::path(root_limit_))) return false;
+  return stdfs::is_regular_file(p, ec) && !ec;
+}
+
+bool PosixFileSystemPort::is_directory(const std::string& path) const {
+  if (path.empty()) return false;
+  std::error_code ec;
+  const stdfs::path p(path);
+  if (!root_limit_.empty() && !is_within_root(p, stdfs::path(root_limit_))) return false;
+  return stdfs::is_directory(p, ec) && !ec;
+}
+
+// ---------------------------------------------------------------------------
+// MediaFilePicker
+// ---------------------------------------------------------------------------
+
+MediaFilePicker::MediaFilePicker(std::shared_ptr<const IFileSystemPort> fs)
+    : fs_(fs ? std::move(fs) : std::make_shared<PosixFileSystemPort>()) {}
+
+Rect MediaFilePicker::panel_rect(const MediaPickerMetrics& metrics, const Rect& viewport) {
+  if (viewport.width <= 0 || viewport.height <= 0) return {};
+  std::int32_t w = (viewport.width * 3) / 5;
+  if (w < metrics.min_panel_width) w = metrics.min_panel_width;
+  if (w > metrics.max_panel_width) w = metrics.max_panel_width;
+  if (w > viewport.width - 16) w = std::max<std::int32_t>(viewport.width - 16, 1);
+
+  std::int32_t h = (viewport.height * 7) / 10;
+  if (h < metrics.min_panel_height) h = metrics.min_panel_height;
+  if (h > metrics.max_panel_height) h = metrics.max_panel_height;
+  if (h > viewport.height - 16) h = std::max<std::int32_t>(viewport.height - 16, 1);
+
+  const std::int32_t x = viewport.x + (viewport.width - w) / 2;
+  const std::int32_t y = viewport.y + (viewport.height - h) / 2;
+  return Rect{x, y, w, h};
+}
+
+bool MediaFilePicker::extension_allowed(const std::string& path) const {
+  if (request_.allowed_extensions.empty()) return true;
+  const std::string ext = media::media_extension_of(path);
+  if (ext.empty()) return false;
+  for (const auto& allowed : request_.allowed_extensions) {
+    if (to_lower_ascii(allowed) == ext) return true;
+  }
+  return false;
+}
+
+Status MediaFilePicker::open(const MediaPickerRequest& request) {
+  request_ = request;
+  selected_bank_ = request.banked ? request.initial_bank : 0u;
+  error_banner_.clear();
+  scroll_offset_ = 0;
+  selected_index_ = 0;
+
+  if (!request.initial_directory.empty() && fs_->is_directory(request.initial_directory)) {
+    current_dir_ = request.initial_directory;
+  } else {
+    std::error_code ec;
+    const stdfs::path cwd = stdfs::current_path(ec);
+    current_dir_ = ec ? "." : cwd.string();
+  }
+
+  open_ = true;
+  const Status refreshed = refresh_entries();
+  if (!refreshed.ok()) {
+    error_banner_ = refreshed.detail;
+  }
+  if (request_.focus_recent) {
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+      if (entries_[i].kind == MediaPickerRowKind::RecentFile) {
+        selected_index_ = i;
+        break;
+      }
+    }
+  }
+  return Status{};
+}
+
+void MediaFilePicker::close() {
+  open_ = false;
+  entries_.clear();
+  visible_rows_.clear();
+  error_banner_.clear();
+  scroll_offset_ = 0;
+  selected_index_ = 0;
+}
+
+Status MediaFilePicker::navigate_directory(const std::string& directory) {
+  if (!open_) return {Status::InvalidArgument, "media picker is not open"};
+  if (!fs_->is_directory(directory)) {
+    error_banner_ = "directory is not accessible";
+    return {Status::Unavailable, error_banner_};
+  }
+  current_dir_ = directory;
+  scroll_offset_ = 0;
+  selected_index_ = 0;
+  error_banner_.clear();
+  const Status refreshed = refresh_entries();
+  if (!refreshed.ok()) error_banner_ = refreshed.detail;
+  return refreshed;
+}
+
+Status MediaFilePicker::refresh_entries() {
+  entries_.clear();
+
+  // 1. Eject row at top when slot is currently occupied.
+  if (request_.slot_occupied) {
+    MediaPickerRow eject;
+    eject.id = "picker.eject";
+    eject.kind = MediaPickerRowKind::EjectCurrent;
+    eject.label = request_.mounted_label.empty()
+                      ? "[Eject Mounted Media]"
+                      : ("[Eject] " + request_.mounted_label);
+    entries_.push_back(std::move(eject));
+  }
+
+  // 2. Recent items for this slot (filtered by allowed extensions).
+  std::size_t recent_idx = 0;
+  for (const std::string& path : request_.recent_paths) {
+    if (!extension_allowed(path)) continue;
+    MediaPickerRow rec;
+    rec.id = "picker.recent." + std::to_string(recent_idx++);
+    rec.kind = MediaPickerRowKind::RecentFile;
+    rec.label = "[Recent] " + media::media_file_name_of(path);
+    rec.full_path = path;
+    entries_.push_back(std::move(rec));
+  }
+
+  // 3. Parent directory navigation (if allowed by filesystem port / root limit).
+  if (const auto parent = fs_->parent_directory(current_dir_)) {
+    MediaPickerRow up;
+    up.id = "picker.parent";
+    up.kind = MediaPickerRowKind::ParentDir;
+    up.label = "[..] Parent Directory";
+    up.full_path = *parent;
+    entries_.push_back(std::move(up));
+  }
+
+  // 4. Directory listing (directories first, then extension-matched files).
+  const auto listed = fs_->list_directory(current_dir_);
+  if (listed.status.ok() && listed.value.has_value()) {
+    std::vector<FileSystemEntry> dirs;
+    std::vector<FileSystemEntry> files;
+    for (const auto& e : *listed.value) {
+      if (e.is_directory) {
+        dirs.push_back(e);
+      } else if (extension_allowed(e.full_path)) {
+        files.push_back(e);
+      }
+    }
+    std::sort(dirs.begin(), dirs.end(), [](const FileSystemEntry& a, const FileSystemEntry& b) {
+      return case_insensitive_less(a.name, b.name);
+    });
+    std::sort(files.begin(), files.end(), [](const FileSystemEntry& a, const FileSystemEntry& b) {
+      return case_insensitive_less(a.name, b.name);
+    });
+    for (std::size_t i = 0; i < dirs.size(); ++i) {
+      MediaPickerRow row;
+      row.id = "picker.dir." + std::to_string(i);
+      row.kind = MediaPickerRowKind::Directory;
+      row.label = "[" + dirs[i].name + "/]";
+      row.full_path = dirs[i].full_path;
+      entries_.push_back(std::move(row));
+    }
+    for (std::size_t i = 0; i < files.size(); ++i) {
+      MediaPickerRow row;
+      row.id = "picker.file." + std::to_string(i);
+      row.kind = MediaPickerRowKind::MediaFile;
+      row.label = files[i].name;
+      row.full_path = files[i].full_path;
+      entries_.push_back(std::move(row));
+    }
+  }
+
+  // 5. Explicit cancel row so keyboard and pointer both have a deterministic exit.
+  {
+    MediaPickerRow cancel;
+    cancel.id = "picker.cancel";
+    cancel.kind = MediaPickerRowKind::Cancel;
+    cancel.label = "[Cancel]";
+    entries_.push_back(std::move(cancel));
+  }
+
+  if (selected_index_ >= entries_.size()) {
+    selected_index_ = entries_.empty() ? 0u : entries_.size() - 1u;
+  }
+  return listed.status;
+}
+
+void MediaFilePicker::select_index(std::size_t index) {
+  if (entries_.empty()) {
+    selected_index_ = 0;
+    return;
+  }
+  selected_index_ = std::min(index, entries_.size() - 1u);
+}
+
+void MediaFilePicker::move_selection(std::int32_t delta) {
+  if (entries_.empty()) return;
+  const std::int64_t next = static_cast<std::int64_t>(selected_index_) + delta;
+  if (next < 0) {
+    selected_index_ = 0;
+  } else if (static_cast<std::size_t>(next) >= entries_.size()) {
+    selected_index_ = entries_.size() - 1u;
+  } else {
+    selected_index_ = static_cast<std::size_t>(next);
+  }
+}
+
+void MediaFilePicker::scroll_lines(std::int32_t delta_lines) {
+  scroll_offset_ += delta_lines;
+  if (scroll_offset_ < 0) scroll_offset_ = 0;
+  if (!entries_.empty() && scroll_offset_ >= static_cast<std::int32_t>(entries_.size())) {
+    scroll_offset_ = static_cast<std::int32_t>(entries_.size()) - 1;
+  }
+}
+
+MediaPickerOutcome MediaFilePicker::activate_selected() {
+  if (!open_ || selected_index_ >= entries_.size()) return {};
+  return activate_row_id(entries_[selected_index_].id);
+}
+
+MediaPickerOutcome MediaFilePicker::activate_row_id(const std::string& row_id) {
+  if (!open_ || row_id.empty()) return {};
+  const auto it = std::find_if(entries_.begin(), entries_.end(),
+                               [&](const MediaPickerRow& r) { return r.id == row_id; });
+  if (it == entries_.end()) return {};
+
+  selected_index_ = static_cast<std::size_t>(it - entries_.begin());
+  MediaPickerOutcome outcome;
+  outcome.media_kind = request_.kind;
+  outcome.slot = request_.slot;
+  outcome.bank = request_.banked ? selected_bank_ : 0u;
+
+  switch (it->kind) {
+    case MediaPickerRowKind::EjectCurrent:
+      outcome.kind = MediaPickerOutcomeKind::EjectRequested;
+      return outcome;
+    case MediaPickerRowKind::ParentDir:
+    case MediaPickerRowKind::Directory:
+      (void)navigate_directory(it->full_path);
+      return {};
+    case MediaPickerRowKind::RecentFile:
+    case MediaPickerRowKind::MediaFile:
+      outcome.kind = MediaPickerOutcomeKind::SelectedFile;
+      outcome.path = it->full_path;
+      return outcome;
+    case MediaPickerRowKind::Cancel:
+      outcome.kind = MediaPickerOutcomeKind::Cancelled;
+      close();
+      return outcome;
+  }
+  return {};
+}
+
+void MediaFilePicker::layout_for_viewport(const Rect& viewport) {
+  visible_rows_.clear();
+  last_panel_rect_ = panel_rect(metrics_, viewport);
+  if (!open_ || last_panel_rect_.width <= 0 || last_panel_rect_.height <= 0) return;
+
+  const Rect items{
+      last_panel_rect_.x + 1,
+      last_panel_rect_.y + metrics_.header_height,
+      std::max<std::int32_t>(last_panel_rect_.width - 2 - metrics_.scrollbar_width, 1),
+      std::max<std::int32_t>(
+          last_panel_rect_.height - metrics_.header_height - metrics_.footer_height, 0)};
+  if (items.height <= 0 || metrics_.row_height <= 0) return;
+
+  const std::int32_t visible_cap = std::max<std::int32_t>(items.height / metrics_.row_height, 1);
+  const std::int32_t max_scroll =
+      static_cast<std::int32_t>(entries_.size()) > visible_cap
+          ? static_cast<std::int32_t>(entries_.size()) - visible_cap
+          : 0;
+  if (scroll_offset_ > max_scroll) scroll_offset_ = max_scroll;
+  if (scroll_offset_ < 0) scroll_offset_ = 0;
+
+  for (std::size_t i = static_cast<std::size_t>(scroll_offset_); i < entries_.size(); ++i) {
+    const std::int32_t row_idx = static_cast<std::int32_t>(i) - scroll_offset_;
+    const std::int32_t y = items.y + row_idx * metrics_.row_height;
+    if (y + metrics_.row_height > items.y + items.height) break;
+    MediaPickerRow row = entries_[i];
+    row.rect = Rect{items.x, y, items.width, metrics_.row_height};
+    visible_rows_.push_back(std::move(row));
+  }
+}
+
+std::string MediaFilePicker::row_at(std::int32_t x, std::int32_t y) const {
+  for (const auto& row : visible_rows_) {
+    if (rect_contains(row.rect, x, y)) return row.id;
+  }
+  return {};
+}
+
+MediaPickerOutcome MediaFilePicker::click_at(std::int32_t x, std::int32_t y, const Rect& viewport) {
+  if (!open_) return {};
+  layout_for_viewport(viewport);
+  if (!rect_contains(last_panel_rect_, x, y)) {
+    MediaPickerOutcome cancelled;
+    cancelled.kind = MediaPickerOutcomeKind::Cancelled;
+    cancelled.media_kind = request_.kind;
+    cancelled.slot = request_.slot;
+    close();
+    return cancelled;
+  }
+  const std::string id = row_at(x, y);
+  if (id.empty()) return {};
+  return activate_row_id(id);
+}
+
+std::string MediaFilePicker::header_text() const {
+  std::string title = request_.title.empty() ? "Select Media" : request_.title;
+  if (!current_dir_.empty()) {
+    title += " - ";
+    if (current_dir_.size() > 40) {
+      title += "..." + current_dir_.substr(current_dir_.size() - 37);
+    } else {
+      title += current_dir_;
+    }
+  }
+  return title;
+}
+
+std::string MediaFilePicker::footer_text() const {
+  if (!error_banner_.empty()) return "Error: " + error_banner_;
+  std::string text = "Filter:";
+  const std::size_t show = std::min<std::size_t>(request_.allowed_extensions.size(), 5u);
+  for (std::size_t i = 0; i < show; ++i) {
+    text += " " + request_.allowed_extensions[i];
+  }
+  if (request_.allowed_extensions.size() > show) {
+    text += " (+" + std::to_string(request_.allowed_extensions.size() - show) + ")";
+  }
+  if (request_.banked) {
+    text += " | Bank " + std::to_string(selected_bank_);
+  }
+  return text;
+}
+
+Result<DrawList> MediaFilePicker::build_draw_list(Generation generation,
+                                                  const Rect& viewport,
+                                                  const MediaPickerTextFn& text_fn) const {
+  if (generation == 0) {
+    return {Status{Status::InvalidArgument, "picker generation is zero"}, std::nullopt};
+  }
+  if (viewport.width <= 0 || viewport.height <= 0) {
+    return {Status{Status::InvalidArgument, "picker viewport is empty"}, std::nullopt};
+  }
+
+  DrawList list;
+  list.layout_generation = generation;
+  if (!open_) return {Status{}, std::move(list)};
+
+  // Recompute visible row layout against the live viewport so draw & hit-test
+  // always share one exact snapshot.
+  const_cast<MediaFilePicker*>(this)->layout_for_viewport(viewport);
+  const Rect panel = last_panel_rect_;
+  if (panel.width <= 0 || panel.height <= 0) return {Status{}, std::move(list)};
+
+  // 1. Modal backdrop scrim over viewport.
+  list.commands.push_back(
+      {DrawKind::FillRect, viewport, {}, {}, Sampling::Nearest, colors_.backdrop, {}});
+
+  // 2. Panel border + background.
+  list.commands.push_back(
+      {DrawKind::FillRect, panel, {}, {}, Sampling::Nearest, colors_.border, {}});
+  const Rect inner{panel.x + 1, panel.y + 1, std::max<std::int32_t>(panel.width - 2, 1),
+                   std::max<std::int32_t>(panel.height - 2, 1)};
+  list.commands.push_back(
+      {DrawKind::FillRect, inner, {}, {}, Sampling::Nearest, colors_.panel, {}});
+  list.commands.push_back({DrawKind::PushClip, inner, {}, {}, Sampling::Nearest, {}, {}});
+
+  // 3. Header bar.
+  const Rect header{inner.x, inner.y, inner.width, metrics_.header_height};
+  list.commands.push_back(
+      {DrawKind::FillRect, header, {}, {}, Sampling::Nearest, colors_.header, {}});
+  if (text_fn) {
+    text_fn(header_text(), header.x + metrics_.padding_x, header.y + 4,
+            colors_.text_dir, &list);
+  }
+
+  // 4. Visible rows.
+  const std::string selected_id =
+      selected_index_ < entries_.size() ? entries_[selected_index_].id : std::string();
+  for (const auto& row : visible_rows_) {
+    const bool is_sel = (!selected_id.empty() && row.id == selected_id);
+    list.commands.push_back({DrawKind::FillRect, row.rect, {}, {}, Sampling::Nearest,
+                             is_sel ? colors_.selected : colors_.panel, {}});
+    PackedRgba8 tint = colors_.text_file;
+    switch (row.kind) {
+      case MediaPickerRowKind::EjectCurrent: tint = colors_.text_eject; break;
+      case MediaPickerRowKind::RecentFile: tint = colors_.text_recent; break;
+      case MediaPickerRowKind::ParentDir:
+      case MediaPickerRowKind::Directory: tint = colors_.text_dir; break;
+      case MediaPickerRowKind::MediaFile: tint = colors_.text_file; break;
+      case MediaPickerRowKind::Cancel: tint = colors_.text_cancel; break;
+    }
+    if (text_fn) {
+      text_fn(row.label, row.rect.x + metrics_.padding_x, row.rect.y + 2, tint, &list);
+    }
+  }
+
+  // 5. Scrollbar when entries exceed visible window.
+  const std::int32_t items_h =
+      std::max<std::int32_t>(panel.height - metrics_.header_height - metrics_.footer_height, 0);
+  const std::int32_t visible_cap =
+      metrics_.row_height > 0 ? std::max<std::int32_t>(items_h / metrics_.row_height, 1) : 1;
+  if (static_cast<std::int32_t>(entries_.size()) > visible_cap && items_h > 0) {
+    const Rect track{inner.x + inner.width - metrics_.scrollbar_width,
+                     panel.y + metrics_.header_height,
+                     metrics_.scrollbar_width, items_h};
+    list.commands.push_back(
+        {DrawKind::FillRect, track, {}, {}, Sampling::Nearest, colors_.scrollbar_track, {}});
+    const std::int32_t total = static_cast<std::int32_t>(entries_.size());
+    const std::int32_t thumb_h =
+        std::max<std::int32_t>((items_h * visible_cap) / total, 12);
+    const std::int32_t max_scroll = std::max<std::int32_t>(total - visible_cap, 1);
+    const std::int32_t travel = std::max<std::int32_t>(items_h - thumb_h, 0);
+    const std::int32_t thumb_y = track.y + (travel * scroll_offset_) / max_scroll;
+    list.commands.push_back({DrawKind::FillRect,
+                             Rect{track.x, thumb_y, track.width, thumb_h},
+                             {}, {}, Sampling::Nearest, colors_.scrollbar_thumb, {}});
+  }
+
+  // 6. Footer bar.
+  const Rect footer{inner.x, panel.y + panel.height - metrics_.footer_height - 1,
+                    inner.width, metrics_.footer_height};
+  list.commands.push_back(
+      {DrawKind::FillRect, footer, {}, {}, Sampling::Nearest, colors_.footer, {}});
+  if (text_fn) {
+    const PackedRgba8 ft_color = error_banner_.empty() ? colors_.text_cancel : colors_.text_error;
+    text_fn(footer_text(), footer.x + metrics_.padding_x, footer.y + 4, ft_color, &list);
+  }
+
+  list.commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});
+  return {Status{}, std::move(list)};
+}
+
+} // namespace neo::gui

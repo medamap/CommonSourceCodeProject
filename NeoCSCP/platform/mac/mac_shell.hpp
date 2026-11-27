@@ -2,6 +2,7 @@
 
 #include "mac_config.hpp"
 #include "mac_icons_wallpaper.hpp"
+#include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
 #include "mac_step.hpp"
@@ -224,7 +225,18 @@ class MacShell {
   MacIconsWallpaperLayer* icons_wallpaper() { return icons_wallpaper_.get(); }
   const MacIconsWallpaperLayer* icons_wallpaper() const { return icons_wallpaper_.get(); }
 
+  // Enables TEM-0092 media wiring connecting MediaManager + IMediaPort with
+  // the icon band, menu open/close/recent actions, and in-canvas file picker.
+  // Automatically enables icons_wallpaper from `profile` if not enabled yet.
+  Status enable_media(const media::MediaMachineProfile& profile,
+                      media::IMediaPort* port,
+                      const MacMediaOptions& options = {});
+  MacMediaController* media() { return media_.get(); }
+  const MacMediaController* media() const { return media_.get(); }
+  void sync_media_icons();
+
  private:
+  struct GuiOverlayState;
   MacShell();
 
   MacShellOptions options_;
@@ -238,6 +250,8 @@ class MacShell {
   std::unique_ptr<MacMenuController> menu_;
   std::unique_ptr<MacMenuActions> menu_actions_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
+  std::unique_ptr<MacMediaController> media_;
+  std::shared_ptr<GuiOverlayState> gui_overlay_;
   MacMenuActionTarget* menu_action_target_ = nullptr;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;

@@ -112,6 +112,14 @@ class MacMainHost {
   // layer in event_root (under the menu overlay, above the bare surface).
   Status sync_icons_wallpaper_events();
 
+  // Attaches/syncs the shell's menu WsObject in event_root (above icons,
+  // under the modal media picker). Callable headlessly as well as on window open.
+  Status sync_menu_events();
+
+  // Attaches/syncs the shell's TEM-0092 in-canvas media picker WsObject as
+  // the topmost modal layer in event_root.
+  Status sync_media_events();
+
  private:
   MacMainHost();
 

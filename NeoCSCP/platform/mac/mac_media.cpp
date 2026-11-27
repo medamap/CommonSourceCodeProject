@@ -1,0 +1,586 @@
+#include "mac_media.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <utility>
+
+namespace neo::mac {
+namespace {
+
+struct CommandPattern {
+  const char* prefix;
+  MacMediaMenuAction action;
+  media::MediaKind kind;
+};
+
+// Table of CSCP menu command prefixes mapped to media actions and kinds.
+// Drive numbers in resource command IDs are 1-based (FD1 -> slot 0).
+constexpr CommandPattern kCommandPatterns[] = {
+    {"ID_OPEN_FD", MacMediaMenuAction::Open, media::MediaKind::Floppy},
+    {"ID_CLOSE_FD", MacMediaMenuAction::Close, media::MediaKind::Floppy},
+    {"ID_RECENT_FD", MacMediaMenuAction::Recent, media::MediaKind::Floppy},
+
+    {"ID_OPEN_HD", MacMediaMenuAction::Open, media::MediaKind::HardDisk},
+    {"ID_CLOSE_HD", MacMediaMenuAction::Close, media::MediaKind::HardDisk},
+    {"ID_RECENT_HD", MacMediaMenuAction::Recent, media::MediaKind::HardDisk},
+
+    {"ID_PLAY_TAPE", MacMediaMenuAction::Open, media::MediaKind::Tape},
+    {"ID_CLOSE_TAPE", MacMediaMenuAction::Close, media::MediaKind::Tape},
+    {"ID_RECENT_TAPE", MacMediaMenuAction::Recent, media::MediaKind::Tape},
+
+    {"ID_OPEN_CD", MacMediaMenuAction::Open, media::MediaKind::CompactDisc},
+    {"ID_CLOSE_CD", MacMediaMenuAction::Close, media::MediaKind::CompactDisc},
+    {"ID_RECENT_CD", MacMediaMenuAction::Recent, media::MediaKind::CompactDisc},
+    {"ID_OPEN_COMPACT_DISC", MacMediaMenuAction::Open, media::MediaKind::CompactDisc},
+    {"ID_CLOSE_COMPACT_DISC", MacMediaMenuAction::Close, media::MediaKind::CompactDisc},
+    {"ID_RECENT_COMPACT_DISC", MacMediaMenuAction::Recent, media::MediaKind::CompactDisc},
+
+    {"ID_OPEN_QD", MacMediaMenuAction::Open, media::MediaKind::QuickDisk},
+    {"ID_CLOSE_QD", MacMediaMenuAction::Close, media::MediaKind::QuickDisk},
+    {"ID_RECENT_QD", MacMediaMenuAction::Recent, media::MediaKind::QuickDisk},
+
+    {"ID_OPEN_CART", MacMediaMenuAction::Open, media::MediaKind::Cartridge},
+    {"ID_CLOSE_CART", MacMediaMenuAction::Close, media::MediaKind::Cartridge},
+    {"ID_RECENT_CART", MacMediaMenuAction::Recent, media::MediaKind::Cartridge},
+
+    {"ID_OPEN_BUBBLE", MacMediaMenuAction::Open, media::MediaKind::Bubble},
+    {"ID_CLOSE_BUBBLE", MacMediaMenuAction::Close, media::MediaKind::Bubble},
+    {"ID_RECENT_BUBBLE", MacMediaMenuAction::Recent, media::MediaKind::Bubble},
+
+    {"ID_OPEN_LD", MacMediaMenuAction::Open, media::MediaKind::LaserDisc},
+    {"ID_CLOSE_LD", MacMediaMenuAction::Close, media::MediaKind::LaserDisc},
+    {"ID_RECENT_LD", MacMediaMenuAction::Recent, media::MediaKind::LaserDisc},
+    {"ID_OPEN_LASER_DISC", MacMediaMenuAction::Open, media::MediaKind::LaserDisc},
+    {"ID_CLOSE_LASER_DISC", MacMediaMenuAction::Close, media::MediaKind::LaserDisc},
+    {"ID_RECENT_LASER_DISC", MacMediaMenuAction::Recent, media::MediaKind::LaserDisc},
+
+    {"ID_OPEN_MEMCARD", MacMediaMenuAction::Open, media::MediaKind::MemoryCard},
+    {"ID_CLOSE_MEMCARD", MacMediaMenuAction::Close, media::MediaKind::MemoryCard},
+    {"ID_RECENT_MEMCARD", MacMediaMenuAction::Recent, media::MediaKind::MemoryCard},
+    {"ID_LOAD_BINARY", MacMediaMenuAction::Open, media::MediaKind::MemoryCard},
+    {"ID_RECENT_BINARY", MacMediaMenuAction::Recent, media::MediaKind::MemoryCard},
+};
+
+bool parse_positive_suffix(const std::string& text, std::size_t pos, std::uint32_t* out) {
+  if (pos >= text.size()) return false;
+  std::uint32_t value = 0;
+  for (std::size_t i = pos; i < text.size(); ++i) {
+    const unsigned char ch = static_cast<unsigned char>(text[i]);
+    if (!std::isdigit(ch)) return false;
+    value = value * 10u + static_cast<std::uint32_t>(ch - '0');
+    if (value > 64u) return false;
+  }
+  if (value == 0u) return false;
+  *out = value;
+  return true;
+}
+
+std::vector<std::uint32_t> decode_utf8(const std::string& text) {
+  std::vector<std::uint32_t> out;
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const auto lead = static_cast<unsigned char>(text[index]);
+    std::uint32_t cp = 0;
+    std::size_t len = 0;
+    if (lead < 0x80) {
+      cp = lead;
+      len = 1;
+    } else if ((lead & 0xE0) == 0xC0) {
+      cp = lead & 0x1Fu;
+      len = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+      cp = lead & 0x0Fu;
+      len = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+      cp = lead & 0x07u;
+      len = 4;
+    } else {
+      ++index;
+      continue;
+    }
+    if (index + len > text.size()) break;
+    bool valid = true;
+    for (std::size_t offset = 1; offset < len; ++offset) {
+      const auto next = static_cast<unsigned char>(text[index + offset]);
+      if ((next & 0xC0) != 0x80) {
+        valid = false;
+        break;
+      }
+      cp = (cp << 6) | (next & 0x3Fu);
+    }
+    if (!valid) {
+      ++index;
+      continue;
+    }
+    out.push_back(cp);
+    index += len;
+  }
+  return out;
+}
+
+std::string parent_dir_of_file(const std::string& path) {
+  const std::size_t slash = path.find_last_of("/\\");
+  if (slash == std::string::npos || slash == 0) return {};
+  return path.substr(0, slash);
+}
+
+// macOS virtual key codes for in-canvas picker keyboard navigation.
+constexpr std::uint32_t kMacKeyReturn = 36u;
+constexpr std::uint32_t kMacKeyEscape = 53u;
+constexpr std::uint32_t kMacKeyEnter = 76u;
+constexpr std::uint32_t kMacKeyDownArrow = 125u;
+constexpr std::uint32_t kMacKeyUpArrow = 126u;
+
+} // namespace
+
+std::optional<MacMediaMenuCommand> parse_media_menu_command(const std::string& command) {
+  for (const auto& pat : kCommandPatterns) {
+    const std::string prefix(pat.prefix);
+    if (command.size() <= prefix.size()) continue;
+    if (command.compare(0, prefix.size(), prefix) != 0) continue;
+    std::uint32_t one_based = 0;
+    if (!parse_positive_suffix(command, prefix.size(), &one_based)) continue;
+    return MacMediaMenuCommand{pat.action, pat.kind, one_based - 1u};
+  }
+  return std::nullopt;
+}
+
+std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind) {
+  switch (icon_kind) {
+    case gui::MediaIconKind::Floppy: return media::MediaKind::Floppy;
+    case gui::MediaIconKind::HardDisk: return media::MediaKind::HardDisk;
+    case gui::MediaIconKind::CompactDisc: return media::MediaKind::CompactDisc;
+    case gui::MediaIconKind::QuickDisk: return media::MediaKind::QuickDisk;
+    case gui::MediaIconKind::Tape: return media::MediaKind::Tape;
+    case gui::MediaIconKind::Cartridge: return media::MediaKind::Cartridge;
+    case gui::MediaIconKind::Bubble: return media::MediaKind::Bubble;
+    case gui::MediaIconKind::Binary: return media::MediaKind::MemoryCard;
+    case gui::MediaIconKind::MemoryCard: return media::MediaKind::MemoryCard;
+    case gui::MediaIconKind::LaserDisc: return media::MediaKind::LaserDisc;
+  }
+  return std::nullopt;
+}
+
+MacMediaController::MacMediaController(
+    std::unique_ptr<media::MediaManager> manager,
+    media::IMediaPort* port,
+    MacIconsWallpaperLayer* icons_layer,
+    std::shared_ptr<const gui::IFileSystemPort> fs,
+    const MacMediaOptions& options)
+    : manager_(std::move(manager)),
+      port_(port),
+      icons_layer_(icons_layer),
+      activity_source_(options.activity_source),
+      external_picker_(options.external_picker),
+      downstream_icon_target_(options.downstream_icon_target),
+      picker_(std::move(fs)),
+      current_directory_(options.initial_directory) {}
+
+Result<std::unique_ptr<MacMediaController>> MacMediaController::create(
+    media::MediaMachineProfile profile,
+    media::IMediaPort* port,
+    MacIconsWallpaperLayer* icons_layer,
+    const MacMediaOptions& options) {
+  if (port == nullptr) {
+    return {Status{Status::InvalidArgument, "media controller requires a non-null IMediaPort"},
+            std::nullopt};
+  }
+  auto catalog = media::MediaCatalog::create();
+  if (!catalog.status.ok() || !catalog.value.has_value()) {
+    return {catalog.status.ok()
+                ? Status{Status::Unavailable, "media catalog creation returned empty"}
+                : catalog.status,
+            std::nullopt};
+  }
+  auto manager = std::unique_ptr<media::MediaManager>(
+      new media::MediaManager(*catalog.value, std::move(profile)));
+  std::shared_ptr<const gui::IFileSystemPort> fs = options.filesystem;
+  if (!fs) {
+    fs = std::make_shared<gui::PosixFileSystemPort>(options.root_directory_limit);
+  }
+  std::unique_ptr<MacMediaController> ctrl(new MacMediaController(
+      std::move(manager), port, icons_layer, std::move(fs), options));
+  if (icons_layer != nullptr) {
+    icons_layer->set_action_target(ctrl.get());
+  }
+  ctrl->sync_icons();
+  return {Status{}, std::move(ctrl)};
+}
+
+void MacMediaController::set_icons_layer(MacIconsWallpaperLayer* icons_layer) {
+  icons_layer_ = icons_layer;
+  if (icons_layer_ != nullptr) {
+    icons_layer_->set_action_target(this);
+    sync_icons();
+  }
+}
+
+void MacMediaController::set_activity_source(const IMediaActivitySource* source) {
+  activity_source_ = source;
+  sync_icons();
+}
+
+void MacMediaController::record_event(MacMediaEvent::Kind event_kind,
+                                      media::MediaKind media_kind,
+                                      std::uint32_t slot,
+                                      std::uint32_t bank,
+                                      const std::string& path,
+                                      const std::string& detail) {
+  MacMediaEvent ev;
+  ev.event_kind = event_kind;
+  ev.media_kind = media_kind;
+  ev.slot = slot;
+  ev.bank = bank;
+  ev.path = path;
+  ev.detail = detail;
+  history_.push_back(std::move(ev));
+}
+
+Status MacMediaController::open_media(media::MediaKind kind, std::uint32_t slot,
+                                      const std::string& path, std::uint32_t bank) {
+  if (port_ == nullptr) {
+    last_error_ = "media port is not attached";
+    return {Status::Unavailable, last_error_};
+  }
+  const Status st = manager_->open(kind, slot, path, *port_, bank);
+  if (!st.ok()) {
+    last_error_ = st.detail;
+    record_event(MacMediaEvent::Kind::MediaError, kind, slot, bank, path, st.detail);
+    sync_icons();
+    return st;
+  }
+  last_error_.clear();
+  const std::string parent = parent_dir_of_file(path);
+  if (!parent.empty()) current_directory_ = parent;
+  record_event(MacMediaEvent::Kind::MediaOpened, kind, slot, bank, path, "mounted");
+  sync_icons();
+  return Status{};
+}
+
+Status MacMediaController::close_media(media::MediaKind kind, std::uint32_t slot) {
+  if (port_ == nullptr) {
+    last_error_ = "media port is not attached";
+    return {Status::Unavailable, last_error_};
+  }
+  const Status st = manager_->close(kind, slot, *port_);
+  if (!st.ok()) {
+    last_error_ = st.detail;
+    record_event(MacMediaEvent::Kind::MediaError, kind, slot, 0u, "", st.detail);
+    sync_icons();
+    return st;
+  }
+  loading_overrides_.erase(SlotKey{kind, slot});
+  last_error_.clear();
+  record_event(MacMediaEvent::Kind::MediaClosed, kind, slot, 0u, "", "ejected");
+  sync_icons();
+  return Status{};
+}
+
+std::vector<media::MediaManager::DropOutcome> MacMediaController::accept_drop(
+    const std::vector<std::string>& paths) {
+  if (port_ == nullptr) return {};
+  auto outcomes = manager_->accept_drop(paths, *port_);
+  for (const auto& outcome : outcomes) {
+    const media::MediaKind kind = outcome.kind.value_or(media::MediaKind::Floppy);
+    const std::uint32_t slot = outcome.slot.value_or(0u);
+    record_event(MacMediaEvent::Kind::DropProcessed, kind, slot, 0u, outcome.path,
+                 outcome.status.ok() ? "dropped" : outcome.status.detail);
+  }
+  sync_icons();
+  return outcomes;
+}
+
+Status MacMediaController::set_slot_loading(media::MediaKind kind, std::uint32_t slot,
+                                            bool loading, bool indicator_green) {
+  if (slot >= manager_->profile().slot_count(kind)) {
+    return {Status::InvalidArgument, "the machine has no such media slot"};
+  }
+  if (!loading) {
+    loading_overrides_.erase(SlotKey{kind, slot});
+  } else {
+    loading_overrides_[SlotKey{kind, slot}] = MediaAccessState{true, indicator_green};
+  }
+  sync_icons();
+  return Status{};
+}
+
+void MacMediaController::clear_slot_loading(media::MediaKind kind, std::uint32_t slot) {
+  loading_overrides_.erase(SlotKey{kind, slot});
+  sync_icons();
+}
+
+void MacMediaController::sync_icons() {
+  if (icons_layer_ == nullptr) return;
+  const auto& profile = manager_->profile();
+  const auto kinds = manager_->catalog()->kinds();
+  for (const media::MediaKind kind : kinds) {
+    const std::uint32_t count = profile.slot_count(kind);
+    const gui::MediaIconKind icon_kind = gui::media_icon_kind_from_media(kind);
+    for (std::uint32_t slot = 0; slot < count; ++slot) {
+      bool inserted = false;
+      const auto st = manager_->state(kind, slot);
+      if (st.status.ok() && st.value.has_value()) {
+        inserted = st.value->occupied;
+      }
+      bool loading = false;
+      bool green = true;
+      if (activity_source_ != nullptr) {
+        const MediaAccessState act = activity_source_->query_activity(kind, slot);
+        if (act.loading) {
+          loading = true;
+          green = act.indicator_green;
+        }
+      }
+      const auto ov = loading_overrides_.find(SlotKey{kind, slot});
+      if (ov != loading_overrides_.end() && ov->second.loading) {
+        loading = true;
+        green = ov->second.indicator_green;
+      }
+      (void)icons_layer_->set_media_state(icon_kind, slot, inserted, loading, green);
+    }
+  }
+}
+
+Status MacMediaController::request_open_for_slot(media::MediaKind kind, std::uint32_t slot,
+                                                 bool focus_recent) {
+  const auto st = manager_->state(kind, slot);
+  if (!st.status.ok() || !st.value.has_value()) {
+    last_error_ = st.status.detail;
+    return st.status;
+  }
+  const auto& desc = manager_->catalog()->descriptor(kind);
+  gui::MediaPickerRequest req;
+  req.kind = kind;
+  req.slot = slot;
+  req.title = desc.label + " #" + std::to_string(slot);
+  req.initial_directory = current_directory_;
+  req.allowed_extensions = manager_->profile().extensions_for(kind, desc);
+  req.recent_paths = manager_->recent_items(kind, slot);
+  req.slot_occupied = st.value->occupied;
+  req.mounted_label = st.value->label;
+  req.banked = desc.banked;
+  req.initial_bank = st.value->bank;
+  req.focus_recent = focus_recent;
+
+  record_event(MacMediaEvent::Kind::PickerOpened, kind, slot, req.initial_bank,
+               req.initial_directory,
+               external_picker_ != nullptr ? "external_picker" : "in_canvas_picker");
+
+  if (external_picker_ != nullptr) {
+    const auto picked = external_picker_->pick_media(req);
+    if (!picked.status.ok() || !picked.value.has_value()) {
+      last_error_ = picked.status.detail;
+      return picked.status;
+    }
+    return apply_picker_outcome(*picked.value);
+  }
+
+  const Status opened = picker_.open(req);
+  if (opened.ok() && viewport_.width > 0 && viewport_.height > 0) {
+    picker_.layout_for_viewport(viewport_);
+  }
+  return opened;
+}
+
+Status MacMediaController::apply_picker_outcome(const gui::MediaPickerOutcome& outcome) {
+  switch (outcome.kind) {
+    case gui::MediaPickerOutcomeKind::None:
+      return Status{};
+    case gui::MediaPickerOutcomeKind::SelectedFile: {
+      const Status opened =
+          open_media(outcome.media_kind, outcome.slot, outcome.path, outcome.bank);
+      if (opened.ok()) {
+        picker_.close();
+      } else if (picker_.is_open()) {
+        picker_.set_error_banner(opened.detail);
+      }
+      return opened;
+    }
+    case gui::MediaPickerOutcomeKind::EjectRequested: {
+      const Status closed = close_media(outcome.media_kind, outcome.slot);
+      if (closed.ok()) {
+        picker_.close();
+      } else if (picker_.is_open()) {
+        picker_.set_error_banner(closed.detail);
+      }
+      return closed;
+    }
+    case gui::MediaPickerOutcomeKind::Cancelled:
+      picker_.close();
+      record_event(MacMediaEvent::Kind::PickerCancelled, outcome.media_kind,
+                   outcome.slot, 0u, "", "cancelled");
+      return Status{};
+  }
+  return Status{};
+}
+
+bool MacMediaController::query_menu_command_state(
+    const std::string& command,
+    bool* enabled,
+    bool* checked,
+    bool* radio,
+    std::optional<std::string>* dynamic_label) const {
+  const auto parsed = parse_media_menu_command(command);
+  if (!parsed.has_value()) return false;
+
+  if (radio != nullptr) *radio = false;
+  if (checked != nullptr) *checked = false;
+  if (dynamic_label != nullptr) dynamic_label->reset();
+
+  if (parsed->slot >= manager_->profile().slot_count(parsed->kind)) {
+    if (enabled != nullptr) *enabled = false;
+    return true;
+  }
+
+  const auto st = manager_->state(parsed->kind, parsed->slot);
+  const bool occupied = st.status.ok() && st.value.has_value() && st.value->occupied;
+  const std::string label =
+      (st.status.ok() && st.value.has_value()) ? st.value->label : std::string();
+
+  switch (parsed->action) {
+    case MacMediaMenuAction::Open:
+      if (enabled != nullptr) *enabled = true;
+      if (checked != nullptr) *checked = occupied;
+      if (occupied && dynamic_label != nullptr) {
+        const std::string verb =
+            parsed->kind == media::MediaKind::Tape ? "Play" : "Insert";
+        *dynamic_label = verb + " [" + label + "]";
+      }
+      return true;
+    case MacMediaMenuAction::Close:
+      if (enabled != nullptr) *enabled = occupied;
+      if (occupied && dynamic_label != nullptr) {
+        const std::string verb =
+            parsed->kind == media::MediaKind::HardDisk ? "Unmount" : "Eject";
+        *dynamic_label = verb + " (" + label + ")";
+      }
+      return true;
+    case MacMediaMenuAction::Recent: {
+      const auto recent = manager_->recent_items(parsed->kind, parsed->slot);
+      if (enabled != nullptr) *enabled = !recent.empty();
+      if (!recent.empty() && dynamic_label != nullptr) {
+        *dynamic_label = "Recent (" + media::media_file_name_of(recent.front()) + ")";
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+std::optional<Status> MacMediaController::handle_menu_command(const std::string& command) {
+  const auto parsed = parse_media_menu_command(command);
+  if (!parsed.has_value()) return std::nullopt;
+  switch (parsed->action) {
+    case MacMediaMenuAction::Open:
+      return request_open_for_slot(parsed->kind, parsed->slot, false);
+    case MacMediaMenuAction::Close:
+      return close_media(parsed->kind, parsed->slot);
+    case MacMediaMenuAction::Recent:
+      return request_open_for_slot(parsed->kind, parsed->slot, true);
+  }
+  return std::nullopt;
+}
+
+Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
+    Generation generation,
+    const TextureKey* font_atlas_key,
+    const MacFontAtlas* font_atlas,
+    const Rect& viewport) const {
+  viewport_ = viewport;
+  if (!picker_.is_open()) {
+    return {Status{}, std::nullopt};
+  }
+  gui::MediaPickerTextFn text_fn;
+  if (font_atlas_key != nullptr && font_atlas_key->slot != 0 &&
+      font_atlas_key->generation == generation && font_atlas != nullptr) {
+    const TextureKey atlas_key = *font_atlas_key;
+    const std::int32_t baseline =
+        picker_.metrics().row_height - (font_atlas->line_height() - font_atlas->ascent());
+    text_fn = [atlas_key, font_atlas, baseline](const std::string& text,
+                                                std::int32_t x, std::int32_t y,
+                                                PackedRgba8 tint, DrawList* out_list) {
+      if (out_list == nullptr) return;
+      DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
+      std::int32_t pen = x;
+      for (const std::uint32_t cp : decode_utf8(text)) {
+        const MacFontGlyph& glyph = font_atlas->glyph(cp);
+        if (glyph.source.width <= 0 || glyph.source.height <= 0) {
+          pen += 8;
+          continue;
+        }
+        const Rect dst{pen + glyph.offset_left, y + baseline - glyph.offset_up,
+                       glyph.source.width, glyph.source.height};
+        run.glyphs.push_back(Glyph{atlas_key, glyph.source, dst, tint});
+        pen += glyph.advance;
+      }
+      if (!run.glyphs.empty()) {
+        out_list->commands.push_back(std::move(run));
+      }
+    };
+  }
+  auto built = picker_.build_draw_list(generation, viewport, text_fn);
+  if (!built.status.ok() || !built.value.has_value()) {
+    return {built.status, std::nullopt};
+  }
+  return {Status{}, std::make_shared<const DrawList>(std::move(*built.value))};
+}
+
+void MacMediaController::on_icon_action(const gui::OverlayActionEvent& action) {
+  if (action.band == gui::IconBandKind::Media) {
+    const auto kind = media_kind_from_icon(action.media_kind);
+    if (kind.has_value()) {
+      (void)request_open_for_slot(*kind, action.drive_index, false);
+    }
+    return;
+  }
+  if (downstream_icon_target_ != nullptr) {
+    downstream_icon_target_->on_icon_action(action);
+  }
+}
+
+bool MacMediaController::pointer(const MacPointerEvent& event,
+                                 const std::string& object_id,
+                                 const std::string& region) {
+  (void)object_id;
+  (void)region;
+  if (!picker_.is_open()) return false;
+  if (event.phase != MacPointerPhase::Down) return true;
+  Rect vp = viewport_;
+  if (vp.width <= 0 || vp.height <= 0) {
+    vp = Rect{0, 0, 960, 640};
+  }
+  const gui::MediaPickerOutcome outcome = picker_.click_at(event.x, event.y, vp);
+  (void)apply_picker_outcome(outcome);
+  return true;
+}
+
+bool MacMediaController::scroll(const MacScrollIntent& intent,
+                                const std::string& object_id) {
+  (void)object_id;
+  if (!picker_.is_open()) return false;
+  picker_.scroll_lines(-intent.dy);
+  return true;
+}
+
+bool MacMediaController::key(const MacHostKeyEvent& event,
+                             const std::string& object_id) {
+  (void)object_id;
+  if (!picker_.is_open()) return false;
+  if (event.phase != KeyPhase::Down) return true;
+  if (event.native_code == kMacKeyUpArrow) {
+    picker_.move_selection(-1);
+  } else if (event.native_code == kMacKeyDownArrow) {
+    picker_.move_selection(1);
+  } else if (event.native_code == kMacKeyReturn || event.native_code == kMacKeyEnter) {
+    (void)apply_picker_outcome(picker_.activate_selected());
+  } else if (event.native_code == kMacKeyEscape) {
+    gui::MediaPickerOutcome cancel;
+    cancel.kind = gui::MediaPickerOutcomeKind::Cancelled;
+    cancel.media_kind = picker_.request().kind;
+    cancel.slot = picker_.request().slot;
+    (void)apply_picker_outcome(cancel);
+  }
+  return true;
+}
+
+} // namespace neo::mac
