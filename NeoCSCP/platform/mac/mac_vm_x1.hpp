@@ -34,7 +34,7 @@ struct MacX1VmOptions {
 // screen layer: the frames the shell presents are the frames the core VM
 // drew. The step of the VM drives the core by one frame and takes the
 // snapshot of the framebuffer of the core afterwards.
-class MacX1Vm final : public IMacVm, public IMacFrameTiming {
+class MacX1Vm final : public IMacVm, public IMacFrameTiming, public IMacVmState {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -44,6 +44,13 @@ class MacX1Vm final : public IMacVm, public IMacFrameTiming {
 
   // Advances the core VM by one frame and takes the snapshot of the frame.
   Status step() override;
+
+  // State save/load through the core EMU::save_state / EMU::load_state
+  // (FILEIO explicit serialization) without modifying core code.
+  std::string state_config_name() const override;
+  std::string default_state_file_path(int slot) const override;
+  Status save_state_to_file(const std::string& file_path) override;
+  Status load_state_from_file(const std::string& file_path) override;
 
   // The framebuffer of the core.
   Result<ScreenGeometry> query_geometry() const override;
@@ -65,8 +72,14 @@ class MacX1Vm final : public IMacVm, public IMacFrameTiming {
   // The name of the machine of the core.
   const std::string& device_name() const;
 
+  // Read-only core execution probes (main CPU PC and event manager clock)
+  // for diagnostics and round-trip state restoration verification.
+  std::uint32_t main_cpu_pc() const;
+  std::uint32_t event_clock() const;
+
  private:
   MacX1Vm();
+  Status refresh_snapshot();
 
   struct Impl;
   std::unique_ptr<Impl> impl_;

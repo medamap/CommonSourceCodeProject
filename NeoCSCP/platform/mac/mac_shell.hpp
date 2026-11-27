@@ -5,6 +5,7 @@
 #include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
+#include "mac_state.hpp"
 #include "mac_step.hpp"
 #include "mac_vm.hpp"
 #include "neo/render.hpp"
@@ -235,9 +236,26 @@ class MacShell {
   const MacMediaController* media() const { return media_.get(); }
   void sync_media_icons();
 
+  // Enables TEM-0093 state save/load wiring (core FILEIO save_state/load_state,
+  // Android-compatible .scr<slot> thumbnails, local datetime menu labels, and
+  // menu preview). Auto-enabled during initialize() when the VM implements
+  // IMacVmState; may also be reconfigured with custom options or an injected
+  // IMacVmState backend.
+  Status enable_state(const MacStateOptions& options = {});
+  Status enable_state(IMacVmState* vm_state,
+                      const IMacFrameProvider* frame_source,
+                      const MacStateOptions& options = {});
+  MacStateController* state() { return state_.get(); }
+  const MacStateController* state() const { return state_.get(); }
+
+  // Access to the active VM instance (null before initialize() or after shutdown()).
+  IMacVm* vm() { return vm_.get(); }
+  const IMacVm* vm() const { return vm_.get(); }
+
  private:
   struct GuiOverlayState;
   MacShell();
+  void refresh_menu_hooks();
 
   MacShellOptions options_;
   MacShellConfig config_{};
@@ -251,6 +269,7 @@ class MacShell {
   std::unique_ptr<MacMenuActions> menu_actions_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
   std::unique_ptr<MacMediaController> media_;
+  std::unique_ptr<MacStateController> state_;
   std::shared_ptr<GuiOverlayState> gui_overlay_;
   MacMenuActionTarget* menu_action_target_ = nullptr;
   std::string menu_error_;

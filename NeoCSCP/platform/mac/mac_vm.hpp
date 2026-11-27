@@ -28,6 +28,30 @@ class IMacVm : public IMacFrameProvider, public IVmFrameSource {
   virtual Status step() = 0;
 };
 
+// Optional state save/load capability of a Mac VM backend (TEM-0093).
+//
+// Backends that wrap the core EMU (such as MacX1Vm) implement this interface
+// alongside IMacVm so the Mac state controller can trigger core FILEIO-based
+// save_state/load_state without requiring mock/stub VMs to implement state I/O.
+class IMacVmState {
+ public:
+  virtual ~IMacVmState() = default;
+
+  // Core machine configuration identifier (e.g. "x1", "x1turbo") used as the
+  // filename prefix for <config>.sta<slot> and <config>.scr<slot>.
+  virtual std::string state_config_name() const = 0;
+
+  // Core default path for state slot 0..9 (matching EMU::state_file_path).
+  virtual std::string default_state_file_path(int slot) const = 0;
+
+  // Saves the full VM state to `file_path` via core FILEIO serialization.
+  virtual Status save_state_to_file(const std::string& file_path) = 0;
+
+  // Loads the full VM state from `file_path` via core FILEIO deserialization
+  // and refreshes the VM framebuffer snapshot to match the restored state.
+  virtual Status load_state_from_file(const std::string& file_path) = 0;
+};
+
 // The factory that creates the VM of the Mac shell.
 //
 // The factory returns the failure of the VM module when no VM backend is

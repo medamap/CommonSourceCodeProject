@@ -2,8 +2,17 @@
 
 #include "mac_core_bridge.hpp"
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-parameter"
+#pragma clang diagnostic ignored "-Wunused-variable"
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wsign-compare"
+#include "vm/device.h"
+#pragma clang diagnostic pop
+
 #include <cstdlib>
 #include <cstring>
+#include <sys/stat.h>
 #include <utility>
 
 namespace neo::mac {
@@ -13,7 +22,38 @@ namespace {
 // core. The core builds the path of the ROM files of the machine from it.
 constexpr const char* kRomHomeVariable = "NEO_CSCP_X1_ROM_HOME";
 
+// Core EMU::save_state header version (src/emu.cpp:3078) and end sentinel.
+constexpr std::uint32_t kCoreStateVersion = 3u;
+constexpr std::int32_t kCoreStateEndSentinel = -1;
+
 Status invalid(const char* detail) { return Status{Status::InvalidArgument, detail}; }
+
+Status validate_core_state_envelope(const std::string& file_path) {
+  FILEIO fio;
+  if (!fio.Fopen(file_path.c_str(), FILEIO_READ_BINARY)) {
+    return Status{Status::Unavailable, "failed to open state file for validation"};
+  }
+  const long length = fio.FileLength();
+  if (length < 8) {
+    fio.Fclose();
+    return Status{Status::InvalidArgument, "state file is shorter than 8 bytes"};
+  }
+  const std::uint32_t version = fio.FgetUint32();
+  if (version != kCoreStateVersion) {
+    fio.Fclose();
+    return Status{Status::InvalidArgument, "state file version mismatch"};
+  }
+  if (fio.Fseek(-4, FILEIO_SEEK_END) != 0) {
+    fio.Fclose();
+    return Status{Status::InvalidArgument, "failed to seek state file trailer"};
+  }
+  const std::int32_t sentinel = fio.FgetInt32_LE();
+  fio.Fclose();
+  if (sentinel != kCoreStateEndSentinel) {
+    return Status{Status::InvalidArgument, "state file end-of-state sentinel mismatch"};
+  }
+  return Status{};
+}
 
 } // namespace
 
@@ -65,16 +105,10 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
                                           std::unique_ptr<IMacVm>(vm.release())};
 }
 
-Status MacX1Vm::step() {
-  if (impl_->emu == nullptr || impl_->osd == nullptr) {
-    return invalid("the core X1 VM is not built");
+Status MacX1Vm::refresh_snapshot() {
+  if (impl_->osd == nullptr) {
+    return invalid("the core X1 VM has no OSD");
   }
-
-  // The core is driven by one frame, then the frame is drawn into the
-  // framebuffer of the OSD of the port.
-  impl_->emu->run();
-  impl_->emu->draw_screen();
-
   const std::uint32_t width = static_cast<std::uint32_t>(impl_->osd->screen_width());
   const std::uint32_t height = static_cast<std::uint32_t>(impl_->osd->screen_height());
   const scrntype_t* source = impl_->osd->screen_buffer();
@@ -95,8 +129,99 @@ Status MacX1Vm::step() {
   impl_->width = width;
   impl_->height = height;
   ++impl_->sequence;
+  return Status{};
+}
+
+Status MacX1Vm::step() {
+  if (impl_->emu == nullptr || impl_->osd == nullptr) {
+    return invalid("the core X1 VM is not built");
+  }
+
+  // The core is driven by one frame, then the frame is drawn into the
+  // framebuffer of the OSD of the port.
+  impl_->emu->run();
+  impl_->emu->draw_screen();
+
+  const Status snapped = refresh_snapshot();
+  if (!snapped.ok()) return snapped;
   ++impl_->steps;
   return Status{};
+}
+
+std::string MacX1Vm::state_config_name() const { return std::string(CONFIG_NAME); }
+
+std::string MacX1Vm::default_state_file_path(int slot) const {
+  if (impl_->emu == nullptr || slot < 0) return std::string();
+#ifdef USE_STATE
+  const _TCHAR* path = impl_->emu->state_file_path(slot);
+  return path != nullptr ? std::string(path) : std::string();
+#else
+  (void)slot;
+  return std::string();
+#endif
+}
+
+Status MacX1Vm::save_state_to_file(const std::string& file_path) {
+  if (impl_->emu == nullptr) return invalid("the core X1 VM is not built");
+  if (file_path.empty()) return invalid("the state file path is empty");
+#ifdef USE_STATE
+  impl_->emu->save_state(file_path.c_str());
+  struct stat st {};
+  if (::stat(file_path.c_str(), &st) != 0 || st.st_size < 8) {
+    return Status{Status::Unavailable, "core EMU::save_state did not produce a valid state file"};
+  }
+  return validate_core_state_envelope(file_path);
+#else
+  return Status{Status::Unsupported, "the core VM was built without USE_STATE"};
+#endif
+}
+
+Status MacX1Vm::load_state_from_file(const std::string& file_path) {
+  if (impl_->emu == nullptr) return invalid("the core X1 VM is not built");
+  if (file_path.empty()) return invalid("the state file path is empty");
+#ifdef USE_STATE
+  if (!FILEIO::IsFileExisting(file_path.c_str())) {
+    return Status{Status::Unavailable, "the state file does not exist"};
+  }
+  const Status envelope = validate_core_state_envelope(file_path);
+  if (!envelope.ok()) return envelope;
+
+  // Ensure non-serialized transient display parameters in core devices (such as
+  // DISPLAY::vt_ofs, which is initialized on the first event_frame() rather than
+  // in DISPLAY::reset()) are populated before load_state + draw_screen on a
+  // freshly constructed VM that has not stepped yet.
+  if (impl_->steps == 0) {
+    impl_->emu->run();
+  }
+
+  impl_->emu->load_state(file_path.c_str());
+  impl_->osd = impl_->emu->get_osd();
+  if (impl_->emu->get_vm() != nullptr) {
+    impl_->device = impl_->emu->get_vm()->device_name();
+  }
+
+  // Re-rasterize all display scanlines from the restored VRAM/CRTC state
+  // without advancing CPU clocks (using core's debugger-redraw path).
+  const bool prev_waiting = impl_->emu->now_waiting_in_debugger;
+  impl_->emu->now_waiting_in_debugger = true;
+  impl_->emu->draw_screen();
+  impl_->emu->now_waiting_in_debugger = prev_waiting;
+  return refresh_snapshot();
+#else
+  return Status{Status::Unsupported, "the core VM was built without USE_STATE"};
+#endif
+}
+
+std::uint32_t MacX1Vm::main_cpu_pc() const {
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return 0;
+  DEVICE* cpu = impl_->emu->get_vm()->get_cpu(0);
+  return cpu != nullptr ? cpu->get_pc() : 0;
+}
+
+std::uint32_t MacX1Vm::event_clock() const {
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return 0;
+  DEVICE* cpu = impl_->emu->get_vm()->get_cpu(0);
+  return cpu != nullptr ? cpu->get_current_clock() : 0;
 }
 
 Result<ScreenGeometry> MacX1Vm::query_geometry() const {

@@ -64,14 +64,33 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 
 } // namespace
 
-// Shared overlay state combining the software GUI menu (z=5) and the portable
+// Shared overlay state combining the software GUI menu (z=5), the optional
+// selected state-slot thumbnail preview card (z=5), and the portable
 // in-canvas media file picker (z=6) onto MacScreen's gui_provider.
 struct MacShell::GuiOverlayState {
   MacMenuController* menu = nullptr;
   MacMediaController* media = nullptr;
+  MacStateController* state = nullptr;
   MacScreen* screen = nullptr;
   TextureKey atlas{};
   Generation atlas_generation = 0;
+
+  // Cached state-slot thumbnail texture for the currently selected menu row.
+  TextureKey thumb_texture{};
+  Generation thumb_generation = 0;
+  int thumb_slot = -1;
+  std::int64_t thumb_mtime = 0;
+  std::uint32_t thumb_width = 0;
+  std::uint32_t thumb_height = 0;
+
+  void reset_thumbnail_cache() {
+    thumb_texture = TextureKey{};
+    thumb_generation = 0;
+    thumb_slot = -1;
+    thumb_mtime = 0;
+    thumb_width = 0;
+    thumb_height = 0;
+  }
 
   Result<std::shared_ptr<const DrawList>> draw(Generation generation) {
     const bool draw_menu = (menu != nullptr && menu->visible());
@@ -117,6 +136,74 @@ struct MacShell::GuiOverlayState {
       }
       for (const DrawCommand& cmd : (*list.value)->commands) {
         combined->commands.push_back(cmd);
+      }
+
+      // Render the selected state slot's .scr<slot> thumbnail beside the menu
+      // panel when a Save State / Load State item with a thumbnail is selected.
+      if (state != nullptr) {
+        const std::string selected_cmd = menu->command_of(menu->selected_id());
+        const auto parsed = parse_state_menu_command(selected_cmd);
+        if (parsed.has_value()) {
+          const StateSlotInfo info = state->query_slot(parsed->slot);
+          if (info.has_thumbnail) {
+            const bool need_upload = (thumb_generation != generation ||
+                                      thumb_slot != parsed->slot ||
+                                      thumb_mtime != info.mtime_epoch_sec ||
+                                      thumb_texture.slot == 0);
+            if (need_upload) {
+              const auto decoded = state->load_slot_thumbnail(parsed->slot);
+              if (decoded.status.ok() && decoded.value.has_value()) {
+                ImageView thumb_img{
+                    PixelFormat::Rgba8888,
+                    decoded.value->width,
+                    decoded.value->height,
+                    static_cast<std::uint32_t>(decoded.value->width) * 4u,
+                    Bytes{decoded.value->rgba8888.data(), decoded.value->rgba8888.size()}};
+                const auto uploaded = screen->upload_texture(thumb_img);
+                if (uploaded.status.ok() && uploaded.value.has_value()) {
+                  thumb_texture = *uploaded.value;
+                  thumb_generation = generation;
+                  thumb_slot = parsed->slot;
+                  thumb_mtime = info.mtime_epoch_sec;
+                  thumb_width = decoded.value->width;
+                  thumb_height = decoded.value->height;
+                }
+              }
+            }
+            if (thumb_texture.slot != 0 && thumb_generation == generation &&
+                thumb_width > 0 && thumb_height > 0) {
+              const Rect panel = MacMenuController::panel_rect(menu->metrics(), viewport);
+              const std::int32_t margin = 12;
+              const std::int32_t border = 4;
+              const std::int32_t avail_w = viewport.width - (panel.x + panel.width) - margin * 2;
+              const std::int32_t avail_h = viewport.height - margin * 2;
+              if (avail_w >= 64 && avail_h >= 48) {
+                std::int32_t draw_w = avail_w < 240 ? avail_w : 240;
+                std::int32_t draw_h = static_cast<std::int32_t>(
+                    static_cast<std::int64_t>(draw_w) * thumb_height / thumb_width);
+                if (draw_h > avail_h - border * 2) {
+                  draw_h = avail_h - border * 2;
+                  draw_w = static_cast<std::int32_t>(
+                      static_cast<std::int64_t>(draw_h) * thumb_width / thumb_height);
+                }
+                if (draw_w > 0 && draw_h > 0) {
+                  const Rect frame_rect{panel.x + panel.width + margin, margin,
+                                        draw_w + border * 2, draw_h + border * 2};
+                  const Rect image_rect{frame_rect.x + border, frame_rect.y + border,
+                                        draw_w, draw_h};
+                  const Rect source_rect{0, 0, static_cast<std::int32_t>(thumb_width),
+                                         static_cast<std::int32_t>(thumb_height)};
+                  combined->commands.push_back(
+                      {DrawKind::FillRect, frame_rect, {}, {}, Sampling::Nearest,
+                       PackedRgba8{0x2A2A3CFF}, {}});
+                  combined->commands.push_back(
+                      {DrawKind::Image, image_rect, source_rect, thumb_texture,
+                       Sampling::Nearest, PackedRgba8{0xFFFFFFFF}, {}});
+                }
+              }
+            }
+          }
+        }
       }
     }
     if (draw_picker) {
@@ -333,15 +420,29 @@ Status MacShell::initialize() {
           return;
         }
       }
+      if (state_ != nullptr) {
+        if (state_->handle_menu_command(command).has_value()) {
+          return;
+        }
+      }
       if (menu_actions_ != nullptr) {
         (void)menu_actions_->click(command, menu_action_target_);
       }
     });
   }
+  state_.reset();
+  if (auto* vm_state = dynamic_cast<IMacVmState*>(vm_.get())) {
+    auto created_state = MacStateController::create(vm_state, vm_.get(), MacStateOptions{});
+    if (created_state.status.ok() && created_state.value.has_value()) {
+      state_ = std::move(*created_state.value);
+    }
+  }
   gui_overlay_ = std::make_shared<GuiOverlayState>();
   gui_overlay_->menu = menu_.get();
   gui_overlay_->media = media_.get();
+  gui_overlay_->state = state_.get();
   gui_overlay_->screen = &screen_;
+  refresh_menu_hooks();
   auto overlay = gui_overlay_;
   screen_config.gui_provider = [overlay](Generation generation) {
     return overlay->draw(generation);
@@ -430,8 +531,10 @@ Status MacShell::shutdown() {
   step_presenter_.reset();
   if (gui_overlay_) {
     gui_overlay_->media = nullptr;
+    gui_overlay_->state = nullptr;
     gui_overlay_->menu = nullptr;
     gui_overlay_->screen = nullptr;
+    gui_overlay_->reset_thumbnail_cache();
   }
   if (menu_ != nullptr) {
     menu_->set_command_state_hook({});
@@ -439,6 +542,7 @@ Status MacShell::shutdown() {
   if (icons_wallpaper_ != nullptr) {
     icons_wallpaper_->set_action_target(nullptr);
   }
+  state_.reset();
   media_.reset();
   if (screen_.initialized()) {
     screen_.set_frame_composer({});
@@ -643,15 +747,7 @@ Status MacShell::enable_media(const media::MediaMachineProfile& profile,
   if (gui_overlay_) {
     gui_overlay_->media = media_.get();
   }
-  if (menu_ != nullptr) {
-    MacMediaController* raw_media = media_.get();
-    menu_->set_command_state_hook(
-        [raw_media](const std::string& command, bool* enabled, bool* checked,
-                    bool* radio, std::optional<std::string>* dynamic_label) {
-          return raw_media->query_menu_command_state(command, enabled, checked,
-                                                     radio, dynamic_label);
-        });
-  }
+  refresh_menu_hooks();
   media_->sync_icons();
   return Status{};
 }
@@ -660,6 +756,61 @@ void MacShell::sync_media_icons() {
   if (media_ != nullptr) {
     media_->sync_icons();
   }
+}
+
+void MacShell::refresh_menu_hooks() {
+  if (menu_ == nullptr) return;
+  if (media_ == nullptr && state_ == nullptr) {
+    menu_->set_command_state_hook({});
+    return;
+  }
+  MacMediaController* raw_media = media_.get();
+  MacStateController* raw_state = state_.get();
+  menu_->set_command_state_hook(
+      [raw_media, raw_state](const std::string& command, bool* enabled, bool* checked,
+                             bool* radio, std::optional<std::string>* dynamic_label) {
+        if (raw_media != nullptr &&
+            raw_media->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
+          return true;
+        }
+        if (raw_state != nullptr &&
+            raw_state->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
+          return true;
+        }
+        return false;
+      });
+}
+
+Status MacShell::enable_state(const MacStateOptions& options) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  auto* vm_state = dynamic_cast<IMacVmState*>(vm_.get());
+  if (vm_state == nullptr) {
+    return Status{Status::Unsupported, "the active VM does not implement IMacVmState"};
+  }
+  return enable_state(vm_state, vm_.get(), options);
+}
+
+Status MacShell::enable_state(IMacVmState* vm_state,
+                              const IMacFrameProvider* frame_source,
+                              const MacStateOptions& options) {
+  if (!initialized_) {
+    return invalid("the shell is not initialized");
+  }
+  auto created = MacStateController::create(vm_state, frame_source, options);
+  if (!created.status.ok() || !created.value.has_value()) {
+    return created.status.ok()
+               ? Status{Status::Unavailable, "state controller creation failed"}
+               : created.status;
+  }
+  state_ = std::move(*created.value);
+  if (gui_overlay_) {
+    gui_overlay_->state = state_.get();
+    gui_overlay_->reset_thumbnail_cache();
+  }
+  refresh_menu_hooks();
+  return Status{};
 }
 
 } // namespace neo::mac
