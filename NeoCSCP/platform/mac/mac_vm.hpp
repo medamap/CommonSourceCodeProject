@@ -3,11 +3,13 @@
 #include "mac_switch.hpp"
 #include "osd_screen.hpp"
 #include "neo/render.hpp"
+#include "neo/semantic.hpp"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace neo::mac {
 
@@ -172,6 +174,33 @@ class IMacVmControl {
 
   // Monotonic count of resets performed through this interface.
   virtual std::uint64_t vm_reset_count() const = 0;
+};
+
+// Optional DEVICE semantic declaration catalog capability of a Mac VM backend
+// (TEM-0098).
+//
+// Backends that wrap the core EMU / VM_TEMPLATE (such as MacX1Vm) implement
+// this interface alongside IMacVm so the control plane aggregates DEVICE
+// semantic declarations via VM_TEMPLATE without coupling shell or control-plane
+// translation units to protected core headers.
+class IMacVmSemantic {
+ public:
+  virtual ~IMacVmSemantic() = default;
+
+  // Aggregated ISemanticProvider backed by VM_TEMPLATE::first_device traversal.
+  virtual const ISemanticProvider* semantic_provider() const = 0;
+
+  // Mutable access to the semantic provider for debugger write-through paths.
+  virtual ISemanticProvider* mutable_semantic_provider() { return nullptr; }
+
+  // Monotonic generation synced with VM resets and state loads.
+  virtual Generation semantic_generation() const = 0;
+
+  // Machine identity for the collected SemanticCatalog.
+  virtual MachineKey semantic_machine_key() const = 0;
+
+  // Unsupported core devices encountered during VM_TEMPLATE traversal.
+  virtual std::vector<std::string> unsupported_semantic_devices() const = 0;
 };
 
 // Sets or reads the `{machine}.ini` path used by the VM backend when the shell

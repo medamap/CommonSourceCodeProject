@@ -65,19 +65,23 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 
 } // namespace
 
-// Step-boundary hook bridge combining MacObserveController (TEM-0096) with any
-// caller-supplied IMacStepHooks without invalidating MacStepper::Deps::hooks.
+// Step-boundary hook bridge combining MacDeviceCatalogController (TEM-0098),
+// MacObserveController (TEM-0096), and any caller-supplied IMacStepHooks
+// without invalidating MacStepper::Deps::hooks.
 class MacShell::StepHooksBridge final : public IMacStepHooks {
  public:
+  MacDeviceCatalogController* device_catalog = nullptr;
   MacObserveController* observe = nullptr;
   IMacStepHooks* user_hooks = nullptr;
 
   void on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) override {
+    if (device_catalog != nullptr) device_catalog->on_frame_begin(frame, inbox);
     if (observe != nullptr) observe->on_frame_begin(frame, inbox);
     if (user_hooks != nullptr) user_hooks->on_frame_begin(frame, inbox);
   }
 
   void on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) override {
+    if (device_catalog != nullptr) device_catalog->on_frame_end(frame, outbox);
     if (observe != nullptr) observe->on_frame_end(frame, outbox);
     if (user_hooks != nullptr) user_hooks->on_frame_end(frame, outbox);
   }
@@ -383,6 +387,7 @@ Status MacShell::initialize() {
   vm_ = std::move(*vm.value);
   vm_config_ = dynamic_cast<IMacVmConfig*>(vm_.get());
   vm_memory_ = dynamic_cast<IMacVmMemory*>(vm_.get());
+  vm_semantic_ = dynamic_cast<IMacVmSemantic*>(vm_.get());
   if (machine_ini_path_.empty() && vm_config_ != nullptr) {
     if (!vm_config_->config_file_path().empty()) {
       machine_ini_path_ = vm_config_->config_file_path();
@@ -523,16 +528,31 @@ Status MacShell::initialize() {
   // display synchronization of the host calls its step once per tick.
   step_vm_ = std::unique_ptr<IMacStepVm>(new MacStepVmAdapter(vm_.get()));
   step_presenter_ = std::unique_ptr<IMacStepPresenter>(new MacStepPresenterAdapter(&screen_));
+  device_catalog_.reset();
+  if (vm_semantic_ != nullptr) {
+    MacDeviceCatalogOptions cat_opts;
+    cat_opts.machine_key = vm_semantic_->semantic_machine_key();
+    cat_opts.generation = vm_semantic_->semantic_generation();
+    auto created_catalog = MacDeviceCatalogController::create(vm_semantic_, cat_opts);
+    if (created_catalog.status.ok() && created_catalog.value.has_value()) {
+      device_catalog_ = std::move(*created_catalog.value);
+    }
+  }
   observe_.reset();
   {
     MacObserveOptions obs_opts;
     obs_opts.machine_key = MachineKey{"mac", config_.machine.empty() ? "x1turbo" : config_.machine, "default"};
+    if (vm_semantic_ != nullptr) {
+      obs_opts.semantic_provider = vm_semantic_->semantic_provider();
+      obs_opts.semantic_generation = vm_semantic_->semantic_generation();
+    }
     auto created_observe = MacObserveController::create(vm_memory_, vm_.get(), obs_opts);
     if (created_observe.status.ok() && created_observe.value.has_value()) {
       observe_ = std::move(*created_observe.value);
     }
   }
   step_hooks_bridge_.reset(new StepHooksBridge());
+  step_hooks_bridge_->device_catalog = device_catalog_.get();
   step_hooks_bridge_->observe = observe_.get();
   step_hooks_bridge_->user_hooks = options_.hooks;
 
@@ -622,6 +642,7 @@ Status MacShell::shutdown() {
   }
   stepper_.reset();
   step_hooks_bridge_.reset();
+  device_catalog_.reset();
   observe_.reset();
   step_vm_.reset();
   step_presenter_.reset();
@@ -652,6 +673,7 @@ Status MacShell::shutdown() {
   menu_actions_.reset();
   vm_config_ = nullptr;
   vm_memory_ = nullptr;
+  vm_semantic_ = nullptr;
   machine_ini_path_.clear();
   vm_.reset();
   initialized_ = false;
@@ -909,6 +931,23 @@ Status MacShell::enable_state(IMacVmState* vm_state,
     gui_overlay_->reset_thumbnail_cache();
   }
   refresh_menu_hooks();
+  return Status{};
+}
+
+Status MacShell::enable_device_catalog(const MacDeviceCatalogOptions& options) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  auto created = MacDeviceCatalogController::create(vm_semantic_, options);
+  if (!created.status.ok() || !created.value.has_value()) {
+    return created.status.ok()
+               ? Status{Status::Unavailable, "device catalog controller creation failed"}
+               : created.status;
+  }
+  device_catalog_ = std::move(*created.value);
+  if (step_hooks_bridge_ != nullptr) {
+    step_hooks_bridge_->device_catalog = device_catalog_.get();
+  }
   return Status{};
 }
 

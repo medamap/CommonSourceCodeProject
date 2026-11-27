@@ -46,7 +46,8 @@ class MacX1Vm final : public IMacVm,
                       public IMacVmState,
                       public IMacVmConfig,
                       public IMacVmMemory,
-                      public IMacVmControl {
+                      public IMacVmControl,
+                      public IMacVmSemantic {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -97,6 +98,14 @@ class MacX1Vm final : public IMacVm,
   Status vm_special_reset() override;
   bool vm_key_pressed(int legacy_code) const override;
   std::uint64_t vm_reset_count() const override;
+
+  // DEVICE semantic declaration catalog aggregated via VM_TEMPLATE
+  // without modifying protected core code (TEM-0098).
+  const ISemanticProvider* semantic_provider() const override;
+  ISemanticProvider* mutable_semantic_provider() override;
+  Generation semantic_generation() const override;
+  MachineKey semantic_machine_key() const override;
+  std::vector<std::string> unsupported_semantic_devices() const override;
 
   // The framebuffer of the core.
   Result<ScreenGeometry> query_geometry() const override;

@@ -1,0 +1,103 @@
+#pragma once
+
+// VM_TEMPLATE -> DEVICE semantic declaration aggregator (TEM-0098).
+//
+// Walks `VM_TEMPLATE::first_device -> next_device` without modifying any
+// protected core headers (src/*.h, src/vm/**). Each concrete DEVICE either:
+//   1. Implements `neo::INeoSemanticDevice` directly (native Neo devices), OR
+//   2. Is matched by a self-contained per-chip `ICoreDeviceDeclarator` module
+//      that declares the chip's own memory regions and registers with meaning,
+//      axes/stride, bitfields, endianness, scaling, and enumerations, OR
+//   3. Is recorded transparently in `SemanticCatalog::unsupported_devices`.
+//
+// Exposes `neo::ISemanticProvider` so `MacDeviceCatalogController`,
+// `MacObserveController`, and future M6 debugger clients consume live VM
+// declarations cleanly with zero protected core edits.
+
+#include "neo/semantic.hpp"
+#include "neo/semantic_decoder.hpp"
+#include "neo/types.hpp"
+
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class DEVICE;
+class VM_TEMPLATE;
+
+namespace neo::mac {
+
+// Self-contained per-chip declarator interface. Each chip type owns its own
+// memory/register declaration schema and read/write accessors.
+class ICoreDeviceDeclarator {
+ public:
+  virtual ~ICoreDeviceDeclarator() = default;
+  virtual bool matches(DEVICE* device) const = 0;
+  virtual std::string default_instance_prefix() const = 0;
+  virtual Status declare(DEVICE* device,
+                         const std::string& instance_key,
+                         DeviceDescriptor* out_descriptor) const = 0;
+  virtual ReadOutcome read(DEVICE* device,
+                           const ReadRequest& request,
+                           MutableBytes packed_output) const = 0;
+  virtual Status write(DEVICE* device, const WriteRequest& request) const {
+    (void)device;
+    (void)request;
+    return Status{Status::Unsupported, "declared device target is read-only"};
+  }
+};
+
+// Aggregates all DEVICE semantic declarations from a live `VM_TEMPLATE*`.
+class VmTemplateDeviceCatalog final : public ISemanticProvider {
+ public:
+  VmTemplateDeviceCatalog();
+  ~VmTemplateDeviceCatalog() override = default;
+
+  // Registers an additional per-chip declarator (evaluated before built-in
+  // declarators so custom or machine-specific chips can plug in cleanly).
+  void register_declarator(std::shared_ptr<const ICoreDeviceDeclarator> declarator);
+
+  // Walks `vm->first_device -> next_device`, collecting every DEVICE's
+  // declaration into this catalog snapshot.
+  Status collect_from_vm(VM_TEMPLATE* vm,
+                         const MachineKey& machine,
+                         Generation generation);
+
+  // Updates the catalog generation in lockstep with VM reset / state-load.
+  void set_generation(Generation generation);
+  Generation generation() const { return generation_; }
+  const MachineKey& machine_key() const { return machine_key_; }
+
+  std::shared_ptr<const SemanticCatalog> snapshot() const { return snapshot_; }
+  const std::vector<std::string>& unsupported_devices() const {
+    return unsupported_devices_;
+  }
+
+  // ISemanticProvider implementation.
+  Status describe(ISemanticSink& sink) const override;
+  ReadOutcome read(const ReadRequest& request,
+                   MutableBytes packed_output) const override;
+  Status write(const WriteRequest& request) override;
+
+ private:
+  struct BoundDevice {
+    std::string instance_key;
+    DEVICE* device = nullptr;
+    const INeoSemanticDevice* native_device = nullptr;
+    std::shared_ptr<const ICoreDeviceDeclarator> declarator;
+    DeviceDescriptor descriptor;
+  };
+
+  void register_builtin_declarators();
+
+  std::vector<std::shared_ptr<const ICoreDeviceDeclarator>> declarators_;
+  std::vector<BoundDevice> bound_devices_;
+  std::unordered_map<std::string, std::size_t> index_by_key_;
+  std::vector<std::string> unsupported_devices_;
+  MachineKey machine_key_{"mac", "x1turbo", "default"};
+  Generation generation_ = 1;
+  std::shared_ptr<const SemanticCatalog> snapshot_;
+};
+
+} // namespace neo::mac

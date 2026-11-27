@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_config.hpp"
+#include "mac_cp_device_catalog.hpp"
 #include "mac_cp_observe.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_media.hpp"
@@ -266,6 +267,18 @@ class MacShell {
   IMacVmMemory* vm_memory() { return vm_memory_; }
   const IMacVmMemory* vm_memory() const { return vm_memory_; }
 
+  // Access to the aggregated DEVICE semantic declaration seam when the VM
+  // implements IMacVmSemantic (TEM-0098).
+  IMacVmSemantic* vm_semantic() { return vm_semantic_; }
+  const IMacVmSemantic* vm_semantic() const { return vm_semantic_; }
+
+  // Enables or reconfigures TEM-0098 control-plane DEVICE catalog aggregation,
+  // main-loop outbox publication, and declaration-driven dump decoding.
+  // Auto-enabled during initialize() when the VM implements IMacVmSemantic.
+  Status enable_device_catalog(const MacDeviceCatalogOptions& options = {});
+  MacDeviceCatalogController* device_catalog() { return device_catalog_.get(); }
+  const MacDeviceCatalogController* device_catalog() const { return device_catalog_.get(); }
+
   // Enables or reconfigures TEM-0096 control-plane observation commands
   // (memory read with DEVICE declaration loose coupling + raw fallback, and
   // staged 0.25/0.5/1.0 screenshot capture). Auto-enabled during initialize().
@@ -294,10 +307,12 @@ class MacShell {
   std::unique_ptr<IMacVm> vm_;
   IMacVmConfig* vm_config_ = nullptr;
   IMacVmMemory* vm_memory_ = nullptr;
+  IMacVmSemantic* vm_semantic_ = nullptr;
   std::string machine_ini_path_;
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;
   std::unique_ptr<StepHooksBridge> step_hooks_bridge_;
+  std::unique_ptr<MacDeviceCatalogController> device_catalog_;
   std::unique_ptr<MacObserveController> observe_;
   std::unique_ptr<MacMenuController> menu_;
   std::unique_ptr<MacMenuActions> menu_actions_;

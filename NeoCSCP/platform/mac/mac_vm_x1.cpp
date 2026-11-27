@@ -1,6 +1,7 @@
 #include "mac_vm_x1.hpp"
 
 #include "mac_core_bridge.hpp"
+#include "mac_vm_device_catalog.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
@@ -89,6 +90,7 @@ struct MacX1Vm::Impl {
   std::string device{};
   std::string config_path{};
   std::uint64_t reset_count = 0;
+  VmTemplateDeviceCatalog device_catalog{};
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -134,6 +136,10 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
         std::nullopt};
   }
   vm->impl_->device = vm->impl_->emu->get_vm()->device_name();
+  (void)vm->impl_->device_catalog.collect_from_vm(
+      vm->impl_->emu->get_vm(),
+      MachineKey{"mac", std::string(CONFIG_NAME), "default"},
+      vm->impl_->memory_generation);
   vm->impl_->width = static_cast<std::uint32_t>(vm->impl_->osd->screen_width());
   vm->impl_->height = static_cast<std::uint32_t>(vm->impl_->osd->screen_height());
   vm->impl_->snapshot.assign(
@@ -244,6 +250,7 @@ Status MacX1Vm::load_state_from_file(const std::string& file_path) {
   impl_->emu->draw_screen();
   impl_->emu->now_waiting_in_debugger = prev_waiting;
   ++impl_->memory_generation;
+  impl_->device_catalog.set_generation(impl_->memory_generation);
   return refresh_snapshot();
 #else
   return Status{Status::Unsupported, "the core VM was built without USE_STATE"};
@@ -286,6 +293,7 @@ Status MacX1Vm::vm_reset() {
   }
   ++impl_->reset_count;
   ++impl_->memory_generation;
+  impl_->device_catalog.set_generation(impl_->memory_generation);
   return Status{};
 }
 
@@ -297,6 +305,7 @@ Status MacX1Vm::vm_special_reset() {
   impl_->emu->special_reset();
   ++impl_->reset_count;
   ++impl_->memory_generation;
+  impl_->device_catalog.set_generation(impl_->memory_generation);
   return Status{};
 #else
   return Status{Status::Unsupported, "the core VM has no special reset"};
@@ -312,6 +321,26 @@ bool MacX1Vm::vm_key_pressed(int legacy_code) const {
 }
 
 std::uint64_t MacX1Vm::vm_reset_count() const { return impl_->reset_count; }
+
+const ISemanticProvider* MacX1Vm::semantic_provider() const {
+  return &impl_->device_catalog;
+}
+
+ISemanticProvider* MacX1Vm::mutable_semantic_provider() {
+  return &impl_->device_catalog;
+}
+
+Generation MacX1Vm::semantic_generation() const {
+  return impl_->memory_generation;
+}
+
+MachineKey MacX1Vm::semantic_machine_key() const {
+  return impl_->device_catalog.machine_key();
+}
+
+std::vector<std::string> MacX1Vm::unsupported_semantic_devices() const {
+  return impl_->device_catalog.unsupported_devices();
+}
 
 std::uint32_t MacX1Vm::main_cpu_pc() const {
   if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return 0;
