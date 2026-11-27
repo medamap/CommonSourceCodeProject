@@ -289,6 +289,7 @@ Status MacMainHost::open_window() {
     impl_->event_root->set_bounds(
         neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
                   static_cast<std::int32_t>(pixel_height)});
+    (void)sync_icons_wallpaper_events();
     // The menu of the emulator is an object of the software window system:
     // it is drawn on the surface and it takes the pointer and the wheel of
     // the machine.
@@ -454,6 +455,11 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
     impl_->event_root->set_bounds(
         neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
                   static_cast<std::int32_t>(pixel_height)});
+    if (WsObject* icons_obj = impl_->event_root->child("icons_wallpaper")) {
+      icons_obj->set_bounds(
+          neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
+                    static_cast<std::int32_t>(pixel_height)});
+    }
     if (WsObject* menu_obj = impl_->event_root->child("menu")) {
       if (neo::mac::MacMenuController* menu = state.shell->menu()) {
         const neo::Rect viewport{0, 0, static_cast<std::int32_t>(pixel_width),
@@ -468,6 +474,32 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
       (void)attach_mac_present_view(*surface, state.view);
     }
   }
+  return Status{};
+}
+
+Status MacMainHost::sync_icons_wallpaper_events() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized() || !impl_->event_root) {
+    return {Status::InvalidArgument, "the host is not initialized"};
+  }
+  MacIconsWallpaperLayer* layer = state.shell->icons_wallpaper();
+  if (layer == nullptr) return Status{};
+
+  std::uint32_t w = state.shell->window_width();
+  std::uint32_t h = state.shell->window_height();
+  (void)state.shell->screen().draw_size(&w, &h);
+  const neo::Rect bounds{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)};
+  impl_->event_root->set_bounds(bounds);
+
+  if (WsObject* existing = impl_->event_root->child("icons_wallpaper")) {
+    existing->set_bounds(bounds);
+    existing->set_handler(layer);
+    existing->set_interactive(true);
+    return Status{};
+  }
+  auto obj = std::unique_ptr<WsObject>(new WsObject("icons_wallpaper", bounds, layer));
+  obj->set_interactive(true);
+  impl_->event_root->add_child(std::move(obj));
   return Status{};
 }
 

@@ -395,9 +395,11 @@ Status MacShell::shutdown() {
   step_vm_.reset();
   step_presenter_.reset();
   if (screen_.initialized()) {
+    screen_.set_frame_composer({});
     const Status released = screen_.release();
     if (!released.ok()) result = released;
   }
+  icons_wallpaper_.reset();
   chain_.reset();
   menu_.reset();
   menu_actions_.reset();
@@ -432,6 +434,12 @@ Status MacShell::resize_pixels(std::uint32_t width_px, std::uint32_t height_px,
   surface_policy_ = candidate_surface_policy;
   const Status policy_status = screen_.set_surface_policy(surface_policy_);
   if (!policy_status.ok()) return policy_status;
+  if (icons_wallpaper_ != nullptr) {
+    icons_wallpaper_->set_surface_policy(surface_policy_);
+    (void)icons_wallpaper_->cancel_captures();
+    (void)icons_wallpaper_->update_layout(width_px, height_px,
+                                          geom.value->screen_width, geom.value->screen_height);
+  }
   const auto updated = screen_.update_layout();
   return updated.status;
 }
@@ -460,6 +468,9 @@ Status MacShell::set_layout_policy(const LayoutPolicy& policy) {
   }
   const Status applied = screen_.set_layout_policy(layout_policy_);
   if (!applied.ok()) return applied;
+  if (icons_wallpaper_ != nullptr) {
+    (void)icons_wallpaper_->set_layout_policy(layout_policy_);
+  }
   return screen_.update_layout().status;
 }
 
@@ -488,6 +499,11 @@ Status MacShell::set_surface_policy(const MacSurfacePolicy& policy) {
   surface_policy_ = policy;
   const Status applied = screen_.set_surface_policy(surface_policy_);
   if (!applied.ok()) return applied;
+  if (icons_wallpaper_ != nullptr) {
+    icons_wallpaper_->set_surface_policy(surface_policy_);
+    (void)icons_wallpaper_->cancel_captures();
+    (void)icons_wallpaper_->update_layout(w, h, geom.value->screen_width, geom.value->screen_height);
+  }
   return screen_.update_layout().status;
 }
 
@@ -509,6 +525,34 @@ Status MacShell::set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui
 
 void MacShell::set_progress(bool visible, std::uint32_t percent) {
   screen_.set_progress(visible, percent);
+  if (icons_wallpaper_ != nullptr) {
+    icons_wallpaper_->set_progress(visible, percent);
+  }
+}
+
+Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capabilities) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  if (!icons_wallpaper_) {
+    icons_wallpaper_.reset(new MacIconsWallpaperLayer());
+  }
+  const Status cfg_ok = icons_wallpaper_->configure_machine(capabilities);
+  if (!cfg_ok.ok()) return cfg_ok;
+  const Status pol_ok = icons_wallpaper_->set_layout_policy(layout_policy_);
+  if (!pol_ok.ok()) return pol_ok;
+  icons_wallpaper_->set_surface_policy(surface_policy_);
+  attach_icons_wallpaper_to_screen(screen_, icons_wallpaper_.get());
+
+  const auto geom = vm_->query_geometry();
+  if (geom.status.ok() && geom.value.has_value()) {
+    std::uint32_t w = 0, h = 0;
+    if (screen_.draw_size(&w, &h).ok()) {
+      (void)icons_wallpaper_->update_layout(w, h, geom.value->screen_width,
+                                            geom.value->screen_height);
+    }
+  }
+  return Status{};
 }
 
 } // namespace neo::mac

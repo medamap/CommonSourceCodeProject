@@ -61,6 +61,14 @@ class IVmFrameSource {
 // upload the textures of the GUI.
 using MacGuiProvider = std::function<Result<std::shared_ptr<const DrawList>>(Generation)>;
 
+// Optional GUI-layer frame composer (TEM-0090: wallpaper z=0, VM screen z=1,
+// lower VM-width progress bar z=2, media/system icon bands z=3..4).
+// When unset, MacScreen uses the built-in TEM-0089 layout path unchanged.
+using MacFrameComposer = std::function<Result<std::shared_ptr<const DrawList>>(
+    Generation surface_generation, const SurfaceMetrics& metrics,
+    TextureKey vm_texture, std::uint32_t vm_width, std::uint32_t vm_height,
+    Sampling vm_sampling, MacColorVisionMode color_vision, bool ui_color_vision)>;
+
 // Configuration of the Mac screen layer.
 struct ScreenConfig {
   // Required. The source of the VM framebuffer.
@@ -78,6 +86,8 @@ struct ScreenConfig {
   std::optional<SurfaceMetrics> borrowed_metrics;
   // Optional. The provider of the draw list of the GUI of the port.
   MacGuiProvider gui_provider;
+  // Optional. Composes z=0..4 (wallpaper, VM quad, lower progress bar, icon bands).
+  MacFrameComposer frame_composer;
   // Optional. Resizes the owned surface port before reopening the backend on
   // a host window resize (when not using borrowed_metrics).
   std::function<Status(std::uint32_t, std::uint32_t)> surface_resizer;
@@ -147,6 +157,7 @@ class MacScreen {
   Status set_filter_settings(const FilterSettings& settings);
   void set_progress(bool visible, std::uint32_t percent);
   void set_icon_counts(std::uint32_t file_count, std::uint32_t system_count);
+  void set_frame_composer(MacFrameComposer composer);
 
   // Explicitly recalculates the TEM-0033 layout for the current host window
   // and VM geometry without waiting for the next draw.  On rejection (§5.9),

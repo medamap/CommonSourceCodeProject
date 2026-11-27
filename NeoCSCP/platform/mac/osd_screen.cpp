@@ -242,6 +242,10 @@ void MacScreen::set_icon_counts(std::uint32_t file_count, std::uint32_t system_c
   config_.system_icon_count = system_count;
 }
 
+void MacScreen::set_frame_composer(MacFrameComposer composer) {
+  config_.frame_composer = std::move(composer);
+}
+
 Result<std::shared_ptr<const MacLayoutState>> MacScreen::update_layout() {
   if (!initialized_) {
     return {status(Status::InvalidArgument, "screen layer is not initialized"), std::nullopt};
@@ -445,60 +449,74 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
   auto draw_list = std::make_shared<DrawList>();
   draw_list->layout_generation = metrics_.generation;
 
-  // z=1: VM screen quad at TEM-0033 vm_screen_rect with negotiated Nearest/Bilinear sampling.
-  DrawCommand vm_cmd;
-  vm_cmd.kind = DrawKind::Image;
-  vm_cmd.destination = layout->vm_screen_rect;
-  vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(lease.width),
-                       static_cast<std::int32_t>(lease.height)};
-  vm_cmd.texture = vm_texture;
-  vm_cmd.sampling = effective_filters_.effective.sampling;
-  draw_list->commands.push_back(std::move(vm_cmd));
+  if (config_.frame_composer) {
+    auto composed = config_.frame_composer(
+        metrics_.generation, metrics_, vm_texture, lease.width, lease.height,
+        effective_filters_.effective.sampling, cv_mode,
+        effective_filters_.effective.ui_color_vision);
+    if (!composed.status.ok()) {
+      release_vm_texture();
+      return composed.status;
+    }
+    if (composed.value.has_value() && *composed.value) {
+      draw_list->commands = (*composed.value)->commands;
+    }
+  } else {
+    // z=1: VM screen quad at TEM-0033 vm_screen_rect with negotiated Nearest/Bilinear sampling.
+    DrawCommand vm_cmd;
+    vm_cmd.kind = DrawKind::Image;
+    vm_cmd.destination = layout->vm_screen_rect;
+    vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(lease.width),
+                         static_cast<std::int32_t>(lease.height)};
+    vm_cmd.texture = vm_texture;
+    vm_cmd.sampling = effective_filters_.effective.sampling;
+    draw_list->commands.push_back(std::move(vm_cmd));
 
-  // z=2: Progress bar (TEM-0033 §3.3 / §7), only drawn when active (e.g. USE_TAPE).
-  if (config_.progress_visible && layout->progress_bar_rect.width > 0 &&
-      layout->progress_bar_rect.height > 0) {
-    const Rect fill_rect =
-        compute_progress_fill_rect(layout->progress_bar_rect, config_.progress_percent);
-    if (fill_rect.width > 0 && fill_rect.height > 0) {
-      PackedRgba8 bar_color{0x00FF00FFu};  // RGB(0, 255, 0) per TEM-0033 §3.3.
-      if (effective_filters_.effective.ui_color_vision && cv_mode != MacColorVisionMode::C) {
-        bar_color = apply_color_vision_packed(bar_color, cv_mode);
+    // z=2: Progress bar (TEM-0033 §3.3 / §7), only drawn when active (e.g. USE_TAPE).
+    if (config_.progress_visible && layout->progress_bar_rect.width > 0 &&
+        layout->progress_bar_rect.height > 0) {
+      const Rect fill_rect =
+          compute_progress_fill_rect(layout->progress_bar_rect, config_.progress_percent);
+      if (fill_rect.width > 0 && fill_rect.height > 0) {
+        PackedRgba8 bar_color{0x00FF00FFu};  // RGB(0, 255, 0) per TEM-0033 §3.3.
+        if (effective_filters_.effective.ui_color_vision && cv_mode != MacColorVisionMode::C) {
+          bar_color = apply_color_vision_packed(bar_color, cv_mode);
+        }
+        DrawCommand pb_cmd;
+        pb_cmd.kind = DrawKind::FillRect;
+        pb_cmd.destination = fill_rect;
+        pb_cmd.sampling = Sampling::Nearest;
+        pb_cmd.premultiplied_rgba = bar_color;
+        draw_list->commands.push_back(std::move(pb_cmd));
       }
-      DrawCommand pb_cmd;
-      pb_cmd.kind = DrawKind::FillRect;
-      pb_cmd.destination = fill_rect;
-      pb_cmd.sampling = Sampling::Nearest;
-      pb_cmd.premultiplied_rgba = bar_color;
-      draw_list->commands.push_back(std::move(pb_cmd));
-    }
-  }
-
-  // z=3 & z=4: Icon band placements clipped to viewport (TEM-0033 §5.8 / §6.3).
-  if (config_.draw_layout_placeholders && !layout->icons.empty()) {
-    DrawCommand push_clip;
-    push_clip.kind = DrawKind::PushClip;
-    push_clip.destination = layout->viewport_rect;
-    draw_list->commands.push_back(push_clip);
-
-    // §6.5 default icon color RGB 0.3 gray (77/255, premultiplied alpha=255).
-    PackedRgba8 icon_color{0x4D4D4DFFu};
-    if (effective_filters_.effective.ui_color_vision && cv_mode != MacColorVisionMode::C) {
-      icon_color = apply_color_vision_packed(icon_color, cv_mode);
-    }
-    for (const MacIconPlacement& icon : layout->icons) {
-      if (!icon.visible_in_viewport) continue;
-      DrawCommand icon_cmd;
-      icon_cmd.kind = DrawKind::FillRect;
-      icon_cmd.destination = icon.clipped_rect;
-      icon_cmd.sampling = Sampling::Nearest;
-      icon_cmd.premultiplied_rgba = icon_color;
-      draw_list->commands.push_back(std::move(icon_cmd));
     }
 
-    DrawCommand pop_clip;
-    pop_clip.kind = DrawKind::PopClip;
-    draw_list->commands.push_back(pop_clip);
+    // z=3 & z=4: Icon band placements clipped to viewport (TEM-0033 §5.8 / §6.3).
+    if (config_.draw_layout_placeholders && !layout->icons.empty()) {
+      DrawCommand push_clip;
+      push_clip.kind = DrawKind::PushClip;
+      push_clip.destination = layout->viewport_rect;
+      draw_list->commands.push_back(push_clip);
+
+      // §6.5 default icon color RGB 0.3 gray (77/255, premultiplied alpha=255).
+      PackedRgba8 icon_color{0x4D4D4DFFu};
+      if (effective_filters_.effective.ui_color_vision && cv_mode != MacColorVisionMode::C) {
+        icon_color = apply_color_vision_packed(icon_color, cv_mode);
+      }
+      for (const MacIconPlacement& icon : layout->icons) {
+        if (!icon.visible_in_viewport) continue;
+        DrawCommand icon_cmd;
+        icon_cmd.kind = DrawKind::FillRect;
+        icon_cmd.destination = icon.clipped_rect;
+        icon_cmd.sampling = Sampling::Nearest;
+        icon_cmd.premultiplied_rgba = icon_color;
+        draw_list->commands.push_back(std::move(icon_cmd));
+      }
+
+      DrawCommand pop_clip;
+      pop_clip.kind = DrawKind::PopClip;
+      draw_list->commands.push_back(pop_clip);
+    }
   }
 
   // z=5: Software GUI menu overlay (TEM-0087 / TEM-0088) drawn above layout.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_config.hpp"
+#include "mac_icons_wallpaper.hpp"
 #include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
 #include "mac_step.hpp"
@@ -217,6 +218,12 @@ class MacShell {
   std::shared_ptr<const MacLayoutState> layout_state() const { return screen_.layout_state(); }
   const FilterSelection& effective_filters() const { return screen_.effective_filters(); }
 
+  // Enables TEM-0090 Neo GUI-layer icons, wallpaper, and lower VM-width progress
+  // bar wiring on the shell's MacScreen (Metal -> CoreGraphics -> Direct).
+  Status enable_icons_wallpaper(const gui::MachineIconCapabilities& capabilities);
+  MacIconsWallpaperLayer* icons_wallpaper() { return icons_wallpaper_.get(); }
+  const MacIconsWallpaperLayer* icons_wallpaper() const { return icons_wallpaper_.get(); }
+
  private:
   MacShell();
 
@@ -230,6 +237,7 @@ class MacShell {
   std::unique_ptr<MacStepper> stepper_;
   std::unique_ptr<MacMenuController> menu_;
   std::unique_ptr<MacMenuActions> menu_actions_;
+  std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
   MacMenuActionTarget* menu_action_target_ = nullptr;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;

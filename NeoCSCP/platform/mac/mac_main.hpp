@@ -108,6 +108,10 @@ class MacMainHost {
   // Number of window resize notifications handled by the host.
   std::uint64_t resize_events() const;
 
+  // Attaches/syncs the shell's TEM-0090 icons/wallpaper WsObject hit-testing
+  // layer in event_root (under the menu overlay, above the bare surface).
+  Status sync_icons_wallpaper_events();
+
  private:
   MacMainHost();
 

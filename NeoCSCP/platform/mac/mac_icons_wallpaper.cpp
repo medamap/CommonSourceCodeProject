@@ -1,0 +1,252 @@
+#include "mac_icons_wallpaper.hpp"
+
+#include "osd_screen.hpp"
+
+#include <utility>
+
+namespace neo::mac {
+namespace {
+
+gui::OverlayOrientationLock to_overlay_lock(MacOrientationLock lock) {
+  switch (lock) {
+    case MacOrientationLock::Auto: return gui::OverlayOrientationLock::Auto;
+    case MacOrientationLock::Portrait: return gui::OverlayOrientationLock::Portrait;
+    case MacOrientationLock::Landscape: return gui::OverlayOrientationLock::Landscape;
+    case MacOrientationLock::PortraitInverted: return gui::OverlayOrientationLock::PortraitInverted;
+  }
+  return gui::OverlayOrientationLock::Auto;
+}
+
+gui::OverlayPointerPhase to_overlay_phase(MacPointerPhase phase) {
+  switch (phase) {
+    case MacPointerPhase::Down: return gui::OverlayPointerPhase::Down;
+    case MacPointerPhase::Move: return gui::OverlayPointerPhase::Move;
+    case MacPointerPhase::Up: return gui::OverlayPointerPhase::Up;
+    case MacPointerPhase::Cancel: return gui::OverlayPointerPhase::Cancel;
+  }
+  return gui::OverlayPointerPhase::Move;
+}
+
+} // namespace
+
+Status MacIconsWallpaperLayer::configure_machine(
+    const gui::MachineIconCapabilities& capabilities) {
+  return controller_.configure_machine(capabilities);
+}
+
+Status MacIconsWallpaperLayer::set_media_state(
+    gui::MediaIconKind kind, std::uint32_t drive_index,
+    bool inserted, bool loading, bool indicator_green) {
+  return controller_.set_media_state(kind, drive_index, inserted, loading, indicator_green);
+}
+
+Status MacIconsWallpaperLayer::set_system_toggle(gui::SystemIconKind kind, bool on) {
+  return controller_.set_system_toggle(kind, on);
+}
+
+Status MacIconsWallpaperLayer::set_static_wallpaper(const ImageView& image) {
+  return controller_.set_static_wallpaper(image);
+}
+
+void MacIconsWallpaperLayer::clear_wallpaper() {
+  controller_.clear_wallpaper();
+  wallpaper_texture_.reset();
+  wallpaper_generation_ = 0;
+  uploaded_wallpaper_version_ = 0;
+}
+
+Status MacIconsWallpaperLayer::set_movie_background(const std::string& movie_path) {
+  return controller_.set_movie_background(movie_path);
+}
+
+Status MacIconsWallpaperLayer::set_superimpose_mode(std::int32_t mode) {
+  return controller_.set_superimpose_mode(mode);
+}
+
+void MacIconsWallpaperLayer::set_progress(bool visible, std::uint32_t percent) {
+  controller_.set_progress(visible, percent);
+}
+
+Status MacIconsWallpaperLayer::set_layout_policy(const LayoutPolicy& policy) {
+  return controller_.set_policy(policy);
+}
+
+void MacIconsWallpaperLayer::set_surface_policy(const MacSurfacePolicy& surface_policy) {
+  surface_policy_ = surface_policy;
+}
+
+Result<std::shared_ptr<const gui::OverlayLayout>> MacIconsWallpaperLayer::update_layout(
+    std::uint32_t surface_width_px, std::uint32_t surface_height_px,
+    std::uint32_t vm_width, std::uint32_t vm_height) {
+  gui::OverlaySurfaceInput input;
+  input.surface_width_px = surface_width_px;
+  input.surface_height_px = surface_height_px;
+  input.retina_scale = surface_policy_.retina_scale > 0 ? surface_policy_.retina_scale : 1u;
+  input.orientation_lock = to_overlay_lock(surface_policy_.orientation_lock);
+  input.profile_rejects_portrait_inverted = surface_policy_.profile_rejects_portrait_inverted;
+  if (surface_policy_.safe_inset_left != 0 || surface_policy_.safe_inset_top != 0 ||
+      surface_policy_.safe_inset_right != 0 || surface_policy_.safe_inset_bottom != 0) {
+    const std::int64_t sw = static_cast<std::int64_t>(surface_width_px) -
+                            surface_policy_.safe_inset_left - surface_policy_.safe_inset_right;
+    const std::int64_t sh = static_cast<std::int64_t>(surface_height_px) -
+                            surface_policy_.safe_inset_top - surface_policy_.safe_inset_bottom;
+    input.safe_rect_px = Rect{surface_policy_.safe_inset_left, surface_policy_.safe_inset_top,
+                              static_cast<std::int32_t>(sw > 0 ? sw : 0),
+                              static_cast<std::int32_t>(sh > 0 ? sh : 0)};
+  }
+  return controller_.update_layout(input, vm_width, vm_height);
+}
+
+Result<std::optional<gui::OverlayHitResult>> MacIconsWallpaperLayer::hit_test(
+    Generation expected_generation, std::int32_t x, std::int32_t y) const {
+  return controller_.hit_test(expected_generation, x, y);
+}
+
+std::unique_ptr<WsObject> MacIconsWallpaperLayer::build_snapshot_ws_tree(
+    IWsActionSink* sink) const {
+  const auto lay = controller_.layout();
+  if (!lay) return nullptr;
+  return make_layout_objects(lay->snapshot, sink);
+}
+
+void MacIconsWallpaperLayer::reset_gpu_textures() {
+  atlas_generation_ = 0;
+  atlas_texture_.reset();
+  wallpaper_generation_ = 0;
+  uploaded_wallpaper_version_ = 0;
+  wallpaper_texture_.reset();
+}
+
+Status MacIconsWallpaperLayer::ensure_textures(MacScreen& screen,
+                                               Generation surface_generation) {
+  if (atlas_generation_ != surface_generation || !atlas_texture_.has_value()) {
+    const gui::IconAtlasImage& atlas = controller_.icon_atlas();
+    ImageView atlas_view{
+        PixelFormat::Rgba8888, atlas.width, atlas.height, atlas.width * 4u,
+        Bytes{atlas.premultiplied_rgba8.data(), atlas.premultiplied_rgba8.size()}};
+    const auto uploaded = screen.upload_texture(atlas_view);
+    if (!uploaded.status.ok() || !uploaded.value.has_value()) {
+      return uploaded.status.ok()
+                 ? Status{Status::Unavailable, "icon atlas upload returned no key"}
+                 : uploaded.status;
+    }
+    atlas_texture_ = *uploaded.value;
+    atlas_generation_ = surface_generation;
+  }
+
+  const gui::WallpaperImage* wp = controller_.wallpaper();
+  if (wp == nullptr) {
+    wallpaper_texture_.reset();
+    wallpaper_generation_ = 0;
+    uploaded_wallpaper_version_ = 0;
+    return Status{};
+  }
+  if (wallpaper_generation_ != surface_generation ||
+      uploaded_wallpaper_version_ != wp->version ||
+      !wallpaper_texture_.has_value()) {
+    ImageView wp_view{
+        PixelFormat::Rgba8888, wp->width, wp->height, wp->stride_bytes,
+        Bytes{wp->premultiplied_rgba8.data(), wp->premultiplied_rgba8.size()}};
+    const auto uploaded = screen.upload_texture(wp_view);
+    if (!uploaded.status.ok() || !uploaded.value.has_value()) {
+      return uploaded.status.ok()
+                 ? Status{Status::Unavailable, "wallpaper texture upload returned no key"}
+                 : uploaded.status;
+    }
+    wallpaper_texture_ = *uploaded.value;
+    wallpaper_generation_ = surface_generation;
+    uploaded_wallpaper_version_ = wp->version;
+  }
+  return Status{};
+}
+
+Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
+    MacScreen& screen,
+    Generation surface_generation,
+    const SurfaceMetrics& metrics,
+    TextureKey vm_texture,
+    std::uint32_t vm_width,
+    std::uint32_t vm_height,
+    Sampling vm_sampling,
+    MacColorVisionMode color_vision,
+    bool ui_color_vision) {
+  auto lay_res = update_layout(metrics.width_px, metrics.height_px, vm_width, vm_height);
+  if (!lay_res.status.ok() && !controller_.layout()) {
+    return {lay_res.status, std::nullopt};
+  }
+  const Status tex_ok = ensure_textures(screen, surface_generation);
+  if (!tex_ok.ok()) {
+    return {tex_ok, std::nullopt};
+  }
+
+  gui::IconsWallpaperController::DrawInputs inputs;
+  inputs.surface_generation = surface_generation;
+  inputs.wallpaper_texture = wallpaper_texture_;
+  inputs.vm_texture = vm_texture;
+  inputs.vm_source_width = vm_width;
+  inputs.vm_source_height = vm_height;
+  inputs.vm_sampling = vm_sampling;
+  inputs.icon_atlas_texture = atlas_texture_;
+  if (ui_color_vision && color_vision != MacColorVisionMode::C) {
+    inputs.ui_color_transform = [color_vision](PackedRgba8 color) {
+      return apply_color_vision_packed(color, color_vision);
+    };
+  }
+
+  auto built = controller_.build_draw_list(inputs);
+  if (!built.status.ok() || !built.value.has_value()) {
+    return {built.status, std::nullopt};
+  }
+  return {Status{}, std::make_shared<const DrawList>(std::move(*built.value))};
+}
+
+bool MacIconsWallpaperLayer::pointer(const MacPointerEvent& event,
+                                     const std::string& object_id,
+                                     const std::string& region) {
+  (void)object_id;
+  (void)region;
+  const Generation gen = controller_.layout_generation();
+  if (gen == 0) return false;
+
+  gui::OverlayPointerEvent pe;
+  pe.pointer_id = event.pointer_id;
+  pe.x = event.x;
+  pe.y = event.y;
+  pe.phase = to_overlay_phase(event.phase);
+  pe.layout_generation = gen;
+
+  const auto outcome = controller_.handle_pointer(pe);
+  if (!outcome.status.ok() || !outcome.value.has_value()) return false;
+  if (outcome.value->action.has_value()) {
+    action_history_.push_back(*outcome.value->action);
+    if (action_target_ != nullptr) {
+      action_target_->on_icon_action(*outcome.value->action);
+    }
+  }
+  return outcome.value->consumed;
+}
+
+void MacIconsWallpaperLayer::focus(const std::string& object_id, bool focused) {
+  (void)object_id;
+  if (!focused) {
+    (void)controller_.cancel_captures();
+  }
+}
+
+void attach_icons_wallpaper_to_screen(MacScreen& screen, MacIconsWallpaperLayer* layer) {
+  if (layer == nullptr) {
+    screen.set_frame_composer({});
+    return;
+  }
+  screen.set_frame_composer(
+      [&screen, layer](Generation surface_generation, const SurfaceMetrics& metrics,
+                       TextureKey vm_texture, std::uint32_t vm_width, std::uint32_t vm_height,
+                       Sampling vm_sampling, MacColorVisionMode color_vision,
+                       bool ui_color_vision) {
+        return layer->compose_frame(screen, surface_generation, metrics, vm_texture,
+                                    vm_width, vm_height, vm_sampling, color_vision,
+                                    ui_color_vision);
+      });
+}
+
+} // namespace neo::mac
