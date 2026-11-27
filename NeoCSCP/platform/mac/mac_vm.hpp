@@ -96,6 +96,57 @@ class IMacVmConfig {
   virtual Status apply_core_config() = 0;
 };
 
+// Descriptor for one raw-readable address space exposed by a Mac VM backend
+// (TEM-0096). Used as the raw-read fallback when a device/region is not
+// declared in an attached DEVICE semantic catalog.
+struct MacVmMemoryTarget {
+  std::string key;
+  std::string device_name;
+  std::int32_t device_id = -1;
+  std::uint64_t size_bytes = 0;
+  bool is_cpu = false;
+};
+
+// Outcome of a raw memory read from a Mac VM backend.
+// When 0 < byte_count < logical_length_bytes, `data` contains only the valid
+// prefix bytes (never zero-filled past the end of the target space) and
+// `status` records the reason for the partial read.
+struct MacVmRawReadResult {
+  Status status;
+  std::uint64_t logical_length_bytes = 0;
+  std::uint64_t byte_count = 0;
+  ByteBuffer data;
+  std::string resolved_target_key;
+  std::string resolved_device_name;
+  std::uint64_t target_size_bytes = 0;
+  Generation generation = 0;
+};
+
+// Optional raw memory observation capability of a Mac VM backend (TEM-0096).
+//
+// Backends that wrap the core EMU (such as MacX1Vm) implement this interface
+// alongside IMacVm using core's existing read_debug_data8 / device list without
+// modifying protected core code. Shell and control-plane translation units stay
+// completely decoupled from core headers.
+class IMacVmMemory {
+ public:
+  virtual ~IMacVmMemory() = default;
+
+  // Monotonic generation of the live VM memory state (starts at 1; advances on
+  // state loads or resets that invalidate cached offsets/snapshots).
+  virtual Generation memory_generation() const = 0;
+
+  // Enumerates all raw-readable address spaces exposed by the VM (e.g. main
+  // CPU memory bus, VRAM, sound chip register files).
+  virtual std::vector<MacVmMemoryTarget> list_memory_targets() const = 0;
+
+  // Reads raw bytes from `target_key` (empty selects the primary CPU memory
+  // space `"main"`) starting at `offset_bytes` for `length_bytes`.
+  virtual MacVmRawReadResult read_raw_memory(const std::string& target_key,
+                                             std::uint64_t offset_bytes,
+                                             std::uint64_t length_bytes) const = 0;
+};
+
 // Sets or reads the `{machine}.ini` path used by the VM backend when the shell
 // constructs a VM through `create_mac_vm()`, allowing `load_config()` to run
 // before `new EMU()` without altering the `MacVmFactory` signature.

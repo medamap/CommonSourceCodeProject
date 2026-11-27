@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_config.hpp"
+#include "mac_cp_observe.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
@@ -261,6 +262,17 @@ class MacShell {
   IMacVmConfig* vm_config() { return vm_config_; }
   const IMacVmConfig* vm_config() const { return vm_config_; }
 
+  // Access to the raw VM memory seam when the VM implements IMacVmMemory (TEM-0096).
+  IMacVmMemory* vm_memory() { return vm_memory_; }
+  const IMacVmMemory* vm_memory() const { return vm_memory_; }
+
+  // Enables or reconfigures TEM-0096 control-plane observation commands
+  // (memory read with DEVICE declaration loose coupling + raw fallback, and
+  // staged 0.25/0.5/1.0 screenshot capture). Auto-enabled during initialize().
+  Status enable_observe(const MacObserveOptions& options = {});
+  MacObserveController* observe() { return observe_.get(); }
+  const MacObserveController* observe() const { return observe_.get(); }
+
   // Resolved `{machine}.ini` path bound to this shell (empty when in-memory only).
   const std::string& machine_config_path() const { return machine_ini_path_; }
 
@@ -270,6 +282,7 @@ class MacShell {
 
  private:
   struct GuiOverlayState;
+  class StepHooksBridge;
   MacShell();
   void refresh_menu_hooks();
 
@@ -280,9 +293,12 @@ class MacShell {
   FilterSettings filter_settings_{};
   std::unique_ptr<IMacVm> vm_;
   IMacVmConfig* vm_config_ = nullptr;
+  IMacVmMemory* vm_memory_ = nullptr;
   std::string machine_ini_path_;
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;
+  std::unique_ptr<StepHooksBridge> step_hooks_bridge_;
+  std::unique_ptr<MacObserveController> observe_;
   std::unique_ptr<MacMenuController> menu_;
   std::unique_ptr<MacMenuActions> menu_actions_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;

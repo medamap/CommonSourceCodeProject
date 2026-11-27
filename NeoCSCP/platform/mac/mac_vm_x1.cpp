@@ -85,6 +85,7 @@ struct MacX1Vm::Impl {
   std::uint32_t height = 0;
   std::uint64_t sequence = 0;
   std::uint64_t steps = 0;
+  Generation memory_generation = 1;
   std::string device{};
   std::string config_path{};
 };
@@ -241,6 +242,7 @@ Status MacX1Vm::load_state_from_file(const std::string& file_path) {
   impl_->emu->now_waiting_in_debugger = true;
   impl_->emu->draw_screen();
   impl_->emu->now_waiting_in_debugger = prev_waiting;
+  ++impl_->memory_generation;
   return refresh_snapshot();
 #else
   return Status{Status::Unsupported, "the core VM was built without USE_STATE"};
@@ -571,6 +573,207 @@ Status MacX1Vm::apply_core_config() {
   if (impl_->emu == nullptr) return invalid("the core X1 VM is not built");
   impl_->emu->update_config();
   return Status{};
+}
+
+namespace {
+
+std::string to_lower_ascii(const std::string& input) {
+  std::string out = input;
+  for (char& ch : out) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
+std::string canonical_device_key(DEVICE* device, bool is_primary_cpu) {
+  if (is_primary_cpu) return "main";
+  const char* raw_name = device != nullptr ? device->get_device_name() : nullptr;
+  const std::string lower = to_lower_ascii(raw_name != nullptr ? std::string(raw_name) : std::string());
+  if (lower.find("vram") != std::string::npos || lower.find("i/o bus") != std::string::npos) {
+    return "vram";
+  }
+  if (lower.find("ay-3-891") != std::string::npos || lower.find("psg") != std::string::npos) {
+    return "psg";
+  }
+  if (lower.find("ym2151") != std::string::npos) {
+    if (lower.find("#2") != std::string::npos) return "opm2";
+    return "opm1";
+  }
+  return "dev:" + std::to_string(device != nullptr ? device->this_device_id : -1);
+}
+
+struct ResolvedCoreMemoryDevice {
+  DEVICE* device = nullptr;
+  std::string key;
+  std::string device_name;
+  std::uint64_t size_bytes = 0;
+};
+
+bool device_matches_key(DEVICE* device,
+                        bool is_primary_cpu,
+                        const std::string& canonical_key,
+                        const std::string& requested_lower) {
+  if (requested_lower.empty()) return is_primary_cpu;
+  if (requested_lower == canonical_key) return true;
+  if (is_primary_cpu &&
+      (requested_lower == "cpu0" || requested_lower == "cpu" ||
+       requested_lower == "memory" || requested_lower == "ram")) {
+    return true;
+  }
+  if (canonical_key == "vram" &&
+      (requested_lower == "iobus" || requested_lower == "i/o bus (vram)")) {
+    return true;
+  }
+  if (canonical_key == "psg" && requested_lower == "ay_3_891x") {
+    return true;
+  }
+  const std::string id_key = "dev:" + std::to_string(device->this_device_id);
+  if (requested_lower == id_key) return true;
+  const char* raw_name = device->get_device_name();
+  if (raw_name != nullptr && requested_lower == to_lower_ascii(raw_name)) {
+    return true;
+  }
+  return false;
+}
+
+} // namespace
+
+Generation MacX1Vm::memory_generation() const {
+  return impl_->memory_generation;
+}
+
+std::vector<MacVmMemoryTarget> MacX1Vm::list_memory_targets() const {
+  std::vector<MacVmMemoryTarget> targets;
+#ifdef USE_DEBUGGER
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) {
+    return targets;
+  }
+  VM_TEMPLATE* vm = impl_->emu->get_vm();
+  DEVICE* primary_cpu = vm->get_cpu(0);
+  if (primary_cpu != nullptr && primary_cpu->is_debugger_available()) {
+    const std::uint64_t space = primary_cpu->get_debug_data_addr_space();
+    if (space > 0) {
+      MacVmMemoryTarget t;
+      t.key = "main";
+      t.device_name = primary_cpu->get_device_name() != nullptr
+                          ? std::string(primary_cpu->get_device_name())
+                          : std::string("CPU0");
+      t.device_id = primary_cpu->this_device_id;
+      t.size_bytes = space;
+      t.is_cpu = true;
+      targets.push_back(std::move(t));
+    }
+  }
+  for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+    if (dev == primary_cpu) continue;
+    if (!dev->is_debugger_available()) continue;
+    const std::uint64_t space = dev->get_debug_data_addr_space();
+    // Devices that do not override get_debug_data_addr_mask/space report 1.
+    if (space <= 1 && !dev->is_cpu()) continue;
+    MacVmMemoryTarget t;
+    t.key = canonical_device_key(dev, false);
+    t.device_name = dev->get_device_name() != nullptr
+                        ? std::string(dev->get_device_name())
+                        : std::string("Device");
+    t.device_id = dev->this_device_id;
+    t.size_bytes = space;
+    t.is_cpu = dev->is_cpu();
+    targets.push_back(std::move(t));
+  }
+#endif
+  return targets;
+}
+
+MacVmRawReadResult MacX1Vm::read_raw_memory(const std::string& target_key,
+                                            std::uint64_t offset_bytes,
+                                            std::uint64_t length_bytes) const {
+  MacVmRawReadResult out;
+  out.logical_length_bytes = length_bytes;
+  out.generation = impl_->memory_generation;
+  if (length_bytes == 0) {
+    out.status = invalid("raw memory read length must be greater than zero");
+    return out;
+  }
+#ifdef USE_DEBUGGER
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) {
+    out.status = Status{Status::Unavailable, "the core X1 VM is not built"};
+    return out;
+  }
+  VM_TEMPLATE* vm = impl_->emu->get_vm();
+  DEVICE* primary_cpu = vm->get_cpu(0);
+  const std::string requested_lower = to_lower_ascii(target_key);
+
+  ResolvedCoreMemoryDevice resolved;
+  if (primary_cpu != nullptr && primary_cpu->is_debugger_available()) {
+    const std::uint64_t space = primary_cpu->get_debug_data_addr_space();
+    if (space > 0 && device_matches_key(primary_cpu, true, "main", requested_lower)) {
+      resolved.device = primary_cpu;
+      resolved.key = "main";
+      resolved.device_name = primary_cpu->get_device_name() != nullptr
+                                 ? std::string(primary_cpu->get_device_name())
+                                 : std::string("CPU0");
+      resolved.size_bytes = space;
+    }
+  }
+  if (resolved.device == nullptr) {
+    for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+      if (dev == primary_cpu) continue;
+      if (!dev->is_debugger_available()) continue;
+      const std::uint64_t space = dev->get_debug_data_addr_space();
+      if (space <= 1 && !dev->is_cpu()) continue;
+      const std::string ckey = canonical_device_key(dev, false);
+      if (device_matches_key(dev, false, ckey, requested_lower)) {
+        resolved.device = dev;
+        resolved.key = ckey;
+        resolved.device_name = dev->get_device_name() != nullptr
+                                   ? std::string(dev->get_device_name())
+                                   : std::string("Device");
+        resolved.size_bytes = space;
+        break;
+      }
+    }
+  }
+
+  if (resolved.device == nullptr) {
+    out.status = Status{Status::Unavailable,
+                        "unknown raw memory target: " +
+                            (target_key.empty() ? std::string("main") : target_key)};
+    return out;
+  }
+
+  out.resolved_target_key = resolved.key;
+  out.resolved_device_name = resolved.device_name;
+  out.target_size_bytes = resolved.size_bytes;
+
+  if (offset_bytes >= resolved.size_bytes) {
+    out.status = invalid("raw memory read offset exceeds target address space");
+    return out;
+  }
+
+  const std::uint64_t max_available = resolved.size_bytes - offset_bytes;
+  const bool partial = (length_bytes > max_available);
+  const std::uint64_t to_read = partial ? max_available : length_bytes;
+
+  out.data.resize(static_cast<std::size_t>(to_read));
+  for (std::uint64_t i = 0; i < to_read; ++i) {
+    const std::uint32_t addr = static_cast<std::uint32_t>(offset_bytes + i);
+    out.data[static_cast<std::size_t>(i)] =
+        static_cast<std::uint8_t>(resolved.device->read_debug_data8(addr) & 0xFFu);
+  }
+  out.byte_count = to_read;
+  if (partial) {
+    out.status = Status{Status::InvalidArgument,
+                        "raw memory read clamped to target address space end (partial read; no zero-fill)"};
+  } else {
+    out.status = Status{};
+  }
+  return out;
+#else
+  (void)target_key;
+  (void)offset_bytes;
+  out.status = Status{Status::Unsupported, "the core VM was built without USE_DEBUGGER"};
+  return out;
+#endif
 }
 
 Result<ScreenGeometry> MacX1Vm::query_geometry() const {

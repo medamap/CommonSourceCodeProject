@@ -44,7 +44,8 @@ struct MacX1VmOptions {
 class MacX1Vm final : public IMacVm,
                       public IMacFrameTiming,
                       public IMacVmState,
-                      public IMacVmConfig {
+                      public IMacVmConfig,
+                      public IMacVmMemory {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -78,6 +79,14 @@ class MacX1Vm final : public IMacVm,
   bool write_core_config_string(const std::string& field,
                                 const std::string& value) override;
   Status apply_core_config() override;
+
+  // Raw memory observation through core's USE_DEBUGGER read_debug_data8
+  // without modifying protected core code (TEM-0096).
+  Generation memory_generation() const override;
+  std::vector<MacVmMemoryTarget> list_memory_targets() const override;
+  MacVmRawReadResult read_raw_memory(const std::string& target_key,
+                                     std::uint64_t offset_bytes,
+                                     std::uint64_t length_bytes) const override;
 
   // The framebuffer of the core.
   Result<ScreenGeometry> query_geometry() const override;

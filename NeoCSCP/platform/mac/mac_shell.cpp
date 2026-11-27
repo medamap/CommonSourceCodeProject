@@ -65,6 +65,24 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 
 } // namespace
 
+// Step-boundary hook bridge combining MacObserveController (TEM-0096) with any
+// caller-supplied IMacStepHooks without invalidating MacStepper::Deps::hooks.
+class MacShell::StepHooksBridge final : public IMacStepHooks {
+ public:
+  MacObserveController* observe = nullptr;
+  IMacStepHooks* user_hooks = nullptr;
+
+  void on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) override {
+    if (observe != nullptr) observe->on_frame_begin(frame, inbox);
+    if (user_hooks != nullptr) user_hooks->on_frame_begin(frame, inbox);
+  }
+
+  void on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) override {
+    if (observe != nullptr) observe->on_frame_end(frame, outbox);
+    if (user_hooks != nullptr) user_hooks->on_frame_end(frame, outbox);
+  }
+};
+
 // Shared overlay state combining the software GUI menu (z=5), the optional
 // selected state-slot thumbnail preview card (z=5), and the portable
 // in-canvas media file picker (z=6) onto MacScreen's gui_provider.
@@ -364,6 +382,7 @@ Status MacShell::initialize() {
   }
   vm_ = std::move(*vm.value);
   vm_config_ = dynamic_cast<IMacVmConfig*>(vm_.get());
+  vm_memory_ = dynamic_cast<IMacVmMemory*>(vm_.get());
   if (machine_ini_path_.empty() && vm_config_ != nullptr) {
     if (!vm_config_->config_file_path().empty()) {
       machine_ini_path_ = vm_config_->config_file_path();
@@ -504,11 +523,24 @@ Status MacShell::initialize() {
   // display synchronization of the host calls its step once per tick.
   step_vm_ = std::unique_ptr<IMacStepVm>(new MacStepVmAdapter(vm_.get()));
   step_presenter_ = std::unique_ptr<IMacStepPresenter>(new MacStepPresenterAdapter(&screen_));
+  observe_.reset();
+  {
+    MacObserveOptions obs_opts;
+    obs_opts.machine_key = MachineKey{"mac", config_.machine.empty() ? "x1turbo" : config_.machine, "default"};
+    auto created_observe = MacObserveController::create(vm_memory_, vm_.get(), obs_opts);
+    if (created_observe.status.ok() && created_observe.value.has_value()) {
+      observe_ = std::move(*created_observe.value);
+    }
+  }
+  step_hooks_bridge_.reset(new StepHooksBridge());
+  step_hooks_bridge_->observe = observe_.get();
+  step_hooks_bridge_->user_hooks = options_.hooks;
+
   MacStepper::Deps stepper_deps;
   stepper_deps.vm = step_vm_.get();
   stepper_deps.presenter = step_presenter_.get();
   stepper_deps.clock = options_.clock;
-  stepper_deps.hooks = options_.hooks;
+  stepper_deps.hooks = step_hooks_bridge_.get();
   stepper_ = std::unique_ptr<MacStepper>(new MacStepper(stepper_deps));
 
   init_trace_.push_back(MacInitStep::Render);
@@ -589,6 +621,8 @@ Status MacShell::shutdown() {
     if (!saved.ok()) result = saved;
   }
   stepper_.reset();
+  step_hooks_bridge_.reset();
+  observe_.reset();
   step_vm_.reset();
   step_presenter_.reset();
   if (gui_overlay_) {
@@ -617,6 +651,7 @@ Status MacShell::shutdown() {
   menu_.reset();
   menu_actions_.reset();
   vm_config_ = nullptr;
+  vm_memory_ = nullptr;
   machine_ini_path_.clear();
   vm_.reset();
   initialized_ = false;
@@ -874,6 +909,23 @@ Status MacShell::enable_state(IMacVmState* vm_state,
     gui_overlay_->reset_thumbnail_cache();
   }
   refresh_menu_hooks();
+  return Status{};
+}
+
+Status MacShell::enable_observe(const MacObserveOptions& options) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  auto created = MacObserveController::create(vm_memory_, vm_.get(), options);
+  if (!created.status.ok() || !created.value.has_value()) {
+    return created.status.ok()
+               ? Status{Status::Unavailable, "observe controller creation failed"}
+               : created.status;
+  }
+  observe_ = std::move(*created.value);
+  if (step_hooks_bridge_ != nullptr) {
+    step_hooks_bridge_->observe = observe_.get();
+  }
   return Status{};
 }
 
