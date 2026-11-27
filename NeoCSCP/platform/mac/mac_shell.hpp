@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_config.hpp"
+#include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
 #include "mac_step.hpp"
 #include "mac_vm.hpp"
@@ -173,6 +174,19 @@ class MacShell {
   // The reason why the menu is not there, when it is not there.
   const std::string& menu_error() const { return menu_error_; }
 
+  // The click handling of the menu of the emulator.
+  //
+  // The handling owns the configuration the menu writes and the file of the
+  // configuration of the machine.
+  MacMenuActions* menu_actions() const { return menu_actions_.get(); }
+
+  // Sets the optional target that receives menu command actions and host
+  // effects triggered through the menu.
+  void set_menu_action_target(MacMenuActionTarget* target) {
+    menu_action_target_ = target;
+  }
+  MacMenuActionTarget* menu_action_target() const { return menu_action_target_; }
+
   // The size of the window in points the shell opens.
   std::uint32_t window_width() const;
   std::uint32_t window_height() const;
@@ -186,6 +200,8 @@ class MacShell {
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;
   std::unique_ptr<MacMenuController> menu_;
+  std::unique_ptr<MacMenuActions> menu_actions_;
+  MacMenuActionTarget* menu_action_target_ = nullptr;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;
   std::unique_ptr<IMacStepPresenter> step_presenter_;

@@ -27,6 +27,8 @@
 #include "neo/render.hpp"
 
 #include <cstdint>
+#include <functional>
+#include <utility>
 #include <memory>
 #include <optional>
 #include <string>
@@ -143,6 +145,19 @@ class MacMenuController {
   // Scrolls the panel.  The offset is clamped to the content of the panel.
   void scroll(std::int32_t lines);
 
+  // The command key of an item of the menu.
+  //
+  // The key is empty when the item does not open a submenu and does not
+  // carry a command.
+  std::string command_of(const std::string& id) const;
+
+  // Performs the click of an item of the menu.
+  //
+  // The click of an item that carries a command is handed to the hook of
+  // the click.  The click of an item that opens a submenu is ignored here:
+  // the open of the submenu is the work of open_popup.
+  void activate(const std::string& id);
+
   // The rows of the menu, in surface pixels, after the last draw.
   const std::vector<MacMenuRowInfo>& rows() const { return rows_; }
 
@@ -151,6 +166,25 @@ class MacMenuController {
 
   // The breadcrumb of the menu: the path that is open.
   std::string breadcrumb() const;
+
+  // The hook that answers the state of the items of the menu.
+  //
+  // The hook is called with the command key of an item of the menu.  It
+  // reports whether the item is checked, and whether the item is a radio
+  // item.  The host of the menu owns the configuration, so the host of the
+  // menu answers the state of the items.
+  using StateHook = std::function<bool(const std::string& command, bool* radio)>;
+
+  // The hook that performs the click of an item of the menu.
+  //
+  // The hook is called with the command key of the item.
+  using ClickHook = std::function<void(const std::string& command)>;
+
+  // Sets the hook that answers the state of the items of the menu.
+  void set_state_hook(StateHook hook) { state_hook_ = std::move(hook); }
+
+  // Sets the hook that performs the click of an item of the menu.
+  void set_click_hook(ClickHook hook) { click_hook_ = std::move(hook); }
 
   // Builds the draw list of the menu.
   //
@@ -171,6 +205,8 @@ class MacMenuController {
   MacMenuColors colors_{};
   std::string selected_id_;
   std::vector<std::string> open_path_;
+  StateHook state_hook_;
+  ClickHook click_hook_;
   mutable std::int32_t scroll_offset_ = 0;
   mutable std::vector<MacMenuRowInfo> rows_;
 };

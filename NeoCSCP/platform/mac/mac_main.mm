@@ -117,7 +117,9 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     const std::string id = menu_->row_at(event.x, event.y);
     if (id.empty()) return false;
     menu_->select(id);
-    menu_->open_popup(id);
+    if (!menu_->open_popup(id)) {
+      menu_->activate(id);
+    }
     return true;
   }
 

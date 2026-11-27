@@ -268,6 +268,17 @@ Status MacShell::initialize() {
   // is kept for the report of the host.
   menu_error_.clear();
   menu_.reset();
+  menu_actions_.reset();
+  std::string machine_ini_path;
+  if (!config_.machine.empty()) {
+    std::string dir;
+    const std::size_t slash = options_.config_path.find_last_of('/');
+    if (slash != std::string::npos) {
+      dir = options_.config_path.substr(0, slash);
+    }
+    machine_ini_path = mac_menu_config_path(dir, config_.machine);
+  }
+  menu_actions_ = MacMenuActions::create(machine_ini_path);
   if (config_.menu_enabled) {
     auto menu = MacMenuController::create(config_.menu_font_path, config_.menu_locale,
                                           static_cast<std::int32_t>(config_.menu_pixel_size));
@@ -276,6 +287,18 @@ Status MacShell::initialize() {
     } else {
       menu_error_ = menu.status.detail;
     }
+  }
+  if (menu_ != nullptr && menu_actions_ != nullptr) {
+    MacMenuActions* actions = menu_actions_.get();
+    menu_->set_state_hook([actions](const std::string& command, bool* radio) {
+      if (radio != nullptr) *radio = actions->engine().is_radio(command);
+      return actions->checked(command);
+    });
+    menu_->set_click_hook([this](const std::string& command) {
+      if (menu_actions_ != nullptr) {
+        (void)menu_actions_->click(command, menu_action_target_);
+      }
+    });
   }
   if (menu_ != nullptr) {
     auto provider = std::make_shared<MacMenuProvider>(menu_.get(), &screen_);
@@ -363,6 +386,8 @@ Status MacShell::shutdown() {
     if (!released.ok()) result = released;
   }
   chain_.reset();
+  menu_.reset();
+  menu_actions_.reset();
   vm_.reset();
   initialized_ = false;
   return result;

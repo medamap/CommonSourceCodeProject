@@ -1,0 +1,99 @@
+#pragma once
+
+// The configuration of the menu of the Mac version.
+//
+// The menu of the emulator writes a part of the configuration of the core:
+// the fields of the radio groups and of the check items of the menu.  The
+// projection of this module holds exactly those fields, and it reads and
+// writes the file of the configuration of the machine (`{machine}.ini`) with
+// the section and key names of the configuration of the core, so that the
+// file of the machine is the file the core reads and writes.
+//
+// The fields the core does not persist (the power of the processor, the
+// full speed flag and the romaji to kana flag) stay in memory here, as
+// they do in the core.
+
+#include <cstdint>
+#include <string>
+
+#include "neo/menu.hpp"
+
+namespace neo::mac {
+
+// The configuration the menu of the Mac version writes.
+struct MacMenuConfig {
+  // The power of the processor: the index of the member of the group of the
+  // radio group of the control menu.
+  std::int32_t cpu_power = 0;
+  // True when the machine runs at the full speed.
+  bool full_speed = false;
+  // True when the virtual machine runs in the M1 read and write cycle.
+  bool drive_vm_in_opecode = true;
+  // True when the romaji to kana conversion is on.
+  bool romaji_to_kana = false;
+  // True when the scan lines of the machine are drawn.
+  bool scan_line = false;
+  // The sensitivity of the mouse: the index of the member of the radio
+  // group of the mouse.
+  std::int32_t mouse_sensitivity = 5;
+  // The filter of the screen: the value of the OSD of the Android build.
+  std::int32_t shader_type = 0;
+  // The dot of the filter of the screen: one when the dot is drawn.
+  std::int32_t shader_dot = 0;
+  // The superimposition of the filter of the screen.
+  std::int32_t shader_superimpose = 0;
+  // The margin of the top of the screen, in pixels.
+  std::int32_t screen_top_margin = 0;
+  // The margin of the bottom of the screen, in pixels.
+  std::int32_t screen_bottom_margin = 0;
+  // The size of the icons of the system of the screen: the index of the
+  // member of the radio group.
+  std::int32_t screen_vertical_system_iconsize = 6;
+  // The size of the icons of the files of the screen.
+  std::int32_t screen_horizontal_system_iconsize = 6;
+  // The size of the icons of the files of the screen.
+  std::int32_t screen_vertical_file_iconsize = 6;
+  // The size of the icons of the files of the screen.
+  std::int32_t screen_horizontal_file_iconsize = 6;
+  // True when the sound of the machine is on.
+  bool sound_on = true;
+  // The frequency of the sound: the index of the member of the radio group.
+  std::int32_t sound_frequency = 6;
+  // The latency of the sound: the index of the member of the radio group.
+  std::int32_t sound_latency = 1;
+  // True when the sound of the machine is rendered strictly.
+  bool sound_strict_rendering = true;
+};
+
+// The configuration of the menu as the port of the common layer.
+//
+// The port reads and writes the fields by the names of the fields of the
+// configuration of the core, as the table of the actions names them.
+class MacMenuConfigPort final : public neo::MenuConfigPort {
+ public:
+  explicit MacMenuConfigPort(MacMenuConfig* config) : config_(config) {}
+
+  bool read(const std::string& field, std::int32_t* value) const override;
+  bool write(const std::string& field, std::int32_t value) override;
+
+ private:
+  MacMenuConfig* config_ = nullptr;
+};
+
+// The path of the file of the configuration of the machine.
+//
+// The name of the file is the name of the machine and the suffix of the
+// core: `x1turbo.ini` for the machine `x1turbo`.
+std::string mac_menu_config_path(const std::string& directory,
+                                 const std::string& machine);
+
+// Reads the configuration of the machine from the file of the machine.
+//
+// A file that does not exist leaves the configuration as it is.  A file
+// that cannot be parsed is an error.
+neo::Status read_mac_menu_config(const std::string& path, MacMenuConfig* config);
+
+// Writes the configuration of the machine to the file of the machine.
+neo::Status write_mac_menu_config(const std::string& path, const MacMenuConfig& config);
+
+} // namespace neo::mac

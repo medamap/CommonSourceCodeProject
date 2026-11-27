@@ -98,6 +98,8 @@ struct MacMenuController::Impl {
   std::unordered_map<std::string, std::string> labels;
   // The kind of every node of the tree.
   std::unordered_map<std::string, neo::gui::MenuNodeKind> kinds;
+  // The command key of every node of the tree.
+  std::unordered_map<std::string, std::string> commands;
   // The index of the node of the tree that is the level that is open.
   std::vector<std::string> level_ids;
 };
@@ -137,6 +139,7 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
     controller->impl_->enabled[node.id] = node.enabled;
     controller->impl_->labels[node.id] = node.label;
     controller->impl_->kinds[node.id] = built[index].kind;
+    controller->impl_->commands[node.id] = node.command;
   }
   for (std::size_t index = 0; index < nodes.size(); ++index) {
     const MacMenuNodeData& node = nodes[index];
@@ -201,6 +204,19 @@ bool MacMenuController::open_popup(const std::string& id) {
   open_path_ = path;
   scroll_offset_ = 0;
   return true;
+}
+
+std::string MacMenuController::command_of(const std::string& id) const {
+  const auto found = impl_->commands.find(id);
+  if (found == impl_->commands.end()) return std::string();
+  return found->second;
+}
+
+void MacMenuController::activate(const std::string& id) {
+  if (!click_hook_) return;
+  const std::string command = command_of(id);
+  if (command.empty()) return;
+  click_hook_(command);
 }
 
 void MacMenuController::close_popup() {
@@ -272,6 +288,14 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     neo::gui::MenuStateEntry state;
     state.node_id = entry.first;
     state.state.enabled = entry.second;
+    if (state_hook_) {
+      const std::string command = command_of(entry.first);
+      if (!command.empty()) {
+        bool radio = false;
+        state.state.checked = state_hook_(command, &radio);
+        state.state.radio = radio;
+      }
+    }
     snapshot.entries.push_back(state);
   }
 
