@@ -37,6 +37,7 @@ namespace neo::gui {
 
 constexpr std::uint32_t kOverlayProgressThicknessEmu = 5;
 constexpr std::uint32_t kOverlayIconAtlasTilePx = 16;
+constexpr std::uint32_t kCanonicalIconTilePx = 64;
 
 // Canonical premultiplied RGBA8 colors (0xRRGGBBAA).
 constexpr PackedRgba8 kColorIconDimGray{0x4D4D4DFFu};       // RGB(0.3, 0.3, 0.3)
@@ -186,6 +187,9 @@ struct IconAtlasImage {
 
 // Generates the deterministic 16x16 per-icon coverage atlas (premultiplied RGBA8).
 IconAtlasImage build_icon_atlas();
+
+// Loads one tightly packed 64x64 image in premultiplied RGBA8.
+using IconAssetLoader = std::function<Result<ByteBuffer>(const char* filename)>;
 
 // ---------------------------------------------------------------------------
 // Composite & band layout (single snapshot shared by draw and hit-testing)
@@ -372,7 +376,10 @@ class IconsWallpaperController {
   std::size_t cancel_captures();
   std::size_t active_capture_count() const { return captures_.size(); }
 
-  // Procedural icon atlas image (upload once per backend generation).
+  // Replaces the atlas once all canonical images have been decoded.
+  Status load_icon_assets(const IconAssetLoader& load);
+
+  // Icon atlas image (upload once per backend generation).
   const IconAtlasImage& icon_atlas() const { return icon_atlas_; }
 
   // Emits a backend-neutral DrawList in z-order:

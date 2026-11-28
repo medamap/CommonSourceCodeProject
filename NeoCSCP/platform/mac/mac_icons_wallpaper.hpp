@@ -123,6 +123,7 @@ class MacIconsWallpaperLayer final : public IWsObjectHandler {
   IMacIconActionTarget* action_target_ = nullptr;
   std::vector<gui::OverlayActionEvent> action_history_;
 
+  bool icon_assets_loaded_ = false;
   Generation atlas_generation_ = 0;
   std::optional<TextureKey> atlas_texture_;
 

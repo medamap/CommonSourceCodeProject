@@ -2,10 +2,63 @@
 
 #include "osd_screen.hpp"
 
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
+
+#include <filesystem>
+#include <limits.h>
 #include <utility>
 
 namespace neo::mac {
 namespace {
+
+constexpr auto kIconSize = gui::kCanonicalIconTilePx;
+
+std::filesystem::path icon_assets_directory() {
+  const auto bundle = CFBundleGetMainBundle();
+  if (bundle != nullptr) {
+    const auto url = CFBundleCopyResourceURL(bundle, CFSTR("exit"), CFSTR("png"),
+                                             CFSTR("icons"));
+    if (url != nullptr) {
+      UInt8 path[PATH_MAX];
+      const bool resolved = CFURLGetFileSystemRepresentation(url, true, path, sizeof(path));
+      CFRelease(url);
+      if (resolved) return std::filesystem::path(reinterpret_cast<const char*>(path)).parent_path();
+    }
+  }
+  return "persistent/icons";
+}
+
+Result<ByteBuffer> load_icon_png(const std::filesystem::path& path) {
+  auto provider = CGDataProviderCreateWithFilename(path.c_str());
+  if (provider == nullptr) {
+    return {{Status::Unavailable, "cannot read icon PNG: " + path.string()}, std::nullopt};
+  }
+  auto image = CGImageCreateWithPNGDataProvider(provider, nullptr, false, kCGRenderingIntentDefault);
+  CGDataProviderRelease(provider);
+  if (image == nullptr) {
+    return {{Status::InvalidArgument, "cannot decode icon PNG: " + path.string()}, std::nullopt};
+  }
+  if (CGImageGetWidth(image) != kIconSize || CGImageGetHeight(image) != kIconSize) {
+    CGImageRelease(image);
+    return {{Status::InvalidArgument, "expected a 64x64 icon PNG: " + path.string()}, std::nullopt};
+  }
+  ByteBuffer pixels(kIconSize * kIconSize * 4);
+  auto rgb = CGColorSpaceCreateDeviceRGB();
+  auto context = CGBitmapContextCreate(pixels.data(), kIconSize, kIconSize, 8,
+                                      kIconSize * 4, rgb,
+                                      kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+  CGColorSpaceRelease(rgb);
+  if (context == nullptr) {
+    CGImageRelease(image);
+    return {{Status::Unavailable, "cannot allocate icon decode context"}, std::nullopt};
+  }
+  CGContextSetBlendMode(context, kCGBlendModeCopy);
+  CGContextDrawImage(context, CGRectMake(0, 0, kIconSize, kIconSize), image);
+  CGContextRelease(context);
+  CGImageRelease(image);
+  return {Status{}, std::move(pixels)};
+}
 
 gui::OverlayOrientationLock to_overlay_lock(MacOrientationLock lock) {
   switch (lock) {
@@ -31,6 +84,15 @@ gui::OverlayPointerPhase to_overlay_phase(MacPointerPhase phase) {
 
 Status MacIconsWallpaperLayer::configure_machine(
     const gui::MachineIconCapabilities& capabilities) {
+  if (!icon_assets_loaded_) {
+    const auto directory = icon_assets_directory();
+    const auto loaded = controller_.load_icon_assets([&](const char* filename) {
+      return load_icon_png(directory / filename);
+    });
+    if (!loaded.ok()) return loaded;
+    icon_assets_loaded_ = true;
+    reset_gpu_textures();
+  }
   return controller_.configure_machine(capabilities);
 }
 

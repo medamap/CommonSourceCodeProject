@@ -432,6 +432,54 @@ IconAtlasImage build_icon_atlas() {
   return atlas;
 }
 
+Status IconsWallpaperController::load_icon_assets(const IconAssetLoader& load) {
+  // Indexed by SystemIconKind followed by MediaIconKind. The Android lookup
+  // uses different numeric IDs, so match by kind here.
+  constexpr std::array<const char*, kTotalAtlasTiles> filenames{
+      "exit.png", "reset.png", "keyboard.png", "joystick.png", "mouse.png",
+      "sound.png", "wallpaper.png", "screenshot.png", "midi.png", "blindness.png",
+      "pcg.png", "config.png",
+      "floppy.png", "hdd.png", "cd.png", "qd.png", "tape.png", "cart.png",
+      "bubble.png", "binary.png", nullptr, nullptr};
+
+  IconAtlasImage atlas;
+  atlas.tile_px = kCanonicalIconTilePx;
+  atlas.width = kTotalAtlasTiles * atlas.tile_px;
+  atlas.height = atlas.tile_px;
+  atlas.premultiplied_rgba8.resize(static_cast<std::size_t>(atlas.width) * atlas.height * 4);
+  const IconAtlasImage fallback = build_icon_atlas();
+  for (std::size_t tile = 0; tile < filenames.size(); ++tile) {
+    ByteBuffer pixels;
+    if (filenames[tile] != nullptr) {
+      auto decoded = load(filenames[tile]);
+      if (!decoded.status.ok()) return decoded.status;
+      if (!decoded.value || decoded.value->size() != atlas.tile_px * atlas.tile_px * 4) {
+        return make_status(Status::InvalidArgument, "invalid icon tile dimensions");
+      }
+      pixels = std::move(*decoded.value);
+    }
+    for (std::size_t y = 0; y < atlas.tile_px; ++y) {
+      for (std::size_t x = 0; x < atlas.tile_px; ++x) {
+        std::uint8_t coverage;
+        if (filenames[tile] != nullptr) {
+          // The glyph renderer uses alpha as coverage. Premultiplied gray
+          // keeps PNG shading as well as the alpha at antialiased edges.
+          coverage = pixels[(y * atlas.tile_px + x) * 4];
+        } else {
+          // MemoryCard and LaserDisc have no Android artwork.
+          const auto fx = tile * fallback.tile_px + x * fallback.tile_px / atlas.tile_px;
+          const auto fy = y * fallback.tile_px / atlas.tile_px;
+          coverage = fallback.premultiplied_rgba8[(fy * fallback.width + fx) * 4 + 3];
+        }
+        const auto offset = (y * atlas.width + tile * atlas.tile_px + x) * 4;
+        std::fill_n(atlas.premultiplied_rgba8.data() + offset, 4, coverage);
+      }
+    }
+  }
+  icon_atlas_ = std::move(atlas);
+  return Status{};
+}
+
 // ---------------------------------------------------------------------------
 // IconsWallpaperController
 // ---------------------------------------------------------------------------
