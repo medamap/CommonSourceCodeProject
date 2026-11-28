@@ -14,6 +14,7 @@
 #include "mac_state.hpp"
 #include "mac_step.hpp"
 #include "mac_vm.hpp"
+#include "osd_sound.hpp"
 #include "neo/render.hpp"
 
 #include <cstdint>
@@ -78,6 +79,10 @@ struct MacShellOptions {
   // Optional. The hooks of the step boundary. The hooks are called at the
   // opening and at the closing of every frame boundary.
   IMacStepHooks* hooks = nullptr;
+
+  // Optional. Overrides the audio output device used by MacSound (when null,
+  // MacShell obtains the registered CoreAudio device via create_mac_audio_device()).
+  IAudioDevice* audio_device = nullptr;
 };
 
 // Reads the options of the shell from the command line.
@@ -329,6 +334,17 @@ class MacShell {
   IMacVmMedia* vm_media() { return vm_media_; }
   const IMacVmMedia* vm_media() const { return vm_media_; }
 
+  // Access to the wired Mac sound layer (TEM-0134).
+  IMacSound* sound() { return sound_.get(); }
+  const IMacSound* sound() const { return sound_.get(); }
+  bool sound_streaming() const;
+  bool sound_muted() const { return sound_muted_; }
+  void set_sound_muted(bool muted);
+  bool toggle_sound_muted();
+  SoundMetrics sound_metrics() const;
+  const std::string& sound_error() const { return sound_error_; }
+  std::string sound_summary() const;
+
   // Enables or reconfigures TEM-0095 control-plane inbox and outbox foundation
   // (swappable transport, contract-level sync, 9 dump commands, debugger core).
   // Auto-enabled during initialize().
@@ -421,6 +437,11 @@ class MacShell {
   IMacVmSemantic* vm_semantic_ = nullptr;
   IMacVmControl* vm_control_ = nullptr;
   IMacVmMedia* vm_media_ = nullptr;
+  IMacVmSound* vm_sound_ = nullptr;
+  std::unique_ptr<IAudioDevice> owned_audio_device_;
+  std::unique_ptr<IMacSound> sound_;
+  bool sound_muted_ = false;
+  std::string sound_error_;
   std::string machine_ini_path_;
   std::unique_ptr<MacRenderSwitch> chain_;
   std::unique_ptr<MacStepper> stepper_;

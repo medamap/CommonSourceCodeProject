@@ -401,6 +401,9 @@ MacMainHost::~MacMainHost() {
     state.cv_display_link = nullptr;
   }
 #pragma clang diagnostic pop
+  if (state.shell != nullptr) {
+    (void)state.shell->shutdown();
+  }
   if (state.window != nil) {
     [state.window setDelegate:nil];
     if ([state.window isVisible]) {
@@ -965,6 +968,21 @@ std::string MacMainHost::render_backend_summary() const {
   return shell != nullptr ? shell->render_backend_summary() : std::string("active=Direct requested=auto source=auto fallback_reasons=0");
 }
 
+bool MacMainHost::sound_streaming() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr && shell->sound_streaming();
+}
+
+SoundMetrics MacMainHost::sound_metrics() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->sound_metrics() : SoundMetrics{};
+}
+
+std::string MacMainHost::sound_summary() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->sound_summary() : std::string("wired=false streaming=false muted=false");
+}
+
 double MacMainHost::display_refresh_hz() const {
   NSScreen* screen = impl_->state.window != nil ? impl_->state.window.screen : [NSScreen mainScreen];
   if (screen == nil) screen = [NSScreen mainScreen];
@@ -1180,6 +1198,8 @@ int main(int argc, char** argv) {
   }
   std::printf("mac_main: render_backend %s\n",
               (*host.value)->render_backend_summary().c_str());
+  std::printf("mac_main: sound %s\n",
+              (*host.value)->sound_summary().c_str());
   std::fflush(stdout);
   const neo::Status opened = (*host.value)->open_window();
   if (!opened.ok()) {

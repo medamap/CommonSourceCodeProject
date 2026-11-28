@@ -4,6 +4,7 @@
 
 #include <AudioToolbox/AudioToolbox.h>
 
+#include <atomic>
 #include <cstring>
 #include <vector>
 
@@ -96,29 +97,48 @@ class CoreAudioDevice final : public IAudioDevice {
       s.detail = "device is not open";
       return s;
     }
-    if (running_) return status_from_osstatus(kQueueOk, "already running");
-    for (AudioQueueBufferRef buffer : buffers_) {
-      buffer->mAudioDataByteSize = buffer_bytes_;
+    if (running_.load(std::memory_order_acquire)) {
+      return status_from_osstatus(kQueueOk, "already running");
     }
-    OSStatus code = AudioQueueEnqueueBuffer(queue_, buffers_.front(), 0, nullptr);
-    if (code != kQueueOk) return status_from_osstatus(code, "AudioQueueEnqueueBuffer failed");
-    code = AudioQueueStart(queue_, nullptr);
-    if (code != kQueueOk) return status_from_osstatus(code, "AudioQueueStart failed");
-    running_ = true;
+    running_.store(true, std::memory_order_release);
+    for (AudioQueueBufferRef buffer : buffers_) {
+      buffer->mAudioDataByteSize = static_cast<UInt32>(buffer_bytes_);
+      const std::uint32_t frames = static_cast<std::uint32_t>(buffer_bytes_ / 4u);
+      auto* samples = static_cast<std::int16_t*>(buffer->mAudioData);
+      if (sink_ != nullptr) {
+        sink_->pull_sound(samples, frames);
+      } else {
+        std::memset(samples, 0, buffer_bytes_);
+      }
+      OSStatus code = AudioQueueEnqueueBuffer(queue_, buffer, 0, nullptr);
+      if (code != kQueueOk) {
+        running_.store(false, std::memory_order_release);
+        AudioQueueStop(queue_, true);
+        return status_from_osstatus(code, "AudioQueueEnqueueBuffer failed");
+      }
+    }
+    OSStatus code = AudioQueueStart(queue_, nullptr);
+    if (code != kQueueOk) {
+      running_.store(false, std::memory_order_release);
+      AudioQueueStop(queue_, true);
+      return status_from_osstatus(code, "AudioQueueStart failed");
+    }
     return status_from_osstatus(kQueueOk, "started");
   }
 
   Status stop() override {
-    if (queue_ == nullptr || !running_) return status_from_osstatus(kQueueOk, "not running");
+    if (queue_ == nullptr || !running_.load(std::memory_order_acquire)) {
+      return status_from_osstatus(kQueueOk, "not running");
+    }
+    running_.store(false, std::memory_order_release);
     OSStatus code = AudioQueueStop(queue_, true);
-    running_ = false;
     return status_from_osstatus(code, "stopped");
   }
 
   void close() override {
     if (queue_ == nullptr) return;
+    running_.store(false, std::memory_order_release);
     AudioQueueStop(queue_, true);
-    running_ = false;
     AudioQueueDispose(queue_, true);
     queue_ = nullptr;
     buffers_.clear();
@@ -126,20 +146,23 @@ class CoreAudioDevice final : public IAudioDevice {
     frames_per_buffer_ = 0;
   }
 
-  bool running() const override { return running_; }
+  bool running() const override { return running_.load(std::memory_order_acquire); }
 
  private:
   static void callback(void* user_data, AudioQueueRef queue, AudioQueueBufferRef buffer) {
     (void)queue;
     auto* self = static_cast<CoreAudioDevice*>(user_data);
     if (self == nullptr || self->sink_ == nullptr || buffer == nullptr) return;
+    if (!self->running_.load(std::memory_order_acquire) || self->queue_ == nullptr) return;
 
     const std::uint32_t frames = static_cast<std::uint32_t>(buffer->mAudioDataByteSize / 4u);
     auto* samples = static_cast<std::int16_t*>(buffer->mAudioData);
     // The sink fills the whole buffer; missing frames are silence.
     self->sink_->pull_sound(samples, frames);
     buffer->mAudioDataByteSize = static_cast<UInt32>(frames * 4u);
-    AudioQueueEnqueueBuffer(self->queue_, buffer, 0, nullptr);
+    if (self->running_.load(std::memory_order_acquire) && self->queue_ != nullptr) {
+      AudioQueueEnqueueBuffer(self->queue_, buffer, 0, nullptr);
+    }
   }
 
   ISoundSink* sink_ = nullptr;
@@ -147,8 +170,16 @@ class CoreAudioDevice final : public IAudioDevice {
   std::vector<AudioQueueBufferRef> buffers_;
   std::size_t buffer_bytes_ = 0;
   std::uint32_t frames_per_buffer_ = 0;
-  bool running_ = false;
+  std::atomic<bool> running_{false};
 };
+
+struct MacCoreAudioDeviceAutoRegistrar {
+  MacCoreAudioDeviceAutoRegistrar() {
+    register_mac_audio_device_factory([]() { return create_coreaudio_device(); });
+  }
+};
+
+const MacCoreAudioDeviceAutoRegistrar kMacCoreAudioDeviceAutoRegistrar{};
 
 } // namespace
 

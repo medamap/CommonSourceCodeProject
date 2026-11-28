@@ -2,6 +2,7 @@
 
 #include "mac_switch.hpp"
 #include "osd_screen.hpp"
+#include "osd_sound.hpp"
 #include "neo/media.hpp"
 #include "neo/render.hpp"
 #include "neo/semantic.hpp"
@@ -238,6 +239,27 @@ class IMacVmMedia {
     (void)slot;
     return MacVmMediaActivity{};
   }
+};
+
+// Optional sound source capability of a Mac VM backend (TEM-0134).
+//
+// Backends that wrap the core EMU (such as MacX1Vm) implement this interface
+// alongside IMacVm so MacShell can wire MacSound + CoreAudioDevice to the live
+// core VM audio path without coupling shell translation units to core headers.
+class IMacVmSound {
+ public:
+  virtual ~IMacVmSound() = default;
+
+  // Producer that pulls S16LE stereo PCM from the core VM (vm->create_sound).
+  virtual ISoundSource* sound_source() = 0;
+
+  // Core audio sample rate in Hz (e.g. 48000) and chunk size in stereo frames.
+  virtual std::uint32_t sound_sample_rate() const = 0;
+  virtual std::uint32_t sound_chunk_frames() const = 0;
+
+  // Connects or detaches the shell's MacSound sink from the core OSD sound
+  // callbacks (OSD::update_sound). Pass nullptr before destroying the sink.
+  virtual void attach_sound_sink(IMacSound* sound) = 0;
 };
 
 // Sets or reads the `{machine}.ini` path used by the VM backend when the shell

@@ -48,9 +48,9 @@ Status MacSound::initialize(const SoundConfig& config) {
     return status(neo::Status::InvalidArgument, "device buffer frames is zero");
 
   config_ = config;
-  volume_left_db_ = clamp_db(config.volume_left_db);
-  volume_right_db_ = clamp_db(config.volume_right_db);
-  muted_ = config.muted;
+  volume_left_db_.store(clamp_db(config.volume_left_db), std::memory_order_relaxed);
+  volume_right_db_.store(clamp_db(config.volume_right_db), std::memory_order_relaxed);
+  muted_.store(config.muted, std::memory_order_relaxed);
 
   Status ring = allocate_ring();
   if (!ring.ok()) return ring;
@@ -70,6 +70,10 @@ Status MacSound::initialize(const SoundConfig& config) {
 
   metrics_ = SoundMetrics{};
   metrics_.capacity_frames = capacity_frames_;
+  callbacks_.store(0, std::memory_order_relaxed);
+  frames_read_.store(0, std::memory_order_relaxed);
+  underrun_frames_.store(0, std::memory_order_relaxed);
+  muted_frames_.store(0, std::memory_order_relaxed);
   initialized_ = true;
 
   // The stream is not started here. It is started when the prebuffer is
@@ -82,8 +86,8 @@ Status MacSound::allocate_ring() {
   if (config_.prebuffer_frames == 0) prebuffer_frames_ = capacity_frames_ / 4u;
   else prebuffer_frames_ = std::min(config_.prebuffer_frames, capacity_frames_ / 2u);
   ring_.assign(static_cast<std::size_t>(capacity_frames_) * 2u, 0);
-  write_samples_ = 0;
-  read_samples_ = 0;
+  write_samples_.store(0, std::memory_order_relaxed);
+  read_samples_.store(0, std::memory_order_relaxed);
   return ok_status();
 }
 
@@ -96,8 +100,8 @@ Status MacSound::release() {
   ring_.clear();
   capacity_frames_ = 0;
   prebuffer_frames_ = 0;
-  write_samples_ = 0;
-  read_samples_ = 0;
+  write_samples_.store(0, std::memory_order_relaxed);
+  read_samples_.store(0, std::memory_order_relaxed);
   initialized_ = false;
   stopped_by_user_ = false;
   return ok_status();
@@ -109,7 +113,9 @@ void MacSound::update_sound(int* extra_frames) {
   if (config_.device == nullptr) return;
   if (stopped_by_user_) return;
 
-  const std::uint64_t pending_samples = write_samples_ - read_samples_;
+  const std::uint64_t write_pos = write_samples_.load(std::memory_order_relaxed);
+  const std::uint64_t read_pos = read_samples_.load(std::memory_order_acquire);
+  const std::uint64_t pending_samples = write_pos - read_pos;
   const std::uint64_t free_samples = ring_.size() - pending_samples;
   const std::uint64_t chunk_samples = static_cast<std::uint64_t>(config_.chunk_frames) * 2u;
 
@@ -129,21 +135,31 @@ void MacSound::update_sound(int* extra_frames) {
 
   if (produced <= 0) return;
 
+  std::uint64_t non_zero = 0;
+  for (int f = 0; f < produced; ++f) {
+    if (chunk[static_cast<std::size_t>(f) * 2u] != 0 ||
+        chunk[static_cast<std::size_t>(f) * 2u + 1u] != 0) {
+      ++non_zero;
+    }
+  }
+
   const std::size_t samples = static_cast<std::size_t>(produced) * 2u;
-  const std::size_t offset = static_cast<std::size_t>(write_samples_ % ring_.size());
+  const std::size_t offset = static_cast<std::size_t>(write_pos % ring_.size());
   const std::size_t first = std::min(samples, ring_.size() - offset);
   std::memcpy(ring_.data() + offset, chunk.data(), first * sizeof(std::int16_t));
   if (first < samples) {
     std::memcpy(ring_.data(), chunk.data() + first, (samples - first) * sizeof(std::int16_t));
   }
-  write_samples_ += samples;
+  const std::uint64_t new_write = write_pos + samples;
+  write_samples_.store(new_write, std::memory_order_release);
   ++metrics_.updates;
   metrics_.frames_written += static_cast<std::uint64_t>(produced);
+  metrics_.non_zero_frames += non_zero;
 
   // The stream starts once the prebuffer is filled. A stream that was stopped
   // on purpose is not restarted behind the caller's back.
   if (!config_.device->running() && !stopped_by_user_ &&
-      (write_samples_ - read_samples_) / 2u >= prebuffer_frames_) {
+      (new_write - read_samples_.load(std::memory_order_acquire)) / 2u >= prebuffer_frames_) {
     const Status started = config_.device->start();
     if (started.ok()) {
       ++metrics_.audio_epoch;
@@ -153,7 +169,7 @@ void MacSound::update_sound(int* extra_frames) {
   }
 }
 
-void MacSound::mute_sound() { muted_ = true; }
+void MacSound::mute_sound() { muted_.store(true, std::memory_order_relaxed); }
 
 bool MacSound::streaming() const {
   return initialized_ && config_.device != nullptr && config_.device->running();
@@ -179,15 +195,21 @@ Status MacSound::start_sound() {
 }
 
 void MacSound::set_volume_db(int left_db, int right_db) {
-  volume_left_db_ = clamp_db(left_db);
-  volume_right_db_ = clamp_db(right_db);
+  volume_left_db_.store(clamp_db(left_db), std::memory_order_relaxed);
+  volume_right_db_.store(clamp_db(right_db), std::memory_order_relaxed);
 }
 
-void MacSound::set_muted(bool muted) { muted_ = muted; }
+void MacSound::set_muted(bool muted) { muted_.store(muted, std::memory_order_relaxed); }
 
 SoundMetrics MacSound::metrics() const {
   SoundMetrics result = metrics_;
-  const std::uint64_t pending_samples = write_samples_ - read_samples_;
+  const std::uint64_t write_pos = write_samples_.load(std::memory_order_acquire);
+  const std::uint64_t read_pos = read_samples_.load(std::memory_order_acquire);
+  const std::uint64_t pending_samples = write_pos >= read_pos ? (write_pos - read_pos) : 0u;
+  result.callbacks = callbacks_.load(std::memory_order_relaxed);
+  result.frames_read = frames_read_.load(std::memory_order_relaxed);
+  result.underrun_frames = underrun_frames_.load(std::memory_order_relaxed);
+  result.muted_frames = muted_frames_.load(std::memory_order_relaxed);
   result.pending_frames = static_cast<std::uint32_t>(pending_samples / 2u);
   result.capacity_frames = capacity_frames_;
   result.audio_epoch = metrics_.audio_epoch;
@@ -195,8 +217,8 @@ SoundMetrics MacSound::metrics() const {
 }
 
 void MacSound::apply_gain(const std::int16_t* in, std::int16_t* out, std::uint32_t frames) const {
-  const float left = gain_of_db(volume_left_db_);
-  const float right = gain_of_db(volume_right_db_);
+  const float left = gain_of_db(volume_left_db_.load(std::memory_order_relaxed));
+  const float right = gain_of_db(volume_right_db_.load(std::memory_order_relaxed));
   for (std::uint32_t frame = 0; frame < frames; ++frame) {
     out[frame * 2] = static_cast<std::int16_t>(std::lround(in[frame * 2] * left));
     out[frame * 2 + 1] = static_cast<std::int16_t>(std::lround(in[frame * 2 + 1] * right));
@@ -205,35 +227,42 @@ void MacSound::apply_gain(const std::int16_t* in, std::int16_t* out, std::uint32
 
 std::uint32_t MacSound::pull_sound(std::int16_t* out, std::uint32_t frames) {
   if (out == nullptr || frames == 0) return 0;
+  callbacks_.fetch_add(1u, std::memory_order_relaxed);
   if (ring_.empty()) {
     std::memset(out, 0, static_cast<std::size_t>(frames) * 2u * sizeof(std::int16_t));
+    if (muted_.load(std::memory_order_relaxed)) {
+      muted_frames_.fetch_add(frames, std::memory_order_relaxed);
+    }
     return frames;
   }
 
-  const std::uint64_t pending_samples = write_samples_ - read_samples_;
+  const std::uint64_t write_pos = write_samples_.load(std::memory_order_acquire);
+  const std::uint64_t read_pos = read_samples_.load(std::memory_order_relaxed);
+  const std::uint64_t pending_samples = write_pos >= read_pos ? (write_pos - read_pos) : 0u;
   const std::uint64_t wanted = static_cast<std::uint64_t>(frames) * 2u;
   const std::uint64_t available = std::min(pending_samples, wanted);
 
   if (available > 0) {
-    const std::size_t offset = static_cast<std::size_t>(read_samples_ % ring_.size());
+    const std::size_t offset = static_cast<std::size_t>(read_pos % ring_.size());
     const std::size_t first = static_cast<std::size_t>(std::min<std::uint64_t>(available, ring_.size() - offset));
     std::memcpy(out, ring_.data() + offset, first * sizeof(std::int16_t));
     if (first < available) {
       std::memcpy(out + first, ring_.data(), (available - first) * sizeof(std::int16_t));
     }
-    read_samples_ += available;
-    metrics_.frames_read += available / 2u;
+    read_samples_.store(read_pos + available, std::memory_order_release);
+    frames_read_.fetch_add(available / 2u, std::memory_order_relaxed);
   }
 
   if (available < wanted) {
     // Underrun: the missing frames are silence, never uninitialised memory.
-    metrics_.underrun_frames += static_cast<std::uint64_t>((wanted - available) / 2u);
+    underrun_frames_.fetch_add(static_cast<std::uint64_t>((wanted - available) / 2u),
+                               std::memory_order_relaxed);
     std::memset(out + available, 0, static_cast<std::size_t>(wanted - available) * sizeof(std::int16_t));
   }
 
-  if (muted_) {
+  if (muted_.load(std::memory_order_relaxed)) {
     std::memset(out, 0, static_cast<std::size_t>(wanted) * sizeof(std::int16_t));
-    metrics_.muted_frames += frames;
+    muted_frames_.fetch_add(frames, std::memory_order_relaxed);
   } else if (available > 0) {
     // The gain is applied in the consumer so that a volume or mute change is
     // audible on the audio that is already queued.
@@ -242,5 +271,19 @@ std::uint32_t MacSound::pull_sound(std::int16_t* out, std::uint32_t frames) {
 
   return frames;
 }
+
+namespace {
+
+struct MacSoundAutoRegistrar {
+  MacSoundAutoRegistrar() {
+    register_mac_sound_factory([]() -> std::unique_ptr<IMacSound> {
+      return std::unique_ptr<IMacSound>(new MacSound());
+    });
+  }
+};
+
+const MacSoundAutoRegistrar kMacSoundAutoRegistrar{};
+
+} // namespace
 
 } // namespace neo::mac

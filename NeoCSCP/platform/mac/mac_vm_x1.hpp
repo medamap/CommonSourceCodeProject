@@ -48,7 +48,8 @@ class MacX1Vm final : public IMacVm,
                       public IMacVmMemory,
                       public IMacVmControl,
                       public IMacVmSemantic,
-                      public IMacVmMedia {
+                      public IMacVmMedia,
+                      public IMacVmSound {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -115,6 +116,13 @@ class MacX1Vm final : public IMacVm,
   const media::IMediaPort* media_port() const override;
   MacVmMediaActivity query_media_activity(media::MediaKind kind,
                                           std::uint32_t slot) const override;
+
+  // Sound source wired to core VM_TEMPLATE::create_sound and OSD::update_sound
+  // without modifying protected core code (TEM-0134).
+  ISoundSource* sound_source() override;
+  std::uint32_t sound_sample_rate() const override;
+  std::uint32_t sound_chunk_frames() const override;
+  void attach_sound_sink(IMacSound* sound) override;
 
   // Read-only core media probes for verification and diagnostics.
   bool is_floppy_disk_inserted(int drv) const;

@@ -597,6 +597,42 @@ class MacX1MediaPort final : public media::IMediaPort {
   std::map<SlotKey, TrackedSlot> tracked_;
 };
 
+// Bridges core VM_TEMPLATE::create_sound into MacSound's ISoundSource without
+// exposing core headers to MacShell (TEM-0134).
+class MacX1SoundSource final : public ISoundSource {
+ public:
+  MacX1SoundSource(EMU* emu, OSD* osd) : emu_(emu), osd_(osd) {}
+
+  int fill_sound(std::int16_t* out, int frames, int* extra_frames) override {
+    if (extra_frames != nullptr) *extra_frames = 0;
+    if (emu_ == nullptr || emu_->get_vm() == nullptr || osd_ == nullptr ||
+        out == nullptr || frames <= 0) {
+      return 0;
+    }
+    int extra = 0;
+    uint16_t* raw = emu_->get_vm()->create_sound(&extra);
+    if (extra_frames != nullptr) *extra_frames = extra;
+    if (raw == nullptr) return 0;
+
+    const int osd_samples = osd_->get_sound_samples();
+    const int produced = (osd_samples > 0 && osd_samples < frames) ? osd_samples : frames;
+    if (produced <= 0) return 0;
+    std::memcpy(out, raw, static_cast<std::size_t>(produced) * 2u * sizeof(std::int16_t));
+    return produced;
+  }
+
+ private:
+  EMU* emu_ = nullptr;
+  OSD* osd_ = nullptr;
+};
+
+void on_core_osd_update_sound(void* user_data, int* extra_frames) {
+  auto* sound = static_cast<IMacSound*>(user_data);
+  if (sound != nullptr) {
+    sound->update_sound(extra_frames);
+  }
+}
+
 } // namespace
 
 struct MacX1Vm::Impl {
@@ -614,11 +650,16 @@ struct MacX1Vm::Impl {
   std::uint64_t reset_count = 0;
   VmTemplateDeviceCatalog device_catalog{};
   std::unique_ptr<MacX1MediaPort> media_port;
+  std::unique_ptr<MacX1SoundSource> sound_source;
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
 
-MacX1Vm::~MacX1Vm() = default;
+MacX1Vm::~MacX1Vm() {
+  if (impl_ && impl_->osd != nullptr) {
+    impl_->osd->set_sound_hooks(nullptr, nullptr, nullptr, nullptr);
+  }
+}
 
 Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   std::string home = options.rom_home;
@@ -659,6 +700,8 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
         Status{Status::Unsupported, "the core VM has no OSD to draw into"},
         std::nullopt};
   }
+  vm->impl_->sound_source.reset(
+      new MacX1SoundSource(vm->impl_->emu.get(), vm->impl_->osd));
   vm->impl_->device = vm->impl_->emu->get_vm()->device_name();
   (void)vm->impl_->device_catalog.collect_from_vm(
       vm->impl_->emu->get_vm(),
@@ -1037,6 +1080,38 @@ std::uint32_t MacX1Vm::event_clock() const {
 
 int MacX1Vm::emu_sound_rate() const {
   return impl_->emu != nullptr ? impl_->emu->get_sound_rate() : 0;
+}
+
+ISoundSource* MacX1Vm::sound_source() {
+  return impl_->sound_source.get();
+}
+
+std::uint32_t MacX1Vm::sound_sample_rate() const {
+  const int rate = impl_->emu != nullptr ? impl_->emu->get_sound_rate() : 0;
+  if (rate > 0) return static_cast<std::uint32_t>(rate);
+  if (impl_->osd != nullptr && impl_->osd->get_sound_rate() > 0) {
+    return static_cast<std::uint32_t>(impl_->osd->get_sound_rate());
+  }
+  return 48000u;
+}
+
+std::uint32_t MacX1Vm::sound_chunk_frames() const {
+  if (impl_->osd != nullptr && impl_->osd->get_sound_samples() > 0) {
+    return static_cast<std::uint32_t>(impl_->osd->get_sound_samples());
+  }
+  return 1024u;
+}
+
+void MacX1Vm::attach_sound_sink(IMacSound* sound) {
+  if (impl_->osd == nullptr) return;
+  if (sound == nullptr) {
+    impl_->osd->set_sound_hooks(nullptr, nullptr, nullptr, nullptr);
+  } else {
+    // Match Android semantics (src/emu.cpp:1606): only update_sound pulls PCM
+    // from the core, while mute and lifecycle stop/start are controlled by the
+    // shell and SOUND icon rather than permanently latched by core reset/config.
+    impl_->osd->set_sound_hooks(sound, &on_core_osd_update_sound, nullptr, nullptr);
+  }
 }
 
 std::string MacX1Vm::config_name() const { return std::string(CONFIG_NAME); }

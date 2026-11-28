@@ -70,6 +70,10 @@ OSD::OSD()
       vm_screen_buffer_height(0),
       sound_rate(0),
       sound_samples(0),
+      sound_hook_user_data_(nullptr),
+      sound_update_hook_(nullptr),
+      sound_mute_hook_(nullptr),
+      sound_stop_hook_(nullptr),
       screen_skip_line(false),
       now_record_video(false),
       now_record_sound(false),
@@ -99,6 +103,10 @@ void OSD::initialize(int rate, int samples) {
 }
 
 void OSD::release() {
+  sound_hook_user_data_ = nullptr;
+  sound_update_hook_ = nullptr;
+  sound_mute_hook_ = nullptr;
+  sound_stop_hook_ = nullptr;
   if (vm_screen_buffer != nullptr) {
     std::free(vm_screen_buffer);
     vm_screen_buffer = nullptr;
@@ -306,13 +314,34 @@ void OSD::stop_record_sound() { now_record_sound = false; }
 void OSD::restart_record_sound() {}
 
 
-void OSD::update_sound(int* extra_frames) {
-  if (extra_frames != nullptr) *extra_frames = 0;
+void OSD::set_sound_hooks(void* user_data,
+                          void (*on_update)(void* user_data, int* extra_frames),
+                          void (*on_mute)(void* user_data),
+                          void (*on_stop)(void* user_data)) {
+  sound_hook_user_data_ = user_data;
+  sound_update_hook_ = on_update;
+  sound_mute_hook_ = on_mute;
+  sound_stop_hook_ = on_stop;
 }
 
-void OSD::mute_sound() {}
+void OSD::update_sound(int* extra_frames) {
+  if (extra_frames != nullptr) *extra_frames = 0;
+  if (sound_update_hook_ != nullptr) {
+    sound_update_hook_(sound_hook_user_data_, extra_frames);
+  }
+}
 
-void OSD::stop_sound() {}
+void OSD::mute_sound() {
+  if (sound_mute_hook_ != nullptr) {
+    sound_mute_hook_(sound_hook_user_data_);
+  }
+}
+
+void OSD::stop_sound() {
+  if (sound_stop_hook_ != nullptr) {
+    sound_stop_hook_(sound_hook_user_data_);
+  }
+}
 
 void OSD::create_bitmap(bitmap_t* bitmap, int width, int height) {
   if (bitmap == nullptr) return;

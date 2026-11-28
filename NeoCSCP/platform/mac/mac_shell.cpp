@@ -319,10 +319,7 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         break;
       }
       case gui::SystemIconKind::Sound: {
-        sound_on_ = !sound_on_;
-        if (MacIconsWallpaperLayer* layer = shell_->icons_wallpaper()) {
-          (void)layer->set_system_toggle(gui::SystemIconKind::Sound, sound_on_);
-        }
+        (void)shell_->toggle_sound_muted();
         break;
       }
       case gui::SystemIconKind::Exit:
@@ -335,7 +332,6 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
 
  private:
   MacShell* shell_ = nullptr;
-  bool sound_on_ = true;
 };
 
 // Bridges IMacVmMedia::query_media_activity into MacMediaController's
@@ -670,6 +666,51 @@ std::string MacShell::render_backend_summary() const {
   return oss.str();
 }
 
+bool MacShell::sound_streaming() const {
+  return sound_ != nullptr && sound_->streaming();
+}
+
+void MacShell::set_sound_muted(bool muted) {
+  sound_muted_ = muted;
+  if (sound_ != nullptr) {
+    sound_->set_muted(muted);
+  }
+  if (icons_wallpaper_ != nullptr) {
+    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Sound, !muted);
+  }
+  mark_visual_dirty();
+}
+
+bool MacShell::toggle_sound_muted() {
+  set_sound_muted(!sound_muted_);
+  return sound_muted_;
+}
+
+SoundMetrics MacShell::sound_metrics() const {
+  return sound_ != nullptr ? sound_->metrics() : SoundMetrics{};
+}
+
+std::string MacShell::sound_summary() const {
+  std::ostringstream oss;
+  const SoundMetrics m = sound_metrics();
+  oss << "wired=" << (sound_ != nullptr ? "true" : "false")
+      << " streaming=" << (sound_streaming() ? "true" : "false")
+      << " muted=" << (sound_muted_ ? "true" : "false")
+      << " sample_rate=" << (vm_sound_ != nullptr ? vm_sound_->sound_sample_rate() : 0u)
+      << " chunk_frames=" << (vm_sound_ != nullptr ? vm_sound_->sound_chunk_frames() : 0u)
+      << " updates=" << m.updates
+      << " frames_written=" << m.frames_written
+      << " frames_read=" << m.frames_read
+      << " callbacks=" << m.callbacks
+      << " muted_frames=" << m.muted_frames
+      << " non_zero_frames=" << m.non_zero_frames
+      << " audio_epoch=" << m.audio_epoch;
+  if (!sound_error_.empty()) {
+    oss << " error=" << sound_error_;
+  }
+  return oss.str();
+}
+
 void MacShell::mark_visual_dirty() {
   screen_.mark_dirty();
 }
@@ -708,6 +749,7 @@ std::uint64_t MacShell::visual_state_hash() const {
     mix_u64(icons_wallpaper_->layout_generation());
     mix_u64(static_cast<std::uint64_t>(icons_wallpaper_->action_history().size()));
   }
+  mix_u64(sound_muted_ ? 0xC1u : 0xC0u);
   if (media_ != nullptr) {
     mix_u64(media_->picker_open() ? 0xB1u : 0xB0u);
     mix_u64(static_cast<std::uint64_t>(media_->event_history().size()));
@@ -734,6 +776,18 @@ Status MacShell::initialize() {
   step_count_ = 0;
   last_error_.clear();
   initialized_ = false;
+  if (vm_sound_ != nullptr) {
+    vm_sound_->attach_sound_sink(nullptr);
+  }
+  if (sound_ != nullptr) {
+    sound_->stop_sound();
+    (void)sound_->release();
+    sound_.reset();
+  }
+  owned_audio_device_.reset();
+  vm_sound_ = nullptr;
+  sound_muted_ = false;
+  sound_error_.clear();
   stepper_.reset();
 
   // 1. The configuration of the shell.
@@ -799,6 +853,7 @@ Status MacShell::initialize() {
   vm_semantic_ = dynamic_cast<IMacVmSemantic*>(vm_.get());
   vm_control_ = dynamic_cast<IMacVmControl*>(vm_.get());
   vm_media_ = dynamic_cast<IMacVmMedia*>(vm_.get());
+  vm_sound_ = dynamic_cast<IMacVmSound*>(vm_.get());
   if (machine_ini_path_.empty() && vm_config_ != nullptr) {
     if (!vm_config_->config_file_path().empty()) {
       machine_ini_path_ = vm_config_->config_file_path();
@@ -993,6 +1048,48 @@ Status MacShell::initialize() {
   stepper_deps.idle_skip_present = true;
   stepper_ = std::unique_ptr<MacStepper>(new MacStepper(stepper_deps));
 
+  // 5. Sound wiring (TEM-0134): connect MacSound + CoreAudioDevice to the
+  // VM's ISoundSource and start output at launch when the sound factories are
+  // linked (legacy targets that omit osd_sound.cpp skip gracefully).
+  sound_.reset();
+  owned_audio_device_.reset();
+  sound_muted_ = false;
+  sound_error_.clear();
+  if (vm_sound_ != nullptr && vm_sound_->sound_source() != nullptr) {
+    auto created_sound = create_mac_sound();
+    IAudioDevice* device = options_.audio_device;
+    if (device == nullptr) {
+      owned_audio_device_ = create_mac_audio_device();
+      device = owned_audio_device_.get();
+    }
+    if (created_sound != nullptr && device != nullptr) {
+      SoundConfig sound_cfg;
+      sound_cfg.source = vm_sound_->sound_source();
+      sound_cfg.device = device;
+      const std::uint32_t rate = vm_sound_->sound_sample_rate();
+      const std::uint32_t chunk = vm_sound_->sound_chunk_frames();
+      sound_cfg.sample_rate = rate > 0 ? rate : 48000u;
+      sound_cfg.chunk_frames = chunk > 0 ? chunk : 1024u;
+      sound_cfg.device_buffer_frames =
+          sound_cfg.chunk_frames < 1024u ? sound_cfg.chunk_frames : 1024u;
+      sound_cfg.buffer_frames =
+          sound_cfg.chunk_frames * 2u > 8192u ? sound_cfg.chunk_frames * 2u : 8192u;
+      sound_cfg.muted = false;
+      const Status sound_init = created_sound->initialize(sound_cfg);
+      if (sound_init.ok()) {
+        sound_ = std::move(created_sound);
+        vm_sound_->attach_sound_sink(sound_.get());
+        const Status started = sound_->start_sound();
+        if (!started.ok()) {
+          sound_error_ = started.detail;
+        }
+      } else {
+        sound_error_ = sound_init.detail;
+        owned_audio_device_.reset();
+      }
+    }
+  }
+
   init_trace_.push_back(MacInitStep::Render);
   initialized_ = true;
   return Status{};
@@ -1115,6 +1212,18 @@ Status MacShell::shutdown() {
     const Status saved = save_machine_config();
     if (!saved.ok()) result = saved;
   }
+  if (vm_sound_ != nullptr) {
+    vm_sound_->attach_sound_sink(nullptr);
+  }
+  if (sound_ != nullptr) {
+    sound_->stop_sound();
+    (void)sound_->release();
+    sound_.reset();
+  }
+  owned_audio_device_.reset();
+  vm_sound_ = nullptr;
+  sound_muted_ = false;
+  sound_error_.clear();
   stepper_.reset();
   step_hooks_bridge_.reset();
   common_ops_.reset();
@@ -1305,6 +1414,7 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
   }
   const Status cfg_ok = icons_wallpaper_->configure_machine(capabilities);
   if (!cfg_ok.ok()) return cfg_ok;
+  (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Sound, !sound_muted_);
   const Status pol_ok = icons_wallpaper_->set_layout_policy(layout_policy_);
   if (!pol_ok.ok()) return pol_ok;
   icons_wallpaper_->set_surface_policy(surface_policy_);

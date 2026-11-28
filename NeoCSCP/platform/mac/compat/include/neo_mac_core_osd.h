@@ -265,6 +265,12 @@ private:
 
 	// sound
 	int sound_rate, sound_samples;
+	typedef void (*neo_mac_sound_update_fn)(void* user_data, int* extra_frames);
+	typedef void (*neo_mac_sound_event_fn)(void* user_data);
+	void* sound_hook_user_data_;
+	neo_mac_sound_update_fn sound_update_hook_;
+	neo_mac_sound_event_fn sound_mute_hook_;
+	neo_mac_sound_event_fn sound_stop_hook_;
 
 	// printer
 	bitmap_t printer_bitmap;
@@ -352,6 +358,12 @@ public:
 	void update_sound(int* extra_frames);
 	void mute_sound();
 	void stop_sound();
+	int get_sound_rate() const { return sound_rate; }
+	int get_sound_samples() const { return sound_samples; }
+	void set_sound_hooks(void* user_data,
+	                     void (*on_update)(void* user_data, int* extra_frames),
+	                     void (*on_mute)(void* user_data),
+	                     void (*on_stop)(void* user_data));
 
 	// common printer
 	void create_bitmap(bitmap_t* bitmap, int width, int height);

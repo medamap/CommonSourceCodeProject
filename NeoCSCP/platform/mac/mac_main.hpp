@@ -122,6 +122,11 @@ class MacMainHost {
   PresentationPath active_render_backend() const;
   std::string render_backend_summary() const;
 
+  // Active sound wiring status and metrics (TEM-0134).
+  bool sound_streaming() const;
+  SoundMetrics sound_metrics() const;
+  std::string sound_summary() const;
+
   // Reported nominal display refresh rate in Hz (0 if unavailable).
   double display_refresh_hz() const;
 
