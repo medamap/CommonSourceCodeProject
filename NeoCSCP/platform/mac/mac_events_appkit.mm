@@ -92,6 +92,9 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       MacPointerEvent pointer;
       pointer.pointer_id = impl->pointer_id;
       pointer.buttons = core_buttons([NSEvent pressedMouseButtons]);
+      if (event.timestamp > 0.0) {
+        pointer.timestamp_ms = static_cast<std::uint64_t>(event.timestamp * 1000.0);
+      }
       if (event.type == NSEventTypeLeftMouseDown) {
         pointer.phase = MacPointerPhase::Down;
         pointer.buttons |= 1u << 0;

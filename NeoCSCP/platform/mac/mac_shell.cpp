@@ -5,7 +5,9 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <functional>
+#include <sstream>
 #include <sys/stat.h>
 
 namespace neo::mac {
@@ -73,6 +75,7 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 // MacStepper::Deps::hooks.
 class MacShell::StepHooksBridge final : public IMacStepHooks {
  public:
+  MacShell* shell = nullptr;
   MacControlPlane* control_plane = nullptr;
   MacCommonOpsController* common_ops = nullptr;
   MacMediaControlController* media_control = nullptr;
@@ -80,8 +83,117 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
   MacDeviceCatalogController* device_catalog = nullptr;
   MacObserveController* observe = nullptr;
   IMacStepHooks* user_hooks = nullptr;
+  std::deque<MacControlMessage> pending_pointer_replies;
+
+  static bool is_pointer_topic(const std::string& topic) {
+    return topic == "control.pointer" || topic == "ui.pointer";
+  }
+
+  void handle_pointer_messages(const MacStepFrame& frame, MacMessageQueue* inbox) {
+    if (inbox == nullptr || shell == nullptr) return;
+    std::vector<MacControlMessage> passthrough;
+    MacControlMessage msg;
+    while (inbox->pop(&msg)) {
+      if (!is_pointer_topic(msg.topic)) {
+        passthrough.push_back(std::move(msg));
+        continue;
+      }
+      std::string action = "tap";
+      std::string request_id;
+      std::int32_t x = 0;
+      std::int32_t y = 0;
+      std::uint64_t timestamp_ms = 0;
+      std::uint64_t pointer_id = 1;
+      std::istringstream iss(msg.payload);
+      std::string token;
+      while (iss >> token) {
+        const std::size_t eq = token.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = token.substr(0, eq);
+        const std::string val = token.substr(eq + 1);
+        if (key == "action" || key == "phase") action = val;
+        else if (key == "request_id" || key == "id") request_id = val;
+        else if (key == "x") x = static_cast<std::int32_t>(std::strtol(val.c_str(), nullptr, 10));
+        else if (key == "y") y = static_cast<std::int32_t>(std::strtol(val.c_str(), nullptr, 10));
+        else if (key == "timestamp_ms" || key == "t") {
+          timestamp_ms = static_cast<std::uint64_t>(std::strtoull(val.c_str(), nullptr, 10));
+        } else if (key == "pointer_id") {
+          pointer_id = static_cast<std::uint64_t>(std::strtoull(val.c_str(), nullptr, 10));
+        }
+      }
+      if (pointer_id == 0) pointer_id = 1;
+
+      Status st;
+      if (!shell->ui_pointer_handler_) {
+        st = Status{Status::Unavailable, "ui pointer handler is not bound"};
+      } else if (action == "tap") {
+        MacPointerEvent down;
+        down.pointer_id = pointer_id;
+        down.x = x;
+        down.y = y;
+        down.phase = MacPointerPhase::Down;
+        down.buttons = 1u;
+        down.timestamp_ms = timestamp_ms;
+        st = shell->ui_pointer_handler_(down);
+        if (st.ok()) {
+          MacPointerEvent up = down;
+          up.phase = MacPointerPhase::Up;
+          up.buttons = 0u;
+          st = shell->ui_pointer_handler_(up);
+        }
+      } else {
+        MacPointerEvent ev;
+        ev.pointer_id = pointer_id;
+        ev.x = x;
+        ev.y = y;
+        ev.timestamp_ms = timestamp_ms;
+        if (action == "down") {
+          ev.phase = MacPointerPhase::Down;
+          ev.buttons = 1u;
+        } else if (action == "up") {
+          ev.phase = MacPointerPhase::Up;
+          ev.buttons = 0u;
+        } else if (action == "cancel") {
+          ev.phase = MacPointerPhase::Cancel;
+          ev.buttons = 0u;
+        } else {
+          ev.phase = MacPointerPhase::Move;
+          ev.buttons = 0u;
+        }
+        st = shell->ui_pointer_handler_(ev);
+      }
+
+      const MacMenuController* menu = shell->menu();
+      const bool vis = menu != nullptr && menu->visible();
+      const std::string crumb = menu != nullptr ? menu->breadcrumb() : std::string();
+      const std::string sel = menu != nullptr ? menu->selected_id() : std::string();
+      const std::size_t depth = menu != nullptr ? menu->open_path().size() : 0u;
+
+      std::ostringstream os;
+      os << "{\"command\":\"control.pointer\""
+         << ",\"request_id\":\"" << request_id << "\""
+         << ",\"status\":\"" << (st.ok() ? "ok" : "error") << "\""
+         << ",\"action\":\"" << action << "\""
+         << ",\"x\":" << x
+         << ",\"y\":" << y
+         << ",\"timestamp_ms\":" << timestamp_ms
+         << ",\"frame_index\":" << frame.index
+         << ",\"menu_visible\":" << (vis ? "true" : "false")
+         << ",\"breadcrumb\":\"" << crumb << "\""
+         << ",\"selected_id\":\"" << sel << "\""
+         << ",\"depth\":" << depth << "}";
+      MacControlMessage reply;
+      reply.topic = "control.pointer.reply";
+      reply.payload = os.str();
+      pending_pointer_replies.push_back(std::move(reply));
+    }
+    for (auto& keep : passthrough) {
+      inbox->push(std::move(keep));
+    }
+  }
 
   void on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) override {
+    handle_pointer_messages(frame, inbox);
     if (control_plane != nullptr) control_plane->on_frame_begin(frame, inbox);
     if (common_ops != nullptr) common_ops->on_frame_begin(frame, inbox);
     if (media_control != nullptr) media_control->on_frame_begin(frame, inbox);
@@ -92,6 +204,12 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
   }
 
   void on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) override {
+    if (outbox != nullptr) {
+      while (!pending_pointer_replies.empty()) {
+        outbox->push(std::move(pending_pointer_replies.front()));
+        pending_pointer_replies.pop_front();
+      }
+    }
     if (control_plane != nullptr) control_plane->on_frame_end(frame, outbox);
     if (common_ops != nullptr) common_ops->on_frame_end(frame, outbox);
     if (media_control != nullptr) media_control->on_frame_end(frame, outbox);
@@ -157,24 +275,62 @@ class MacShell::DefaultMenuActionTarget final : public MacMenuActionTarget {
   MacShell* shell_ = nullptr;
 };
 
-// Built-in default IMacIconActionTarget wired to the shell so tapping the
-// Config system icon toggles the hierarchical menu visibility (TEM-0128).
+// Built-in default IMacIconActionTarget wired to the shell so tapping system
+// icons matches Android clickOpenGlIcon() grammar (TEM-0128 / TEM-0129):
+//   - CONFIG (round C): opens Root menu
+//   - RESET: triggers VM reset
+//   - COLORBLIND: cycles C -> P -> PA -> D -> DA -> C
+//   - SOUND: toggles sound icon state
+//   - EXIT: signals exit request to host
 class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
  public:
   explicit DefaultIconActionTarget(MacShell* shell) : shell_(shell) {}
 
   void on_icon_action(const gui::OverlayActionEvent& action) override {
     if (shell_ == nullptr) return;
-    if (action.band == gui::IconBandKind::System &&
-        action.system_kind == gui::SystemIconKind::Config) {
-      if (MacMenuController* menu = shell_->menu()) {
-        menu->set_visible(!menu->visible());
+    if (action.band != gui::IconBandKind::System) return;
+    switch (action.system_kind) {
+      case gui::SystemIconKind::Config:
+        if (MacMenuController* menu = shell_->menu()) {
+          if (menu->visible()) {
+            menu->cancel();
+          } else {
+            menu->open_root();
+          }
+        }
+        break;
+      case gui::SystemIconKind::Reset:
+        if (shell_->vm_control() != nullptr) {
+          (void)shell_->vm_control()->vm_reset();
+        }
+        break;
+      case gui::SystemIconKind::ColorBlind: {
+        MacColorVisionMode cur = MacColorVisionMode::C;
+        const auto parsed = parse_color_vision_mode(shell_->effective_filters().effective.color_vision);
+        if (parsed.status.ok() && parsed.value.has_value()) {
+          cur = *parsed.value;
+        }
+        (void)shell_->set_color_vision_mode(cycle_color_vision_mode(cur), false);
+        break;
       }
+      case gui::SystemIconKind::Sound: {
+        sound_on_ = !sound_on_;
+        if (MacIconsWallpaperLayer* layer = shell_->icons_wallpaper()) {
+          (void)layer->set_system_toggle(gui::SystemIconKind::Sound, sound_on_);
+        }
+        break;
+      }
+      case gui::SystemIconKind::Exit:
+        shell_->request_exit();
+        break;
+      default:
+        break;
     }
   }
 
  private:
   MacShell* shell_ = nullptr;
+  bool sound_on_ = true;
 };
 
 // Bridges IMacVmMedia::query_media_activity into MacMediaController's
@@ -669,6 +825,7 @@ Status MacShell::initialize() {
     }
   }
   step_hooks_bridge_.reset(new StepHooksBridge());
+  step_hooks_bridge_->shell = this;
   step_hooks_bridge_->control_plane = control_plane_.get();
   step_hooks_bridge_->common_ops = common_ops_.get();
   step_hooks_bridge_->media_control = media_control_.get();
@@ -752,6 +909,17 @@ Status MacShell::save_machine_config() {
     return vm_config_->save_core_config(machine_ini_path_);
   }
   return Status{Status::Unsupported, "no machine configuration backend is active"};
+}
+
+void MacShell::set_ui_pointer_handler(UiPointerHandler handler) {
+  ui_pointer_handler_ = std::move(handler);
+}
+
+void MacShell::request_exit() {
+  exit_requested_ = true;
+  if (exit_handler_) {
+    exit_handler_();
+  }
 }
 
 Status MacShell::shutdown() {

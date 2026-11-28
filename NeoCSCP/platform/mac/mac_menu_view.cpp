@@ -25,6 +25,11 @@ namespace {
 
 Status invalid(const char* detail) { return Status{Status::InvalidArgument, detail}; }
 
+bool rect_contains(const Rect& r, std::int32_t x, std::int32_t y) {
+  if (r.width <= 0 || r.height <= 0) return false;
+  return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+}
+
 // The width of the panel of the menu, in surface pixels.
 std::int32_t panel_width(const MacMenuMetrics& metrics, const Rect& viewport) {
   if (viewport.width <= 0) return 0;
@@ -245,6 +250,29 @@ void MacMenuController::activate(const std::string& id) {
   click_hook_(command);
 }
 
+void MacMenuController::open_root() {
+  open_path_.clear();
+  selected_id_.clear();
+  scroll_offset_ = 0;
+  visible_ = true;
+}
+
+void MacMenuController::go_back() {
+  if (!open_path_.empty()) {
+    close_popup();
+    selected_id_.clear();
+  } else {
+    cancel();
+  }
+}
+
+void MacMenuController::cancel() {
+  open_path_.clear();
+  selected_id_.clear();
+  scroll_offset_ = 0;
+  visible_ = false;
+}
+
 void MacMenuController::close_popup() {
   if (open_path_.empty()) return;
   open_path_.pop_back();
@@ -276,6 +304,40 @@ std::string MacMenuController::row_at(std::int32_t x, std::int32_t y) const {
   return std::string();
 }
 
+bool MacMenuController::is_row_enabled(const std::string& id) const {
+  for (const auto& row : rows_) {
+    if (row.id == id) return row.enabled;
+  }
+  const auto found = impl_->enabled.find(id);
+  if (found != impl_->enabled.end()) return found->second;
+  return false;
+}
+
+MacMenuHitResult MacMenuController::hit_test(std::int32_t x, std::int32_t y) const {
+  MacMenuHitResult res;
+  if (!visible_) return res;
+  if (rect_contains(back_button_rect_, x, y)) {
+    res.kind = MacMenuHitKind::BackButton;
+    return res;
+  }
+  if (rect_contains(cancel_button_rect_, x, y)) {
+    res.kind = MacMenuHitKind::CancelButton;
+    return res;
+  }
+  const std::string row = row_at(x, y);
+  if (!row.empty()) {
+    res.kind = MacMenuHitKind::Row;
+    res.row_id = row;
+    return res;
+  }
+  if (!rect_contains(panel_rect_, x, y)) {
+    res.kind = MacMenuHitKind::OutsidePanel;
+    return res;
+  }
+  res.kind = MacMenuHitKind::None;
+  return res;
+}
+
 Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation generation,
                                                                 const TextureKey& atlas,
                                                                 const Rect& viewport) const {
@@ -293,6 +355,9 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
   }
   if (!visible_) {
     rows_.clear();
+    panel_rect_ = Rect{};
+    back_button_rect_ = Rect{};
+    cancel_button_rect_ = Rect{};
     auto empty = std::make_shared<DrawList>();
     empty->layout_generation = generation;
     return Result<std::shared_ptr<const DrawList>>{Status{}, empty};
@@ -303,13 +368,27 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     return Result<std::shared_ptr<const DrawList>>{
         invalid("the panel of the menu is empty"), std::nullopt};
   }
+  const std::int32_t footer_h = metrics_.footer_height > 0 ? metrics_.footer_height : 0;
   const Rect panel{viewport.x, viewport.y, width, viewport.height};
   const Rect crumb{viewport.x, viewport.y, width, metrics_.breadcrumb_height};
+  const Rect footer{viewport.x, viewport.y + viewport.height - footer_h, width, footer_h};
   const Rect items{viewport.x, viewport.y + metrics_.breadcrumb_height, width,
-                   viewport.height - metrics_.breadcrumb_height};
+                   viewport.height - metrics_.breadcrumb_height - footer_h};
   if (items.height <= 0) {
     return Result<std::shared_ptr<const DrawList>>{
         invalid("the panel of the menu has no room for the items"), std::nullopt};
+  }
+  panel_rect_ = panel;
+  if (footer_h > 0) {
+    const std::int32_t pad = 4;
+    const std::int32_t btn_h = std::max<std::int32_t>(footer_h - pad * 2, 1);
+    const std::int32_t half_w = std::max<std::int32_t>((width - pad * 3) / 2, 1);
+    back_button_rect_ = Rect{footer.x + pad, footer.y + pad, half_w, btn_h};
+    cancel_button_rect_ = Rect{footer.x + pad * 2 + half_w, footer.y + pad,
+                               std::max<std::int32_t>(width - pad * 3 - half_w, 1), btn_h};
+  } else {
+    back_button_rect_ = Rect{};
+    cancel_button_rect_ = Rect{};
   }
 
   // The snapshot of the command state: every command of the tree has an
@@ -434,7 +513,8 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
   // The breadcrumb: the path that is open, in the colour of the hierarchy.
   text_run(breadcrumb(), viewport.x + metrics_.mark_width, viewport.y, colors_.hierarchy);
 
-  // The items of the level that is open.
+  // The items of the level that is open (clipped to the scrollable items region).
+  list->commands.push_back({DrawKind::PushClip, items, {}, {}, Sampling::Nearest, {}, {}});
   rows_.clear();
   for (std::size_t index = 0; index < level.size(); ++index) {
     const neo::gui::GuiMenuRow& row = *level[index];
@@ -490,6 +570,24 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     const Rect thumb_rect{track.x, track.y + position, track.width, static_cast<std::int32_t>(thumb)};
     list->commands.push_back(
         {DrawKind::FillRect, thumb_rect, {}, {}, Sampling::Nearest, colors_.scrollbar_thumb, {}});
+  }
+  list->commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});
+
+  // Fixed [BACK] / [CANCEL] footer bar at the bottom of the panel
+  // (Android custom_dialog_layout.xml backButton / cancelButton parity).
+  if (footer_h > 0) {
+    list->commands.push_back(
+        {DrawKind::FillRect, footer, {}, {}, Sampling::Nearest, colors_.footer, {}});
+    const Rect divider{footer.x, footer.y, footer.width, 1};
+    list->commands.push_back(
+        {DrawKind::FillRect, divider, {}, {}, Sampling::Nearest, colors_.separator, {}});
+    list->commands.push_back(
+        {DrawKind::FillRect, back_button_rect_, {}, {}, Sampling::Nearest, colors_.button, {}});
+    list->commands.push_back(
+        {DrawKind::FillRect, cancel_button_rect_, {}, {}, Sampling::Nearest, colors_.button, {}});
+    const PackedRgba8 back_tint = open_path_.empty() ? colors_.foreground : colors_.hierarchy;
+    text_run("[BACK]", back_button_rect_.x + 8, back_button_rect_.y, back_tint);
+    text_run("[CANCEL]", cancel_button_rect_.x + 8, cancel_button_rect_.y, colors_.foreground);
   }
 
   list->commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});

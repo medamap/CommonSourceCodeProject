@@ -346,6 +346,18 @@ class MacShell {
   // frontend-only menu config) to `machine_config_path()`.
   Status save_machine_config();
 
+  // Optional UI pointer handler wired by MacMainHost so control-plane
+  // `control.pointer` messages in inbox route through MacEventRouter at frame
+  // boundaries (TEM-0129).
+  using UiPointerHandler = std::function<Status(const MacPointerEvent&)>;
+  void set_ui_pointer_handler(UiPointerHandler handler);
+
+  // Optional exit callback triggered by the Exit system icon.
+  using ExitHandler = std::function<void()>;
+  void set_exit_handler(ExitHandler handler) { exit_handler_ = std::move(handler); }
+  bool exit_requested() const { return exit_requested_; }
+  void request_exit();
+
  private:
   struct GuiOverlayState;
   class StepHooksBridge;
@@ -386,6 +398,9 @@ class MacShell {
   std::unique_ptr<MacStateController> state_;
   std::shared_ptr<GuiOverlayState> gui_overlay_;
   MacMenuActionTarget* menu_action_target_ = nullptr;
+  UiPointerHandler ui_pointer_handler_;
+  ExitHandler exit_handler_;
+  bool exit_requested_ = false;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;
   std::unique_ptr<IMacStepPresenter> step_presenter_;

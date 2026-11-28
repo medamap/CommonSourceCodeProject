@@ -22,6 +22,7 @@
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <memory>
 
@@ -160,31 +161,95 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 
 namespace neo::mac {
 
-// The handler of the menu of the emulator.
+// The handler of the menu of the emulator (TEM-0129 Android interaction parity).
 //
-// The menu is a drawing object of the software window system: the pointer
-// selects an item and opens the submenu of an item that has one, and the
-// scroll intent scrolls the items that do not fit in the panel.
+// Grammar matched to Android reference (android_main.cpp + EmulatorActivity.java
+// + custom_dialog_layout.xml + 追補2):
+//   * Closed menu: 3 pointer-up taps within 500ms (TRIPLE_TAP_TIMEOUT) opens Root menu.
+//   * Open menu:
+//     - Fixed [BACK] button returns 1 hierarchy level up (or closes at Root).
+//     - Fixed [CANCEL] button closes menu immediately.
+//     - Single tap on a row highlights/selects only (misoperation guard).
+//     - Double tap on the same row within 500ms opens submenu or activates command.
+//     - Outside tap does NOT close menu (dialog.setCancelable(false) parity).
 class MacMenuHandler final : public neo::mac::IWsObjectHandler {
  public:
+  static constexpr std::uint64_t kTripleTapTimeoutMs = 500u;
+  static constexpr std::uint64_t kDoubleTapTimeoutMs = 500u;
+
   explicit MacMenuHandler(neo::mac::MacMenuController* menu) : menu_(menu) {}
 
   bool pointer(const neo::mac::MacPointerEvent& event, const std::string& object_id,
                const std::string& region) override {
     (void)object_id;
     (void)region;
-    if (menu_ == nullptr || !menu_->visible()) return false;
-    if (event.phase != neo::mac::MacPointerPhase::Down) return false;
-    const std::string id = menu_->row_at(event.x, event.y);
-    if (id.empty()) {
-      // Clicking outside menu items cancels and closes the menu (TEM-0128).
-      menu_->set_visible(false);
-      return true;
+    if (menu_ == nullptr) return false;
+
+    if (!menu_->visible()) {
+      if (event.phase == neo::mac::MacPointerPhase::Up) {
+        const std::uint64_t now_ms = event_time_ms(event);
+        if (triple_tap_count_ > 0 && now_ms >= last_triple_tap_ms_ &&
+            (now_ms - last_triple_tap_ms_) <= kTripleTapTimeoutMs) {
+          ++triple_tap_count_;
+        } else {
+          triple_tap_count_ = 1;
+        }
+        last_triple_tap_ms_ = now_ms;
+        if (triple_tap_count_ == 3) {
+          triple_tap_count_ = 0;
+          last_triple_tap_ms_ = 0;
+          last_row_id_.clear();
+          last_row_tap_ms_ = 0;
+          menu_->open_root();
+          return true;
+        }
+      }
+      return false;
     }
-    menu_->select(id);
-    if (!menu_->open_popup(id)) {
-      menu_->activate(id);
-      menu_->set_visible(false);
+
+    // Menu is visible (modal: consume pointer events so clicks do not leak underneath).
+    if (event.phase != neo::mac::MacPointerPhase::Down) return true;
+
+    const MacMenuHitResult hit = menu_->hit_test(event.x, event.y);
+    switch (hit.kind) {
+      case MacMenuHitKind::BackButton:
+        last_row_id_.clear();
+        last_row_tap_ms_ = 0;
+        menu_->go_back();
+        return true;
+      case MacMenuHitKind::CancelButton:
+        last_row_id_.clear();
+        last_row_tap_ms_ = 0;
+        menu_->cancel();
+        return true;
+      case MacMenuHitKind::Row: {
+        const std::uint64_t now_ms = event_time_ms(event);
+        const bool is_double_tap =
+            (!last_row_id_.empty() && last_row_id_ == hit.row_id &&
+             now_ms >= last_row_tap_ms_ &&
+             (now_ms - last_row_tap_ms_) <= kDoubleTapTimeoutMs);
+        menu_->select(hit.row_id);
+        if (is_double_tap) {
+          last_row_id_.clear();
+          last_row_tap_ms_ = 0;
+          if (!menu_->open_popup(hit.row_id)) {
+            if (menu_->is_row_enabled(hit.row_id)) {
+              menu_->activate(hit.row_id);
+              menu_->cancel();
+            }
+          }
+        } else {
+          last_row_id_ = hit.row_id;
+          last_row_tap_ms_ = now_ms;
+        }
+        return true;
+      }
+      case MacMenuHitKind::OutsidePanel:
+      case MacMenuHitKind::None:
+        // Android dialog.setCancelable(false): outside tap does not close menu.
+        last_row_id_.clear();
+        last_row_tap_ms_ = 0;
+        return true;
     }
     return true;
   }
@@ -203,17 +268,26 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     if (menu_ == nullptr || !menu_->visible()) return false;
     if (event.phase == neo::KeyPhase::Down &&
         event.native_code == neo::mac::mac_key::kEscape) {
-      if (!menu_->open_path().empty()) {
-        menu_->close_popup();
-      } else {
-        menu_->set_visible(false);
-      }
+      last_row_id_.clear();
+      last_row_tap_ms_ = 0;
+      menu_->go_back();
     }
     return true;
   }
 
  private:
+  static std::uint64_t event_time_ms(const neo::mac::MacPointerEvent& event) {
+    if (event.timestamp_ms != 0) return event.timestamp_ms;
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+  }
+
   neo::mac::MacMenuController* menu_ = nullptr;
+  int triple_tap_count_ = 0;
+  std::uint64_t last_triple_tap_ms_ = 0;
+  std::string last_row_id_;
+  std::uint64_t last_row_tap_ms_ = 0;
 };
 
 // Routes physical keyboard events from MacEventRouter into the active VM via
@@ -340,6 +414,13 @@ Status MacMainHost::initialize() {
     (void)sync_menu_events();
     (void)sync_media_events();
   }
+  if (impl_->router) {
+    MacEventRouter* raw_router = impl_->router.get();
+    impl_->state.shell->set_ui_pointer_handler(
+        [raw_router](const MacPointerEvent& event) { return raw_router->pointer(event); });
+  }
+  MacMainHost* raw_host = this;
+  impl_->state.shell->set_exit_handler([raw_host]() { raw_host->request_quit(); });
   return Status{};
 }
 

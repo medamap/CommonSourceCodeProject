@@ -46,6 +46,8 @@ struct MacMenuMetrics {
   std::int32_t row_height = 24;
   // The height of the breadcrumb on the top of the menu.
   std::int32_t breadcrumb_height = 24;
+  // The height of the fixed [BACK] / [CANCEL] footer bar at the bottom.
+  std::int32_t footer_height = 32;
   // The indentation of one level of the hierarchy.
   std::int32_t indent_width = 12;
   // The width of the mark column (the check mark and the radio mark).
@@ -82,6 +84,23 @@ struct MacMenuColors {
   // The scroll bar.
   PackedRgba8 scrollbar_track = PackedRgba8{0x16161EFF};
   PackedRgba8 scrollbar_thumb = PackedRgba8{0x9696A0FF};
+  // The fixed footer bar and its [BACK] / [CANCEL] buttons.
+  PackedRgba8 footer = PackedRgba8{0x222232FF};
+  PackedRgba8 button = PackedRgba8{0x34344AFF};
+};
+
+// Hit-test result for a point against the visible menu panel.
+enum class MacMenuHitKind {
+  None,
+  Row,
+  BackButton,
+  CancelButton,
+  OutsidePanel,
+};
+
+struct MacMenuHitResult {
+  MacMenuHitKind kind = MacMenuHitKind::None;
+  std::string row_id;
 };
 
 // One row of the menu, in surface pixels.
@@ -130,6 +149,12 @@ class MacMenuController {
   // The state of the menu.
   bool visible() const { return visible_; }
   void set_visible(bool visible) { visible_ = visible; }
+  // Opens the menu at the Root level (Android extendMenu / CONFIG icon parity).
+  void open_root();
+  // Returns one level up, or closes the menu when already at Root ([BACK]).
+  void go_back();
+  // Closes the menu immediately and resets navigation state ([CANCEL]).
+  void cancel();
   const std::string& selected_id() const { return selected_id_; }
   const std::vector<std::string>& open_path() const { return open_path_; }
   std::int32_t scroll_offset() const { return scroll_offset_; }
@@ -169,6 +194,19 @@ class MacMenuController {
 
   // The id of the row at a point of the surface, or the empty string.
   std::string row_at(std::int32_t x, std::int32_t y) const;
+
+  // Hit-tests a point against the menu panel, rows, and fixed [BACK]/[CANCEL]
+  // footer buttons.
+  MacMenuHitResult hit_test(std::int32_t x, std::int32_t y) const;
+
+  // Returns true when the given row id is enabled in the last drawn frame.
+  bool is_row_enabled(const std::string& id) const;
+
+  // The rectangles of the panel and fixed [BACK] / [CANCEL] buttons from the
+  // last draw.
+  Rect last_panel_rect() const { return panel_rect_; }
+  Rect back_button_rect() const { return back_button_rect_; }
+  Rect cancel_button_rect() const { return cancel_button_rect_; }
 
   // The breadcrumb of the menu: the path that is open.
   std::string breadcrumb() const;
@@ -231,6 +269,9 @@ class MacMenuController {
   ClickHook click_hook_;
   mutable std::int32_t scroll_offset_ = 0;
   mutable std::vector<MacMenuRowInfo> rows_;
+  mutable Rect panel_rect_{};
+  mutable Rect back_button_rect_{};
+  mutable Rect cancel_button_rect_{};
 };
 
 } // namespace neo::mac

@@ -40,6 +40,8 @@ struct MacPointerEvent {
   // The buttons that are held, in the bit order of the core's mouse buffer
   // (bit0 left, bit1 right, bit2 middle).
   std::uint32_t buttons = 0;
+  // Optional monotonic timestamp in milliseconds (0 = use steady_clock).
+  std::uint64_t timestamp_ms = 0;
   bool primary_down() const { return (buttons & 1u) != 0; }
 };
 
