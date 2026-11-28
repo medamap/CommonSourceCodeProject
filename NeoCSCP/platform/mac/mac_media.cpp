@@ -549,7 +549,12 @@ bool MacMediaController::pointer(const MacPointerEvent& event,
   if (vp.width <= 0 || vp.height <= 0) {
     vp = Rect{0, 0, 960, 640};
   }
-  const gui::MediaPickerOutcome outcome = picker_.click_at(event.x, event.y, vp);
+  // The timestamp and the click count of the native event reach the picker:
+  // a row of the list is activated by a double tap (the rule of the Android
+  // original), and the native click count of the second click of a double
+  // click is the same double tap.
+  const gui::MediaPickerOutcome outcome =
+      picker_.click_at(event.x, event.y, vp, event.timestamp_ms, event.native_click_count);
   (void)apply_picker_outcome(outcome);
   return true;
 }

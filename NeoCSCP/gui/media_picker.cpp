@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <system_error>
 #include <utility>
@@ -10,6 +11,15 @@ namespace neo::gui {
 namespace {
 
 namespace stdfs = std::filesystem;
+
+// The clock of the double tap window (used when the host does not stamp the
+// pointer event).
+std::uint64_t steady_now_ms() {
+  return static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+}
 
 std::string to_lower_ascii(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
@@ -169,6 +179,7 @@ Status MediaFilePicker::open(const MediaPickerRequest& request) {
   }
 
   open_ = true;
+  reset_tap_state();
   const Status refreshed = refresh_entries();
   if (!refreshed.ok()) {
     error_banner_ = refreshed.detail;
@@ -191,6 +202,7 @@ void MediaFilePicker::close() {
   error_banner_.clear();
   scroll_offset_ = 0;
   selected_index_ = 0;
+  reset_tap_state();
 }
 
 Status MediaFilePicker::navigate_directory(const std::string& directory) {
@@ -361,35 +373,89 @@ MediaPickerOutcome MediaFilePicker::activate_row_id(const std::string& row_id) {
   return {};
 }
 
+std::optional<std::size_t> MediaFilePicker::cancel_row_index() const {
+  for (std::size_t i = 0; i < entries_.size(); ++i) {
+    if (entries_[i].kind == MediaPickerRowKind::Cancel) return i;
+  }
+  return std::nullopt;
+}
+
+MediaFilePicker::ListLayout MediaFilePicker::compute_list_layout(const Rect& panel) const {
+  ListLayout layout;
+  layout.items = Rect{
+      panel.x + 1,
+      panel.y + metrics_.header_height,
+      std::max<std::int32_t>(panel.width - 2 - metrics_.scrollbar_width, 1),
+      std::max<std::int32_t>(panel.height - metrics_.header_height - metrics_.footer_height, 0)};
+  layout.has_cancel_row = cancel_row_index().has_value();
+  // The cancel row is the cancel button of the Android original: it sits
+  // under the list and is never part of the scrollable area.
+  layout.scroll_height =
+      layout.has_cancel_row ? std::max<std::int32_t>(layout.items.height - metrics_.row_height, 0)
+                             : layout.items.height;
+  layout.visible_cap =
+      metrics_.row_height > 0 ? std::max<std::int32_t>(layout.scroll_height / metrics_.row_height, 1)
+                              : 1;
+  return layout;
+}
+
 void MediaFilePicker::layout_for_viewport(const Rect& viewport) {
   visible_rows_.clear();
   last_panel_rect_ = panel_rect(metrics_, viewport);
   if (!open_ || last_panel_rect_.width <= 0 || last_panel_rect_.height <= 0) return;
 
-  const Rect items{
-      last_panel_rect_.x + 1,
-      last_panel_rect_.y + metrics_.header_height,
-      std::max<std::int32_t>(last_panel_rect_.width - 2 - metrics_.scrollbar_width, 1),
-      std::max<std::int32_t>(
-          last_panel_rect_.height - metrics_.header_height - metrics_.footer_height, 0)};
-  if (items.height <= 0 || metrics_.row_height <= 0) return;
+  const ListLayout layout = compute_list_layout(last_panel_rect_);
+  if (layout.items.height <= 0 || metrics_.row_height <= 0) return;
 
-  const std::int32_t visible_cap = std::max<std::int32_t>(items.height / metrics_.row_height, 1);
+  const auto cancel = cancel_row_index();
+  const std::size_t scrollable =
+      cancel.has_value() && *cancel + 1 == entries_.size() ? entries_.size() - 1 : entries_.size();
   const std::int32_t max_scroll =
-      static_cast<std::int32_t>(entries_.size()) > visible_cap
-          ? static_cast<std::int32_t>(entries_.size()) - visible_cap
+      static_cast<std::int32_t>(scrollable) > layout.visible_cap
+          ? static_cast<std::int32_t>(scrollable) - layout.visible_cap
           : 0;
   if (scroll_offset_ > max_scroll) scroll_offset_ = max_scroll;
   if (scroll_offset_ < 0) scroll_offset_ = 0;
 
-  for (std::size_t i = static_cast<std::size_t>(scroll_offset_); i < entries_.size(); ++i) {
+  for (std::size_t i = static_cast<std::size_t>(scroll_offset_); i < scrollable; ++i) {
     const std::int32_t row_idx = static_cast<std::int32_t>(i) - scroll_offset_;
-    const std::int32_t y = items.y + row_idx * metrics_.row_height;
-    if (y + metrics_.row_height > items.y + items.height) break;
+    const std::int32_t y = layout.items.y + row_idx * metrics_.row_height;
+    if (y + metrics_.row_height > layout.items.y + layout.scroll_height) break;
     MediaPickerRow row = entries_[i];
-    row.rect = Rect{items.x, y, items.width, metrics_.row_height};
+    row.rect = Rect{layout.items.x, y, layout.items.width, metrics_.row_height};
     visible_rows_.push_back(std::move(row));
   }
+
+  // The pinned cancel row: always the last row of the list area.
+  if (cancel.has_value()) {
+    MediaPickerRow row = entries_[*cancel];
+    row.rect = Rect{layout.items.x, layout.items.y + layout.scroll_height, layout.items.width,
+                    metrics_.row_height};
+    visible_rows_.push_back(std::move(row));
+  }
+}
+
+void MediaFilePicker::select_row_id(const std::string& row_id) {
+  for (std::size_t i = 0; i < entries_.size(); ++i) {
+    if (entries_[i].id == row_id) {
+      selected_index_ = i;
+      return;
+    }
+  }
+}
+
+MediaPickerRowKind MediaFilePicker::row_kind_of(const std::string& row_id) const {
+  for (const auto& row : entries_) {
+    if (row.id == row_id) return row.kind;
+  }
+  return MediaPickerRowKind::MediaFile;
+}
+
+void MediaFilePicker::reset_tap_state() {
+  last_tap_row_id_.clear();
+  last_tap_ms_ = 0;
+  last_tap_click_count_ = 0;
+  has_last_tap_ = false;
 }
 
 std::string MediaFilePicker::row_at(std::int32_t x, std::int32_t y) const {
@@ -399,19 +465,45 @@ std::string MediaFilePicker::row_at(std::int32_t x, std::int32_t y) const {
   return {};
 }
 
-MediaPickerOutcome MediaFilePicker::click_at(std::int32_t x, std::int32_t y, const Rect& viewport) {
+MediaPickerOutcome MediaFilePicker::click_at(std::int32_t x, std::int32_t y, const Rect& viewport,
+                                            std::uint64_t timestamp_ms,
+                                            std::uint64_t native_click_count) {
   if (!open_) return {};
   layout_for_viewport(viewport);
+  const std::uint64_t now_ms = timestamp_ms != 0 ? timestamp_ms : steady_now_ms();
   if (!rect_contains(last_panel_rect_, x, y)) {
-    MediaPickerOutcome cancelled;
-    cancelled.kind = MediaPickerOutcomeKind::Cancelled;
-    cancelled.media_kind = request_.kind;
-    cancelled.slot = request_.slot;
-    close();
-    return cancelled;
+    // A click outside the panel is swallowed by the modal browser: the media
+    // select dialog of the Android original is not closed by a touch outside.
+    reset_tap_state();
+    return {};
   }
   const std::string id = row_at(x, y);
-  if (id.empty()) return {};
+  if (id.empty()) {
+    reset_tap_state();
+    return {};
+  }
+  if (row_kind_of(id) == MediaPickerRowKind::Cancel) {
+    // The cancel row is the cancel button of the original: it answers a
+    // single tap.
+    reset_tap_state();
+    return activate_row_id(id);
+  }
+  // A row of the list is activated by a double tap (the rule of the original):
+  // the first tap only moves the selection.
+  const bool timed_double_tap = has_last_tap_ && last_tap_row_id_ == id &&
+                                now_ms >= last_tap_ms_ &&
+                                (now_ms - last_tap_ms_) <= kDoubleTapTimeoutMs;
+  const bool native_double_tap = has_last_tap_ && last_tap_row_id_ == id &&
+                                 last_tap_click_count_ == 1 && native_click_count == 2;
+  last_tap_row_id_ = id;
+  last_tap_ms_ = now_ms;
+  last_tap_click_count_ = native_click_count;
+  has_last_tap_ = true;
+  if (!timed_double_tap && !native_double_tap) {
+    select_row_id(id);
+    return {};
+  }
+  reset_tap_state();
   return activate_row_id(id);
 }
 
@@ -508,17 +600,18 @@ Result<DrawList> MediaFilePicker::build_draw_list(Generation generation,
   }
 
   // 5. Scrollbar when entries exceed visible window.
-  const std::int32_t items_h =
-      std::max<std::int32_t>(panel.height - metrics_.header_height - metrics_.footer_height, 0);
-  const std::int32_t visible_cap =
-      metrics_.row_height > 0 ? std::max<std::int32_t>(items_h / metrics_.row_height, 1) : 1;
-  if (static_cast<std::int32_t>(entries_.size()) > visible_cap && items_h > 0) {
+  const ListLayout layout = compute_list_layout(panel);
+  const std::int32_t items_h = layout.scroll_height;
+  const std::int32_t visible_cap = layout.visible_cap;
+  const std::size_t scrollable =
+      layout.has_cancel_row ? (entries_.empty() ? 0 : entries_.size() - 1) : entries_.size();
+  if (scrollable > static_cast<std::size_t>(visible_cap) && items_h > 0) {
     const Rect track{inner.x + inner.width - metrics_.scrollbar_width,
                      panel.y + metrics_.header_height,
                      metrics_.scrollbar_width, items_h};
     list.commands.push_back(
         {DrawKind::FillRect, track, {}, {}, Sampling::Nearest, colors_.scrollbar_track, {}});
-    const std::int32_t total = static_cast<std::int32_t>(entries_.size());
+    const std::int32_t total = static_cast<std::int32_t>(scrollable);
     const std::int32_t thumb_h =
         std::max<std::int32_t>((items_h * visible_cap) / total, 12);
     const std::int32_t max_scroll = std::max<std::int32_t>(total - visible_cap, 1);

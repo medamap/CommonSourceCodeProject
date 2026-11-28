@@ -182,6 +182,14 @@ using MediaPickerTextFn = std::function<void(
 
 class MediaFilePicker {
  public:
+  // The window of the double tap that activates a row.
+  //
+  // The Android original of the media select dialog activates an item of the
+  // list on the second tap of a double tap: the original keeps the time of
+  // the last tap of every button and selects the item when the next tap of
+  // the same button comes inside this window (500 ms).
+  static constexpr std::uint64_t kDoubleTapTimeoutMs = 500;
+
   explicit MediaFilePicker(std::shared_ptr<const IFileSystemPort> fs = nullptr);
 
   // Opens the in-canvas browser for `request`. Reads `request.initial_directory`
@@ -223,13 +231,36 @@ class MediaFilePicker {
   MediaPickerOutcome activate_selected();
   MediaPickerOutcome activate_row_id(const std::string& row_id);
 
+  // Moves the selection to the row with the given id (no activation).
+  void select_row_id(const std::string& row_id);
+
+  // The kind of the row with the given id (MediaFilePickerRowKind::MediaFile
+  // when the row is unknown).
+  MediaPickerRowKind row_kind_of(const std::string& row_id) const;
+
   // Hit-tests `x, y` against `visible_rows_` (computed by update_layout/draw).
   std::string row_at(std::int32_t x, std::int32_t y) const;
 
-  // Pointer click at surface pixels (x, y). Clicking outside panel cancels;
-  // clicking a directory navigates into it; clicking a file/recent/eject/cancel
-  // returns the corresponding MediaPickerOutcome.
-  MediaPickerOutcome click_at(std::int32_t x, std::int32_t y, const Rect& viewport);
+  // Pointer click at surface pixels (x, y).
+  //
+  // The rules follow the Android original of the media select dialog:
+  //   - a row of the list ([..], a folder, a file, a recent item, the eject
+  //     row) is activated by a double tap: the first tap only moves the
+  //     selection, the second tap of the same row inside the double tap
+  //     window activates it;
+  //   - the cancel row is the cancel button of the original and answers a
+  //     single tap;
+  //   - a click outside the panel is swallowed by the modal browser and
+  //     changes nothing (the dialog of the original is not closed by a touch
+  //     outside; the Escape key is the analog of the back key of the
+  //     original).
+  //
+  // `timestamp_ms` is the time of the pointer event (0 = the internal clock)
+  // and `native_click_count` is the click count of the native event (2 = the
+  // second click of a native double click).
+  MediaPickerOutcome click_at(std::int32_t x, std::int32_t y, const Rect& viewport,
+                              std::uint64_t timestamp_ms = 0,
+                              std::uint64_t native_click_count = 0);
 
   // Updates visible row rectangles for `viewport` (without requiring a DrawList).
   void layout_for_viewport(const Rect& viewport);
@@ -245,6 +276,27 @@ class MediaFilePicker {
   std::string footer_text() const;
 
  private:
+  // The geometry of the list of the panel.
+  //
+  // The cancel row is the cancel button of the Android original: it sits
+  // under the list, outside the scrollable area, and never scrolls away.
+  struct ListLayout {
+    Rect items{};                 // the area of the list (the pinned row included)
+    std::int32_t scroll_height = 0;  // the scrollable height (the pinned row excluded)
+    std::int32_t visible_cap = 0;    // the number of rows of the scrollable area
+    bool has_cancel_row = false;
+  };
+
+  // The geometry of the list for the given panel rectangle.
+  ListLayout compute_list_layout(const Rect& panel) const;
+
+  // The index of the cancel row in `entries_` (none when there is no cancel
+  // row).
+  std::optional<std::size_t> cancel_row_index() const;
+
+  // Forgets the state of the last tap (the double tap needs two taps).
+  void reset_tap_state();
+
   Status refresh_entries();
   bool extension_allowed(const std::string& path) const;
 
@@ -261,6 +313,12 @@ class MediaFilePicker {
   std::vector<MediaPickerRow> entries_;
   mutable std::vector<MediaPickerRow> visible_rows_;
   mutable Rect last_panel_rect_{};
+  // The state of the last tap of the pointer (the double tap of the Android
+  // original).
+  std::string last_tap_row_id_;
+  std::uint64_t last_tap_ms_ = 0;
+  std::uint64_t last_tap_click_count_ = 0;
+  bool has_last_tap_ = false;
 };
 
 } // namespace neo::gui
