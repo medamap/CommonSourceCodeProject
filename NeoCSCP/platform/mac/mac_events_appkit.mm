@@ -98,6 +98,9 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       if (event.type == NSEventTypeLeftMouseDown) {
         pointer.phase = MacPointerPhase::Down;
         pointer.buttons |= 1u << 0;
+        if (event.clickCount > 0) {
+          pointer.native_click_count = static_cast<std::uint64_t>(event.clickCount);
+        }
       } else if (event.type == NSEventTypeLeftMouseUp) {
         pointer.phase = MacPointerPhase::Up;
         pointer.buttons &= ~(1u << 0);

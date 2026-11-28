@@ -42,6 +42,8 @@ struct MacPointerEvent {
   std::uint32_t buttons = 0;
   // Optional monotonic timestamp in milliseconds (0 = use steady_clock).
   std::uint64_t timestamp_ms = 0;
+  // AppKit's click sequence on mouse-down (0 when unavailable).
+  std::uint64_t native_click_count = 0;
   bool primary_down() const { return (buttons & 1u) != 0; }
 };
 

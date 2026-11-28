@@ -217,7 +217,8 @@ namespace neo::mac {
 //     - Fixed [BACK] button returns 1 hierarchy level up (or closes at Root).
 //     - Fixed [CANCEL] button closes menu immediately.
 //     - Single tap on a row highlights/selects only (misoperation guard).
-//     - Double tap on the same row within 500ms opens submenu or activates command.
+//     - A native double-click or a pair of taps within 500ms on the same row
+//       opens a submenu or activates a command.
 //     - Outside tap does NOT close menu (dialog.setCancelable(false) parity).
 class MacMenuHandler final : public neo::mac::IWsObjectHandler {
  public:
@@ -271,12 +272,16 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
         return true;
       case MacMenuHitKind::Row: {
         const std::uint64_t now_ms = event_time_ms(event);
-        const bool is_double_tap =
-            (!last_row_id_.empty() && last_row_id_ == hit.row_id &&
-             now_ms >= last_row_tap_ms_ &&
-             (now_ms - last_row_tap_ms_) <= kDoubleTapTimeoutMs);
+        // AppKit has already applied the system's double-click speed and
+        // movement tolerance. Keep the 500 ms rule for the tap sequence.
+        const bool native_double_click =
+            last_row_click_count_ == 1 && event.native_click_count == 2;
+        const bool timed_double_tap = now_ms >= last_row_tap_ms_ &&
+                                      now_ms - last_row_tap_ms_ <= kDoubleTapTimeoutMs;
+        const bool activate = last_row_id_ == hit.row_id &&
+                              (native_double_click || timed_double_tap);
         menu_->select(hit.row_id);
-        if (is_double_tap) {
+        if (activate) {
           last_row_id_.clear();
           last_row_tap_ms_ = 0;
           if (!menu_->open_popup(hit.row_id)) {
@@ -288,6 +293,7 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
         } else {
           last_row_id_ = hit.row_id;
           last_row_tap_ms_ = now_ms;
+          last_row_click_count_ = event.native_click_count;
         }
         return true;
       }
@@ -335,6 +341,7 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
   std::uint64_t last_triple_tap_ms_ = 0;
   std::string last_row_id_;
   std::uint64_t last_row_tap_ms_ = 0;
+  std::uint64_t last_row_click_count_ = 0;
 };
 
 // Routes physical keyboard events from MacEventRouter into the active VM via
