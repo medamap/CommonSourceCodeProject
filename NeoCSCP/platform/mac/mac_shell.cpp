@@ -577,6 +577,11 @@ Status parse_mac_shell_options(int argc, const char* const* argv,
       }
       options->render_backend = std::move(canonical);
       options->render_backend_overridden = true;
+    } else if (argument.rfind("-psn_", 0) == 0) {
+      // macOS LaunchServices may pass a Process Serial Number argument when
+      // launching a .app bundle; ignore it so bundled launch accepts the same
+      // CLI options as the bare executable.
+      continue;
     } else {
       if (error != nullptr) *error = "unknown option: " + argument;
       return invalid("unknown option: " + argument);

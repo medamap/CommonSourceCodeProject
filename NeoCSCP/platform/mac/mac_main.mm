@@ -549,6 +549,20 @@ Status MacMainHost::open_window() {
       [application finishLaunching];
       app_launched = true;
     }
+    NSBundle* main_bundle = [NSBundle mainBundle];
+    NSString* icon_name = [[main_bundle infoDictionary] objectForKey:@"CFBundleIconFile"];
+    if ([icon_name isKindOfClass:[NSString class]] && [icon_name length] > 0) {
+      NSString* icon_path = [main_bundle pathForResource:icon_name ofType:@"icns"];
+      if (icon_path == nil) {
+        icon_path = [main_bundle pathForResource:icon_name ofType:nil];
+      }
+      if (icon_path != nil) {
+        NSImage* bundle_icon = [[NSImage alloc] initWithContentsOfFile:icon_path];
+        if (bundle_icon != nil) {
+          [application setApplicationIconImage:bundle_icon];
+        }
+      }
+    }
   }
 
   const bool fullscreen = state.shell->config().fullscreen;
