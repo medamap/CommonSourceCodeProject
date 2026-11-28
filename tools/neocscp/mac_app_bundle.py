@@ -11,11 +11,13 @@ import argparse
 import json
 import os
 import plistlib
+import re
 import shutil
 import stat
 import subprocess
 import sys
-from pathlib import Path
+import xml.etree.ElementTree as ET
+from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional, Sequence
 
 if __package__ in (None, ""):
@@ -175,6 +177,53 @@ def _run_checked(cmd: Sequence[str], log_lines: Optional[List[str]] = None) -> N
         )
 
 
+def resolve_device_name(machine: str, root: Path) -> str:
+    """Resolve DEVICE_NAME from the machine's vcxproj through vm.h."""
+    project = root / "vc++2017" / f"{machine}.vcxproj"
+    if not project.is_file():
+        raise FileNotFoundError(f"{project}: use the name of a concrete vcxproj build target")
+    declaration_path = ".//{*}ItemDefinitionGroup/{*}ClCompile/{*}PreprocessorDefinitions"
+    declarations = ET.parse(project).iterfind(declaration_path)
+    configurations = {
+        tuple(sorted(
+            token for part in (declaration.text or "").split(";")
+            if (token := part.strip()) and not token.startswith(("%(", "$("))
+        ))
+        for declaration in declarations
+    }
+    names = set()
+    for defines in sorted(configurations):
+        command = [
+            "clang++", "-dM", "-E", "-x", "c++", *[f"-D{value}" for value in defines],
+            "-I", str(root / "NeoCSCP/platform/mac/compat/include"),
+            str(root / "src/vm/vm.h"),
+        ]
+        macros = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
+        match = re.search(r'^#define DEVICE_NAME ("(?:[^"\\]|\\.)+")$', macros.stdout, re.M)
+        if match is None:
+            raise ValueError(f"{project}: no DEVICE_NAME for definitions {defines}")
+        names.add(json.loads(match[1]))
+    if len(names) != 1:
+        raise ValueError(f"{project}: expected a single DEVICE_NAME, found {sorted(names)}")
+    return names.pop()
+
+
+def _resolve_icon_target(machine: str, root: Path, rc_dir: Path) -> str:
+    if (rc_dir / f"{machine}.rc").is_file():
+        return machine
+    # Some build targets share the same resource script.
+    project = root / "vc++2017" / f"{machine}.vcxproj"
+    resources = {
+        rc.stem
+        for resource in ET.parse(project).iterfind(".//{*}ResourceCompile[@Include]")
+        if (rc := PureWindowsPath(resource.attrib["Include"])).suffix.lower() == ".rc"
+        and (rc_dir / rc.name).is_file()
+    }
+    if len(resources) != 1:
+        raise ValueError(f"{project}: expected one resource script in {rc_dir}, found {sorted(resources)}")
+    return resources.pop()
+
+
 def compile_x1turbo_bare(
     obj_dir: Path,
     bare_out: Path,
@@ -310,9 +359,12 @@ def package_mac_app(
     app_base = app_name or machine
     exec_name = executable_name or machine
     bid = bundle_id or f"jp.neocscp.mac.{machine}"
+    root = Path(__file__).resolve().parents[2]
+    device_name = resolve_device_name(machine, root)
+    icon_target = _resolve_icon_target(machine, root, rc_dir)
 
     # 1. Mechanically resolve IDI_ICON1 in src/res/{machine}.rc -> .ico.
-    rc_ref = resolve_icon_from_rc(machine, rc_dir=rc_dir)
+    rc_ref = resolve_icon_from_rc(icon_target, rc_dir=rc_dir)
     icon_stem = rc_ref.ico_path.stem
 
     # 2. Construct fresh .app bundle directory layout without disturbing bare binary.
@@ -335,7 +387,7 @@ def package_mac_app(
     # 4. Generate and pixel-verify .icns in Contents/Resources/{icon_stem}.icns.
     icns_path = resources_dir / f"{icon_stem}.icns"
     icon_record = convert_machine_icon(
-        machine=machine,
+        machine=icon_target,
         icns_out=icns_path,
         rc_dir=rc_dir,
         png_out=png_out,
@@ -345,16 +397,17 @@ def package_mac_app(
     # 5. Write Contents/Info.plist with CFBundleIconFile pointing to {icon_stem}.
     info_plist_data = {
         "CFBundleDevelopmentRegion": "en",
-        "CFBundleDisplayName": app_base,
+        "CFBundleDisplayName": device_name,
         "CFBundleExecutable": exec_name,
         "CFBundleIconFile": icon_stem,
         "CFBundleIdentifier": bid,
         "CFBundleInfoDictionaryVersion": "6.0",
-        "CFBundleName": app_base,
+        "CFBundleName": device_name,
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": version,
         "CFBundleVersion": build_version,
         "NSHighResolutionCapable": True,
+        "NSHumanReadableCopyright": "© Takeda.Toshiya and contributors — Common Source Code Project",
         "NSPrincipalClass": "NSApplication",
     }
     info_plist_path = contents_dir / "Info.plist"
@@ -404,7 +457,8 @@ def package_mac_app(
             "CFBundleExecutable": exec_name,
             "CFBundleIconFile": icon_stem,
             "CFBundleIdentifier": bid,
-            "CFBundleName": app_base,
+            "CFBundleDisplayName": device_name,
+            "CFBundleName": device_name,
             "plutil_lint": plutil_status,
         },
         "icon": icon_record,

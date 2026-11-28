@@ -61,6 +61,7 @@ struct MacHostState {
 // synchronization and the events of the window.
 @interface MacHostDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, assign) MacHostState* state;
+- (void)quitFromApplicationMenu:(id)sender;
 @end
 
 // Custom NSWindow subclass so both titled and borderless fullscreen windows
@@ -85,6 +86,25 @@ struct MacHostState {
 
 namespace neo::mac {
 namespace {
+
+void install_application_menu(NSApplication* application, MacHostDelegate* delegate,
+                              NSString* name) {
+  NSMenu* menu_bar = [[NSMenu alloc] initWithTitle:@""];
+  NSMenuItem* root = [[NSMenuItem alloc] initWithTitle:name action:nil keyEquivalent:@""];
+  [menu_bar addItem:root];
+
+  NSMenu* app_menu = [[NSMenu alloc] initWithTitle:name];
+  NSMenuItem* about = [app_menu addItemWithTitle:[@"About " stringByAppendingString:name]
+                                         action:@selector(orderFrontStandardAboutPanel:)
+                                  keyEquivalent:@""];
+  about.target = application;
+  NSMenuItem* quit = [app_menu addItemWithTitle:[@"Quit " stringByAppendingString:name]
+                                        action:@selector(quitFromApplicationMenu:)
+                                 keyEquivalent:@"q"];
+  quit.target = delegate;
+  root.submenu = app_menu;
+  application.mainMenu = menu_bar;
+}
 
 // The tick of the display synchronization.
 //
@@ -129,6 +149,11 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 - (void)displayTick:(id)sender {
   (void)sender;
   neo::mac::mac_host_tick(self.state);
+}
+
+- (void)quitFromApplicationMenu:(id)sender {
+  (void)sender;
+  if (self.state != nullptr) self.state->quit_requested = true;
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
@@ -544,12 +569,16 @@ Status MacMainHost::open_window() {
   if (application != nil) {
     application.delegate = state.delegate;
     [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+    NSBundle* main_bundle = [NSBundle mainBundle];
+    NSString* app_name = [main_bundle objectForInfoDictionaryKey:@"CFBundleName"];
+    if (app_name.length > 0) {
+      install_application_menu(application, state.delegate, app_name);
+    }
     static bool app_launched = false;
     if (!app_launched) {
       [application finishLaunching];
       app_launched = true;
     }
-    NSBundle* main_bundle = [NSBundle mainBundle];
     NSString* icon_name = [[main_bundle infoDictionary] objectForKey:@"CFBundleIconFile"];
     if ([icon_name isKindOfClass:[NSString class]] && [icon_name length] > 0) {
       NSString* icon_path = [main_bundle pathForResource:icon_name ofType:@"icns"];
@@ -804,7 +833,12 @@ Status MacMainHost::pump_events(const std::function<bool()>& stop) {
         bool handled_event = false;
         while (event != nil) {
           handled_event = true;
-          [application sendEvent:event];
+          // Let the native key equivalent run before the emulator's local
+          // event monitor consumes the key.
+          if (event.type != NSEventTypeKeyDown ||
+              ![application.mainMenu performKeyEquivalent:event]) {
+            [application sendEvent:event];
+          }
           if (state.quit_requested || (stop != nullptr && stop())) break;
           event = [application nextEventMatchingMask:NSEventMaskAny
                                            untilDate:[NSDate distantPast]
