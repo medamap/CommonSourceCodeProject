@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -22,6 +23,10 @@ class IMacClock {
   // The time of the machine in milliseconds. The origin is arbitrary, but the
   // values must never go backwards.
   virtual std::uint64_t now_ms() const = 0;
+
+  // High-resolution monotonic time in microseconds. Defaults to now_ms()*1000
+  // for manual test clocks that only implement millisecond resolution.
+  virtual std::uint64_t now_us() const { return now_ms() * 1000u; }
 };
 
 // The steady clock of the system.
@@ -31,6 +36,7 @@ class IMacClock {
 class MacSystemClock final : public IMacClock {
  public:
   std::uint64_t now_ms() const override;
+  std::uint64_t now_us() const override;
 };
 
 // The speed control of the step boundary.
@@ -178,6 +184,14 @@ class IMacStepPresenter {
   // Presents the current frame of the VM.
   virtual Status present_frame() = 0;
 
+  // Presents the current frame only when the VM framebuffer or GUI/overlay
+  // state changed since the last present. Defaults to unconditional present.
+  virtual Status present_frame_if_needed(bool* presented_out) {
+    const Status st = present_frame();
+    if (presented_out != nullptr) *presented_out = st.ok();
+    return st;
+  }
+
   // The number of frames presented so far.
   virtual std::uint64_t presented_frames() const { return 0; }
 };
@@ -222,15 +236,29 @@ class MacStepper {
     // The rate of the frames of the machine, used when the VM does not report
     // its own timing.
     std::uint32_t frame_rate = 60;
+    // When true, idle frames with unchanged visual state omit draw/present.
+    bool idle_skip_present = true;
+    // Optional callback returning true when an external control-plane transport
+    // has inbound messages waiting to be serviced even on a paced-skipped tick.
+    std::function<bool()> has_pending_control;
   };
 
   explicit MacStepper(const Deps& deps);
 
   // Drives one frame of the VM and crosses the frame boundary once.
   //
-  // The call returns when the frame is done. The host calls it from its
-  // display synchronization: the stepper never calls itself and never waits.
+  // The call returns when the frame is done. Direct callers and deterministic
+  // verification fixtures invoke step() to advance exactly one VM frame.
   Status step();
+
+  // Paced display-synchronization entry point.
+  //
+  // Accumulates elapsed real time from the clock and advances the VM according
+  // to the emulated machine's frame_interval() (in 1/1024 ms), independent of
+  // the host display's refresh rate (60Hz / 120Hz / 240Hz). When no VM frame
+  // is due yet, skips VM execution while still servicing pending control-plane
+  // mailbox messages immediately.
+  Status tick();
 
   // The inbox of the step: the messages of the host, read at the opening of
   // the frame boundary.
@@ -244,14 +272,31 @@ class MacStepper {
   MacSpeedMode speed_mode() const { return mode_; }
   void set_speed_mode(MacSpeedMode mode) { mode_ = mode; }
 
+  // Idle draw/present suppression control.
+  bool idle_skip_present() const { return deps_.idle_skip_present; }
+  void set_idle_skip_present(bool enabled) { deps_.idle_skip_present = enabled; }
+
   // The number of frames the VM ran.
   std::uint64_t frame_count() const { return frame_count_; }
 
   // The number of frames the step presented.
   std::uint64_t presented_frames() const { return presented_frames_; }
 
-  // The number of frames the step skipped.
+  // The number of frames the speed control skipped.
   std::uint64_t skipped_frames() const { return skipped_frames_; }
+
+  // The number of display-sync ticks skipped because the VM was not due yet.
+  std::uint64_t paced_skipped_ticks() const { return paced_skipped_ticks_; }
+
+  // The number of presents skipped because VM & GUI visual state was unchanged.
+  std::uint64_t idle_skipped_presents() const { return idle_skipped_presents_; }
+
+  // Total number of tick() calls received from display synchronization.
+  std::uint64_t tick_count() const { return tick_count_; }
+
+  // Most recent VM run_frame() and present durations in microseconds.
+  std::uint64_t last_vm_run_us() const { return last_vm_run_us_; }
+  std::uint64_t last_present_us() const { return last_present_us_; }
 
   // The virtual time of the machine, in milliseconds.
   std::uint64_t virtual_ms() const { return virtual_ms_; }
@@ -260,6 +305,12 @@ class MacStepper {
   const MacStepFrame& last_frame() const { return last_frame_; }
 
  private:
+  // Executes one VM frame boundary, optionally allowing presentation.
+  Status run_one_frame(std::uint64_t now_ms, bool allow_present, bool use_speed_decide);
+  // Services control-plane inbox/outbox hooks without advancing the VM.
+  Status service_control_only(std::uint64_t now_ms);
+  // Effective emulated frame interval in 1/1024 ms.
+  std::uint32_t current_frame_interval() const;
   // The decision of the speed control for one frame.
   bool decide(std::uint64_t now_ms);
 
@@ -272,7 +323,16 @@ class MacStepper {
   std::uint64_t frame_count_ = 0;
   std::uint64_t presented_frames_ = 0;
   std::uint64_t skipped_frames_ = 0;
+  std::uint64_t paced_skipped_ticks_ = 0;
+  std::uint64_t idle_skipped_presents_ = 0;
+  std::uint64_t tick_count_ = 0;
+  std::uint64_t last_vm_run_us_ = 0;
+  std::uint64_t last_present_us_ = 0;
   std::uint64_t virtual_ms_ = 0;
+  // High-resolution pacing accumulator for tick(), in 1/1024 ms units.
+  bool has_last_tick_us_ = false;
+  std::uint64_t last_tick_us_ = 0;
+  std::uint64_t pace_budget_1024ms_ = 0;
   // The deadline of the next presentation, in the milliseconds of the clock.
   std::uint64_t deadline_ = 0;
   bool has_deadline_ = false;

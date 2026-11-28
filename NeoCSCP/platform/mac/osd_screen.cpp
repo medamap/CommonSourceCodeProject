@@ -117,6 +117,12 @@ Status MacScreen::initialize(const ScreenConfig& config) {
     backend_open_ = true;
     (void)refresh_backend_capabilities();
   }
+  dirty_ = true;
+  has_last_visual_hash_ = false;
+  last_visual_hash_ = 0;
+  last_presented_generation_ = 0;
+  idle_skipped_presents_ = 0;
+  last_draw_timings_ = {};
   initialized_ = true;
   return ok();
 }
@@ -126,6 +132,10 @@ Status MacScreen::release() {
   const Status closed = backend_open_ && !config_.borrowed_metrics ? config_.backend->close() : ok();
   backend_open_ = false;
   initialized_ = false;
+  dirty_ = true;
+  has_last_visual_hash_ = false;
+  last_visual_hash_ = 0;
+  last_presented_generation_ = 0;
   config_ = {};
   layout_controller_ = MacLayoutController{};
   backend_capabilities_ = Capabilities{};
@@ -162,6 +172,7 @@ Status MacScreen::adopt_core_screen_size(int screen_width, int screen_height, in
 Status MacScreen::set_vm_screen_size(int screen_width, int screen_height, int window_width,
                                       int window_height, int window_width_aspect, int window_height_aspect) {
   if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
+  dirty_ = true;
   return adopt_core_screen_size(screen_width, screen_height, window_width, window_height,
                                 window_width_aspect, window_height_aspect);
 }
@@ -170,6 +181,7 @@ Status MacScreen::set_host_window_size(int window_width, int window_height, Wind
   if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
   if (window_width == -1 && window_height == -1) {
     config_.mode = mode;
+    dirty_ = true;
     return ok();
   }
   if (window_width <= 0 || window_height <= 0)
@@ -177,6 +189,7 @@ Status MacScreen::set_host_window_size(int window_width, int window_height, Wind
   config_.host_window_width = static_cast<std::uint32_t>(window_width);
   config_.host_window_height = static_cast<std::uint32_t>(window_height);
   config_.mode = mode;
+  dirty_ = true;
   return ok();
 }
 
@@ -196,6 +209,7 @@ Status MacScreen::set_host_window_points(std::uint32_t width_pt, std::uint32_t h
   config_.host_window_width = static_cast<std::uint32_t>(width_px);
   config_.host_window_height = static_cast<std::uint32_t>(height_px);
   config_.mode = mode;
+  dirty_ = true;
   return ok();
 }
 
@@ -207,6 +221,7 @@ Status MacScreen::set_layout_policy(const LayoutPolicy& policy) {
   if (config_.layout_policy.digest.empty()) {
     config_.layout_policy.digest = layout_policy_digest(config_.layout_policy);
   }
+  dirty_ = true;
   return ok();
 }
 
@@ -216,6 +231,7 @@ Status MacScreen::set_surface_policy(const MacSurfacePolicy& policy) {
     return status(Status::InvalidArgument, "retina scale must be positive");
   }
   config_.surface_policy = policy;
+  dirty_ = true;
   return ok();
 }
 
@@ -229,21 +245,29 @@ Status MacScreen::set_filter_settings(const FilterSettings& settings) {
     if (!negotiated.status.ok()) return negotiated.status;
     if (negotiated.value.has_value()) effective_filters_ = *negotiated.value;
   }
+  dirty_ = true;
   return ok();
 }
 
 void MacScreen::set_progress(bool visible, std::uint32_t percent) {
-  config_.progress_visible = visible;
-  config_.progress_percent = percent;
+  if (config_.progress_visible != visible || config_.progress_percent != percent) {
+    config_.progress_visible = visible;
+    config_.progress_percent = percent;
+    dirty_ = true;
+  }
 }
 
 void MacScreen::set_icon_counts(std::uint32_t file_count, std::uint32_t system_count) {
-  config_.file_icon_count = file_count;
-  config_.system_icon_count = system_count;
+  if (config_.file_icon_count != file_count || config_.system_icon_count != system_count) {
+    config_.file_icon_count = file_count;
+    config_.system_icon_count = system_count;
+    dirty_ = true;
+  }
 }
 
 void MacScreen::set_frame_composer(MacFrameComposer composer) {
   config_.frame_composer = std::move(composer);
+  dirty_ = true;
 }
 
 Result<std::shared_ptr<const MacLayoutState>> MacScreen::update_layout() {
@@ -435,7 +459,10 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
                                Bytes{transformed_rgba.data(), transformed_rgba.size()}};
   }
 
+  const std::uint64_t t_upload0 = now_ns();
   const auto uploaded = config_.backend->upload(vm_upload_view);
+  const std::uint64_t t_upload1 = now_ns();
+  last_draw_timings_.upload_us = (t_upload1 - t_upload0) / 1000u;
   if (!uploaded.status.ok() || !uploaded.value.has_value()) {
     return uploaded.status.ok() ? status(Status::Unavailable, "VM texture upload returned no key")
                                 : uploaded.status;
@@ -446,6 +473,7 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
     (void)config_.backend->release_texture(vm_texture);
   };
 
+  const std::uint64_t t_comp0 = now_ns();
   auto draw_list = std::make_shared<DrawList>();
   draw_list->layout_generation = metrics_.generation;
 
@@ -533,18 +561,27 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
     }
   }
 
+  const std::uint64_t t_comp1 = now_ns();
+  last_draw_timings_.compose_us = (t_comp1 - t_comp0) / 1000u;
+
   FramePacket packet;
   packet.vm_frame = nullptr;  // VM quad is explicitly placed in draw_list at vm_screen_rect.
   packet.gui = draw_list;
   packet.metrics = metrics_;
   packet.effective_filters = std::make_shared<const FilterSettings>(effective_filters_.effective);
 
+  const std::uint64_t t_render0 = now_ns();
   const auto token = config_.backend->render(packet);
+  const std::uint64_t t_render1 = now_ns();
+  last_draw_timings_.render_us = (t_render1 - t_render0) / 1000u;
   if (!token.status.ok()) {
     release_vm_texture();
     return token.status;
   }
+  const std::uint64_t t_present0 = now_ns();
   const auto presented = config_.backend->present(*token.value);
+  const std::uint64_t t_present1 = now_ns();
+  last_draw_timings_.present_us = (t_present1 - t_present0) / 1000u;
   release_vm_texture();
   if (!presented.ok()) return presented;
   ++presented_frames_;
@@ -553,6 +590,8 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
 
 Status MacScreen::draw_screen() {
   if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
+  const std::uint64_t t_total0 = now_ns();
+  last_draw_timings_ = {};
   const auto queried = config_.source->query_geometry();
   if (!queried.status.ok() || !queried.value.has_value()) return queried.status;
   const auto adopted = adopt_source_geometry(*queried.value);
@@ -593,9 +632,14 @@ Status MacScreen::draw_screen() {
 
     std::shared_ptr<const ByteBuffer> storage;
     FrameLease lease;
+    const std::uint64_t t_copy0 = now_ns();
     const auto built = build_frame(&storage, &lease);
+    const std::uint64_t t_copy1 = now_ns();
+    last_draw_timings_.copy_us = (t_copy1 - t_copy0) / 1000u;
     if (!built.ok()) return built;
-    return draw_screen_with_layout(lease, active_layout);
+    const Status st = draw_screen_with_layout(lease, active_layout);
+    last_draw_timings_.total_us = (now_ns() - t_total0) / 1000u;
+    return st;
   }
 
   const bool surface_changed = !backend_open_ || metrics_.width_px != draw_width ||
@@ -610,7 +654,10 @@ Status MacScreen::draw_screen() {
 
   std::shared_ptr<const ByteBuffer> storage;
   FrameLease lease;
+  const std::uint64_t t_copy0 = now_ns();
   const auto built = build_frame(&storage, &lease);
+  const std::uint64_t t_copy1 = now_ns();
+  last_draw_timings_.copy_us = (t_copy1 - t_copy0) / 1000u;
   if (!built.ok()) return built;
 
   FramePacket packet;
@@ -621,15 +668,52 @@ Status MacScreen::draw_screen() {
   // control of the window.  The provider is called here, after the backend is
   // open, so the textures of the GUI can be uploaded.
   if (config_.gui_provider) {
+    const std::uint64_t t_comp0 = now_ns();
     auto gui = config_.gui_provider(metrics_.generation);
+    last_draw_timings_.compose_us = (now_ns() - t_comp0) / 1000u;
     if (!gui.status.ok()) return gui.status;
     if (gui.value.has_value()) packet.gui = *gui.value;
   }
+  const std::uint64_t t_render0 = now_ns();
   const auto token = config_.backend->render(packet);
+  last_draw_timings_.render_us = (now_ns() - t_render0) / 1000u;
   if (!token.status.ok()) return token.status;
+  const std::uint64_t t_present0 = now_ns();
   const auto presented = config_.backend->present(*token.value);
+  last_draw_timings_.present_us = (now_ns() - t_present0) / 1000u;
   if (!presented.ok()) return presented;
   ++presented_frames_;
+  last_draw_timings_.total_us = (now_ns() - t_total0) / 1000u;
+  return ok();
+}
+
+Status MacScreen::draw_screen_if_dirty(bool* presented_out) {
+  if (presented_out != nullptr) *presented_out = false;
+  if (!initialized_) return status(Status::InvalidArgument, "screen layer is not initialized");
+  const bool has_hash_fn = static_cast<bool>(config_.visual_state_hash);
+  const std::uint64_t current_hash = has_hash_fn ? config_.visual_state_hash() : 0u;
+
+  if (!dirty_ && presented_frames_ > 0 && backend_open_ && has_hash_fn &&
+      has_last_visual_hash_ && current_hash == last_visual_hash_ &&
+      metrics_.generation == last_presented_generation_) {
+    const auto queried = config_.source->query_geometry();
+    if (queried.status.ok() && queried.value.has_value() &&
+        queried.value->screen_width == geometry_.screen_width &&
+        queried.value->screen_height == geometry_.screen_height) {
+      ++idle_skipped_presents_;
+      return ok();
+    }
+  }
+
+  const Status drawn = draw_screen();
+  if (!drawn.ok()) return drawn;
+  dirty_ = false;
+  last_presented_generation_ = metrics_.generation;
+  if (has_hash_fn) {
+    last_visual_hash_ = config_.visual_state_hash();
+    has_last_visual_hash_ = true;
+  }
+  if (presented_out != nullptr) *presented_out = true;
   return ok();
 }
 
@@ -672,6 +756,8 @@ Status MacScreen::adopt_render_path(IRenderBackend* backend, ISurfacePort* surfa
   metrics_ = metrics;
   generation_ = metrics.generation;
   backend_open_ = true;
+  dirty_ = true;
+  has_last_visual_hash_ = false;
   (void)refresh_backend_capabilities();
   return ok();
 }

@@ -17,6 +17,19 @@
 // It is always compiled in; no build option selects or deselects it.
 namespace neo::metal {
 
+// Optional surface extension for zero-readback GPU-to-GPU Metal presentation.
+// When an ISurfacePort also implements this interface and the Metal dispatch
+// can expose its rendered GPU texture directly, the Metal backend hands the
+// texture handle directly to the surface instead of reading pixels back to CPU
+// memory and re-uploading them.
+class IMetalTextureSurface {
+ public:
+  virtual ~IMetalTextureSurface() = default;
+  virtual Status present_metal_texture(void* mtl_texture,
+                                       std::uint32_t width,
+                                       std::uint32_t height) = 0;
+};
+
 // Factory for the Metal backend. The backend is always compiled in; it is
 // selected at runtime only when a real Metal device is present and its
 // reported capabilities satisfy the surface requirements.

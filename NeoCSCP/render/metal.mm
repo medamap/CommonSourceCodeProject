@@ -92,8 +92,9 @@ Result<ByteBuffer> canonical(ImageView image) {
                          image.bytes.size, 4)) {
     return Result<ByteBuffer>{status(Status::InvalidArgument, "malformed Rgba8888 image"), std::nullopt};
   }
+  const std::size_t row_bytes = static_cast<std::size_t>(image.width) * 4;
   ByteBuffer out;
-  try { out.resize(static_cast<std::size_t>(image.width) * image.height * 4); }
+  try { out.resize(row_bytes * image.height); }
   catch (...) { return Result<ByteBuffer>{status(Status::OutOfMemory, "image allocation failed"), std::nullopt}; }
   // An Rgba8888 upload is accepted whatever its alpha representation. A pixel
   // whose colour channels are already covered by its alpha is premultiplied
@@ -101,48 +102,48 @@ Result<ByteBuffer> canonical(ImageView image) {
   // carries straight alpha and is premultiplied exactly once with the
   // accepted pixel library, so that the canonical result is premultiplied
   // RGBA8 in both cases and no pixel is premultiplied twice.
-  const std::size_t pixel_count = static_cast<std::size_t>(image.width) * image.height;
-  std::vector<pixel::Rgba8> straight;
-  try { straight.reserve(pixel_count); }
-  catch (...) { return Result<ByteBuffer>{status(Status::OutOfMemory, "image allocation failed"), std::nullopt}; }
+  std::uint8_t* out_data = out.data();
+  bool has_straight = false;
   for (std::uint32_t y = 0; y < image.height; ++y) {
-    const auto* row = image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes;
-    for (std::uint32_t x = 0; x < image.width; ++x) {
-      const std::size_t i = (static_cast<std::size_t>(y) * image.width + x) * 4;
-      const std::size_t j = static_cast<std::size_t>(x) * 4;
-      const bool premultiplied = row[j] <= row[j + 3] &&
-                                 row[j + 1] <= row[j + 3] &&
-                                 row[j + 2] <= row[j + 3];
-      std::copy_n(row + j, 4, out.begin() + static_cast<std::ptrdiff_t>(i));
-      if (!premultiplied) {
-        straight.push_back(pixel::Rgba8{row[j], row[j + 1], row[j + 2], row[j + 3]});
+    const std::uint8_t* row = image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes;
+    std::uint8_t* dst_row = out_data + static_cast<std::size_t>(y) * row_bytes;
+    std::memcpy(dst_row, row, row_bytes);
+    if (!has_straight) {
+      for (std::uint32_t x = 0; x < image.width; ++x) {
+        std::uint32_t px = 0;
+        std::memcpy(&px, row + static_cast<std::size_t>(x) * 4, 4);
+        if ((px & 0xFF000000u) != 0xFF000000u) {
+          const std::uint8_t* p = row + static_cast<std::size_t>(x) * 4;
+          const std::uint8_t a = p[3];
+          if (p[0] > a || p[1] > a || p[2] > a) {
+            has_straight = true;
+            break;
+          }
+        }
       }
     }
   }
-  // Premultiply the straight alpha pixels exactly once, with the accepted
-  // pixel library. The premultiplied result is written back over the copied
-  // bytes, so the canonical buffer is premultiplied in every case.
-  if (!straight.empty()) {
+  if (has_straight) {
+    std::vector<pixel::Rgba8> straight;
+    std::vector<std::size_t> straight_offsets;
+    for (std::size_t off = 0; off < out.size(); off += 4) {
+      const std::uint8_t a = out_data[off + 3];
+      if (a != 0xFFu && (out_data[off] > a || out_data[off + 1] > a || out_data[off + 2] > a)) {
+        straight.push_back(pixel::Rgba8{out_data[off], out_data[off + 1], out_data[off + 2], a});
+        straight_offsets.push_back(off);
+      }
+    }
     const auto premultiplied = pixel::premultiply_rgba(straight.data(), straight.size());
     if (!premultiplied.ok()) {
       return Result<ByteBuffer>{status(Status::InvalidArgument, "the Rgba8888 image could not be premultiplied"), std::nullopt};
     }
-    std::size_t index = 0;
-    for (std::uint32_t y = 0; y < image.height; ++y) {
-      const auto* row = image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes;
-      for (std::uint32_t x = 0; x < image.width; ++x) {
-        const std::size_t j = static_cast<std::size_t>(x) * 4;
-        const bool already = row[j] <= row[j + 3] &&
-                             row[j + 1] <= row[j + 3] &&
-                             row[j + 2] <= row[j + 3];
-        if (already) continue;
-        const pixel::Rgba8& value = straight[index++];
-        const std::size_t i = (static_cast<std::size_t>(y) * image.width + x) * 4;
-        out[i] = value.red;
-        out[i + 1] = value.green;
-        out[i + 2] = value.blue;
-        out[i + 3] = value.alpha;
-      }
+    for (std::size_t i = 0; i < straight.size(); ++i) {
+      const std::size_t off = straight_offsets[i];
+      const pixel::Rgba8& value = straight[i];
+      out_data[off] = value.red;
+      out_data[off + 1] = value.green;
+      out_data[off + 2] = value.blue;
+      out_data[off + 3] = value.alpha;
     }
   }
   return Result<ByteBuffer>{ok(), std::move(out)};
@@ -428,6 +429,15 @@ class MetalDispatch final : public dispatch::IMetalDispatch {
     if (width == 0 || height == 0) {
       return status(Status::InvalidArgument, "texture size is zero");
     }
+    for (auto it = free_textures_.begin(); it != free_textures_.end(); ++it) {
+      if (it->width == width && it->height == height && it->texture != nil) {
+        const dispatch::TextureId handle = next_texture_++;
+        textures_.emplace(handle, std::move(*it));
+        free_textures_.erase(it);
+        texture_id = handle;
+        return ok();
+      }
+    }
     @autoreleasepool {
       MTLTextureDescriptor* descriptor =
           [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
@@ -465,20 +475,24 @@ class MetalDispatch final : public dispatch::IMetalDispatch {
     }
     @autoreleasepool {
       // The bytes are canonical premultiplied RGBA8, top-left, row-major, so
-      // they can be copied into the texture directly.
-      for (std::uint32_t y = 0; y < atlas.height; ++y) {
-        [atlas.texture replaceRegion:MTLRegionMake2D(0, y, atlas.width, 1)
-                            mipmapLevel:0
-                              withBytes:pixels + static_cast<std::size_t>(y) * stride_bytes
-                            bytesPerRow:row_bytes];
-      }
+      // they can be copied into the texture directly in a single region call.
+      [atlas.texture replaceRegion:MTLRegionMake2D(0, 0, atlas.width, atlas.height)
+                       mipmapLevel:0
+                         withBytes:pixels
+                       bytesPerRow:stride_bytes];
     }
     return ok();
   }
 
   Status delete_texture(dispatch::TextureId id) override {
     if (id == dispatch::kInvalidTexture) return ok();
-    textures_.erase(id);
+    auto found = textures_.find(id);
+    if (found != textures_.end()) {
+      if (free_textures_.size() < 4 && found->second.texture != nil) {
+        free_textures_.push_back(std::move(found->second));
+      }
+      textures_.erase(found);
+    }
     return ok();
   }
 
@@ -559,19 +573,6 @@ class MetalDispatch final : public dispatch::IMetalDispatch {
           clip_right, clip_bottom, 0.0f, 1.0f, u1, v1, 0.0f, 0.0f
       };
 
-      // The vertex data of a draw is uploaded into a buffer of its own. The
-      // geometry of every draw differs and a command buffer is only executed
-      // when it is committed, so a single shared buffer that the CPU keeps
-      // overwriting would make every queued draw read the geometry of the
-      // last encoded draw. A buffer created from the bytes itself keeps the
-      // geometry of its own draw.
-      id<MTLBuffer> vertices_buffer = [device_ newBufferWithBytes:vertices
-                                                            length:sizeof(vertices)
-                                                           options:MTLResourceStorageModeShared];
-      if (vertices_buffer == nil) {
-        return status(Status::DeviceLost, "the Metal device did not create the vertex buffer");
-      }
-
       const float tint[4] = {
           static_cast<float>(op.tint.red()) / 255.0f,
           static_cast<float>(op.tint.green()) / 255.0f,
@@ -583,7 +584,7 @@ class MetalDispatch final : public dispatch::IMetalDispatch {
                                      : (op.shade == dispatch::ShadeMode::Coverage ? 1 : 2);
 
       [encoder_ setRenderPipelineState:pipeline_];
-      [encoder_ setVertexBuffer:vertices_buffer offset:0 atIndex:0];
+      [encoder_ setVertexBytes:vertices length:sizeof(vertices) atIndex:0];
       [encoder_ setFragmentTexture:sampled atIndex:0];
       [encoder_ setFragmentSamplerState:op.filter == dispatch::FilterMode::Bilinear
                                             ? linear_sampler_
@@ -625,6 +626,31 @@ class MetalDispatch final : public dispatch::IMetalDispatch {
       // orientation of the common image contract, so no row flip is needed.
       pixels = std::move(raw);
     }
+    width = width_;
+    height = height_;
+    return ok();
+  }
+
+  Status finish_frame_for_texture(void** mtl_texture_out, std::uint32_t& width,
+                                  std::uint32_t& height) override {
+    if (mtl_texture_out == nullptr) {
+      return status(Status::InvalidArgument, "texture output pointer is null");
+    }
+    if (width_ == 0 || height_ == 0 || target_ == nil) {
+      return status(Status::NoSurface, "no frame has been started");
+    }
+    if (encoder_ != nil) {
+      [encoder_ endEncoding];
+      encoder_ = nil;
+      [commands_ commit];
+      [commands_ waitUntilCompleted];
+      commands_status_ = commands_.status;
+      commands_ = nil;
+      if (commands_status_ != MTLCommandBufferStatusCompleted) {
+        return status(Status::DeviceLost, "the Metal command buffer did not complete");
+      }
+    }
+    *mtl_texture_out = (__bridge void*)target_;
     width = width_;
     height = height_;
     return ok();
@@ -778,6 +804,7 @@ class MetalDispatch final : public dispatch::IMetalDispatch {
       white_texture_ = nil;
       target_ = nil;
       textures_.clear();
+      free_textures_.clear();
       device_ = nil;
       queue_ = nil;
     }
@@ -799,6 +826,7 @@ class MetalDispatch final : public dispatch::IMetalDispatch {
   std::uint32_t height_ = 0;
   dispatch::TextureId next_texture_ = 1;
   std::unordered_map<dispatch::TextureId, AtlasTexture> textures_;
+  std::vector<AtlasTexture> free_textures_;
 };
 
 // ---------------------------------------------------------------------------
@@ -972,6 +1000,27 @@ class Backend final : public IRenderBackend {
       }
     }
 
+    if (dynamic_cast<IMetalTextureSurface*>(surface_) != nullptr) {
+      void* texture_handle = nullptr;
+      std::uint32_t tex_width = 0, tex_height = 0;
+      auto finished =
+          dispatch_->finish_frame_for_texture(&texture_handle, tex_width, tex_height);
+      if (finished.ok() && texture_handle != nullptr) {
+        if (tex_width != metrics_.width_px || tex_height != metrics_.height_px) {
+          return Result<PresentToken>{
+              status(Status::InvalidArgument, "the rendered texture size does not match the surface"),
+              std::nullopt};
+        }
+        const PresentToken token{next_sequence_++, generation_};
+        pending_.emplace(token.sequence,
+                         PendingFrame{ByteBuffer{}, texture_handle, tex_width, tex_height, true});
+        return Result<PresentToken>{ok(), token};
+      }
+      if (finished.code != Status::Unsupported) {
+        return Result<PresentToken>{finished, std::nullopt};
+      }
+    }
+
     std::vector<std::uint8_t> pixels_out;
     std::uint32_t read_width = 0, read_height = 0;
     auto read = dispatch_->read_frame(pixels_out, read_width, read_height);
@@ -979,11 +1028,9 @@ class Backend final : public IRenderBackend {
     if (read_width != metrics_.width_px || read_height != metrics_.height_px) {
       return Result<PresentToken>{status(Status::InvalidArgument, "the readback size does not match the surface"), std::nullopt};
     }
-    ByteBuffer output;
-    try { output.assign(pixels_out.begin(), pixels_out.end()); }
-    catch (...) { return Result<PresentToken>{status(Status::OutOfMemory, "frame allocation failed"), std::nullopt}; }
     const PresentToken token{next_sequence_++, generation_};
-    pending_.emplace(token.sequence, std::move(output));
+    pending_.emplace(token.sequence,
+                     PendingFrame{std::move(pixels_out), nullptr, read_width, read_height, false});
     return Result<PresentToken>{ok(), token};
   }
 
@@ -996,10 +1043,20 @@ class Backend final : public IRenderBackend {
     if (found == pending_.end()) {
       return status(Status::InvalidArgument, "unknown or already presented token");
     }
-    ImageView view{PixelFormat::Rgba8888, metrics_.width_px, metrics_.height_px,
-                   metrics_.width_px * 4,
-                   Bytes{found->second.data(), found->second.size()}};
-    const auto result = surface_->present_cpu(view);
+    Status result;
+    if (found->second.direct_texture) {
+      auto* direct_surface = dynamic_cast<IMetalTextureSurface*>(surface_);
+      if (direct_surface == nullptr) {
+        return status(Status::NoSurface, "surface does not support direct Metal presentation");
+      }
+      result = direct_surface->present_metal_texture(
+          found->second.mtl_texture, found->second.width, found->second.height);
+    } else {
+      ImageView view{PixelFormat::Rgba8888, metrics_.width_px, metrics_.height_px,
+                     metrics_.width_px * 4,
+                     Bytes{found->second.pixels.data(), found->second.pixels.size()}};
+      result = surface_->present_cpu(view);
+    }
     if (!result.ok()) return result;
     pending_.erase(found);
     completed_.insert(token.sequence);
@@ -1165,6 +1222,14 @@ class Backend final : public IRenderBackend {
     return dispatch::RectI{r.x, r.y, r.width, r.height};
   }
 
+  struct PendingFrame {
+    ByteBuffer pixels;
+    void* mtl_texture = nullptr;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool direct_texture = false;
+  };
+
   ISurfacePort* surface_ = nullptr;
   SurfaceMetrics metrics_{};
   Generation generation_ = 0;
@@ -1174,7 +1239,7 @@ class Backend final : public IRenderBackend {
   std::uint64_t next_slot_ = 1, next_sequence_ = 1;
   std::unique_ptr<dispatch::IMetalDispatch> dispatch_;
   std::unordered_map<std::uint64_t, Texture> textures_;
-  std::unordered_map<std::uint64_t, ByteBuffer> pending_;
+  std::unordered_map<std::uint64_t, PendingFrame> pending_;
   std::unordered_set<std::uint64_t> completed_;
 };
 

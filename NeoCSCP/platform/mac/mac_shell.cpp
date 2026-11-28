@@ -57,6 +57,11 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
     return screen_->draw_screen();
   }
 
+  Status present_frame_if_needed(bool* presented_out) override {
+    if (screen_ == nullptr) return {Status::InvalidArgument, "the step has no presenter"};
+    return screen_->draw_screen_if_dirty(presented_out);
+  }
+
   std::uint64_t presented_frames() const override {
     return screen_ != nullptr ? screen_->presented_frames() : 0;
   }
@@ -561,6 +566,21 @@ Status parse_mac_shell_options(int argc, const char* const* argv,
     } else if (argument == "--windowed") {
       options->fullscreen = false;
       options->fullscreen_overridden = true;
+    } else if (argument == "--backend" || argument == "--render-backend") {
+      if (!has_value) {
+        if (error != nullptr) *error = argument + " needs a backend name (auto|metal|coregraphics|direct)";
+        return invalid(argument + " needs a backend name");
+      }
+      const std::string raw = argv[++index];
+      std::string canonical;
+      if (!normalize_mac_render_backend(raw, &canonical)) {
+        if (error != nullptr) {
+          *error = "unknown render backend: " + raw + " (expected auto, metal, coregraphics, direct)";
+        }
+        return invalid("unknown render backend: " + raw);
+      }
+      options->render_backend = std::move(canonical);
+      options->render_backend_overridden = true;
     } else {
       if (error != nullptr) *error = "unknown option: " + argument;
       return invalid("unknown option: " + argument);
@@ -641,6 +661,74 @@ PresentationPath MacShell::active_path() const {
   return chain_ != nullptr ? chain_->active_path() : PresentationPath::Direct;
 }
 
+std::string MacShell::render_backend_summary() const {
+  std::ostringstream oss;
+  oss << "active=" << to_string(active_path())
+      << " requested=" << render_backend_requested_
+      << " source=" << render_backend_source_
+      << " fallback_reasons=" << (chain_ != nullptr ? chain_->fallback_reasons().size() : 0u);
+  return oss.str();
+}
+
+void MacShell::mark_visual_dirty() {
+  screen_.mark_dirty();
+}
+
+std::uint64_t MacShell::visual_state_hash() const {
+  std::uint64_t h = 14695981039346656037ull;
+  auto mix_u64 = [&h](std::uint64_t v) {
+    h ^= v;
+    h *= 1099511628211ull;
+  };
+  auto mix_str = [&mix_u64](const std::string& s) {
+    mix_u64(static_cast<std::uint64_t>(s.size()));
+    for (unsigned char c : s) {
+      mix_u64(static_cast<std::uint64_t>(c));
+    }
+  };
+
+  mix_u64(vm_ != nullptr ? vm_->frame_sequence() : 0u);
+  mix_u64(screen_.layout_generation());
+  mix_u64(screen_.generation());
+  mix_u64(config_.fullscreen ? 1u : 0u);
+  mix_u64(static_cast<std::uint64_t>(filter_settings_.sampling));
+  mix_u64(filter_settings_.ui_color_vision ? 1u : 0u);
+  mix_str(filter_settings_.color_vision);
+
+  if (menu_ != nullptr) {
+    mix_u64(menu_->visible() ? 0xA1u : 0xA0u);
+    if (menu_->visible()) {
+      mix_str(menu_->breadcrumb());
+      mix_str(menu_->selected_id());
+      mix_u64(static_cast<std::uint64_t>(menu_->scroll_offset()));
+      mix_u64(static_cast<std::uint64_t>(menu_->open_path().size()));
+    }
+  }
+  if (icons_wallpaper_ != nullptr) {
+    mix_u64(icons_wallpaper_->layout_generation());
+    mix_u64(static_cast<std::uint64_t>(icons_wallpaper_->action_history().size()));
+  }
+  if (media_ != nullptr) {
+    mix_u64(media_->picker_open() ? 0xB1u : 0xB0u);
+    mix_u64(static_cast<std::uint64_t>(media_->event_history().size()));
+    for (const auto& group : media_->manager().profile().slots) {
+      for (std::uint32_t slot = 0; slot < group.count; ++slot) {
+        const auto st = media_->manager().state(group.kind, slot);
+        if (st.status.ok() && st.value.has_value()) {
+          mix_u64(st.value->occupied ? 1u : 0u);
+          mix_u64(st.value->bank);
+          if (st.value->occupied) mix_str(st.value->path);
+        }
+        if (vm_media_ != nullptr) {
+          const MacVmMediaActivity act = vm_media_->query_media_activity(group.kind, slot);
+          mix_u64((act.loading ? 2u : 0u) | (act.indicator_green ? 1u : 0u));
+        }
+      }
+    }
+  }
+  return h;
+}
+
 Status MacShell::initialize() {
   init_trace_.clear();
   step_count_ = 0;
@@ -650,12 +738,33 @@ Status MacShell::initialize() {
 
   // 1. The configuration of the shell.
   std::string error;
+  config_ = MacShellConfig{};
   const Status config_status =
       load_mac_shell_config(options_.config_path, &config_, &error);
   if (!config_status.ok()) return config_status;
   if (!options_.machine.empty()) config_.machine = options_.machine;
   if (options_.fullscreen_overridden) {
     config_.fullscreen = options_.fullscreen;
+  }
+  std::string config_backend_norm = "auto";
+  if (!normalize_mac_render_backend(config_.render_backend, &config_backend_norm)) {
+    return invalid("invalid render_backend in configuration: " + config_.render_backend);
+  }
+  config_.render_backend = config_backend_norm;
+  if (options_.render_backend_overridden) {
+    std::string cli_backend_norm = "auto";
+    if (!normalize_mac_render_backend(options_.render_backend, &cli_backend_norm)) {
+      return invalid("invalid render_backend option: " + options_.render_backend);
+    }
+    config_.render_backend = cli_backend_norm;
+    render_backend_requested_ = cli_backend_norm;
+    render_backend_source_ = "cli";
+  } else if (config_backend_norm != "auto") {
+    render_backend_requested_ = config_backend_norm;
+    render_backend_source_ = "config";
+  } else {
+    render_backend_requested_ = "auto";
+    render_backend_source_ = "auto";
   }
 
   // Resolve `{machine}.ini` before constructing the VM so that the M4-generated
@@ -710,6 +819,15 @@ Status MacShell::initialize() {
   deps.frames = vm_.get();
   deps.continuity = &continuity_;
   deps.screen = &screen_;
+  if (render_backend_requested_ == "metal") {
+    deps.initial_backend = BackendRequest{false, BackendId::Metal};
+  } else if (render_backend_requested_ == "coregraphics") {
+    deps.initial_backend = BackendRequest{false, BackendId::CoreGraphicsQuartz};
+  } else if (render_backend_requested_ == "direct") {
+    deps.initial_backend = BackendRequest{false, BackendId::Direct};
+  } else {
+    deps.initial_backend = BackendRequest{true, std::nullopt};
+  }
   auto chain = MacRenderSwitch::create(width, height, deps, &error);
   if (!chain.status.ok()) {
     if (!error.empty()) return {chain.status.code, error};
@@ -797,6 +915,9 @@ Status MacShell::initialize() {
   screen_config.gui_provider = [overlay](Generation generation) {
     return overlay->draw(generation);
   };
+  screen_config.visual_state_hash = [this]() {
+    return this->visual_state_hash();
+  };
 
   const Status configured = chain_->configure_screen(&screen_config);
   if (!configured.ok()) return configured;
@@ -869,6 +990,7 @@ Status MacShell::initialize() {
   stepper_deps.presenter = step_presenter_.get();
   stepper_deps.clock = options_.clock;
   stepper_deps.hooks = step_hooks_bridge_.get();
+  stepper_deps.idle_skip_present = true;
   stepper_ = std::unique_ptr<MacStepper>(new MacStepper(stepper_deps));
 
   init_trace_.push_back(MacInitStep::Render);
@@ -900,6 +1022,27 @@ Status MacShell::step() {
   return Status{};
 }
 
+Status MacShell::tick() {
+  if (!initialized_) {
+    return {Status::InvalidArgument, "the shell is not initialized"};
+  }
+  if (stepper_ == nullptr) {
+    return {Status::InvalidArgument, "the shell has no stepper"};
+  }
+  if (media_ != nullptr) {
+    media_->sync_icons();
+  }
+  const std::uint64_t frames_before = stepper_->frame_count();
+  const Status status = stepper_->tick();
+  if (!status.ok()) {
+    last_error_ = status.detail;
+    return status;
+  }
+  last_error_.clear();
+  step_count_ += (stepper_->frame_count() - frames_before);
+  return Status{};
+}
+
 MacMessageQueue* MacShell::inbox() {
   return stepper_ != nullptr ? &stepper_->inbox() : nullptr;
 }
@@ -922,6 +1065,14 @@ std::uint64_t MacShell::frame_count() const {
 
 std::uint64_t MacShell::skipped_frames() const {
   return stepper_ != nullptr ? stepper_->skipped_frames() : 0;
+}
+
+std::uint64_t MacShell::paced_skipped_ticks() const {
+  return stepper_ != nullptr ? stepper_->paced_skipped_ticks() : 0;
+}
+
+std::uint64_t MacShell::idle_skipped_presents() const {
+  return stepper_ != nullptr ? stepper_->idle_skipped_presents() : screen_.idle_skipped_presents();
 }
 
 std::uint64_t MacShell::virtual_ms() const {

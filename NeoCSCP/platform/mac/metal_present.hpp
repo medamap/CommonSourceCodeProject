@@ -3,6 +3,7 @@
 #include "neo/render.hpp"
 
 #include "osd_screen.hpp"
+#include "render/metal.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -42,7 +43,7 @@ struct MetalPresentStats {
   std::string device_name;
 };
 
-class MetalSurface final : public ISurfacePort {
+class MetalSurface final : public ISurfacePort, public metal::IMetalTextureSurface {
  public:
   ~MetalSurface() override;
   MetalSurface(const MetalSurface&) = delete;
@@ -61,6 +62,11 @@ class MetalSurface final : public ISurfacePort {
   // Presents one frame. The image is canonical premultiplied RGBA8 and it
   // must have the size of the surface.
   Status present_cpu(ImageView image) override;
+
+  // Presents a rendered Metal texture directly on the GPU without reading
+  // pixels back to CPU memory.
+  Status present_metal_texture(void* mtl_texture, std::uint32_t width,
+                               std::uint32_t height) override;
 
   // Changes the presented size. The layer is resized on the next present.
   Status resize(std::uint32_t width, std::uint32_t height);

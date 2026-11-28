@@ -145,6 +145,8 @@ struct MacSwitchDeps {
   MacContinuity* continuity = nullptr;
   // Optional. The screen layer that follows the switch and outlives it.
   MacScreen* screen = nullptr;
+  // Optional. Requested initial backend (defaults to automatic Metal -> CG -> Direct).
+  BackendRequest initial_backend{true, std::nullopt};
 };
 
 // The runtime switch of the Mac draw chain.

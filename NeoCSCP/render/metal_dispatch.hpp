@@ -98,6 +98,19 @@ class IMetalDispatch {
   // row-major.
   virtual Status read_frame(std::vector<std::uint8_t>& pixels,
                             std::uint32_t& width, std::uint32_t& height) = 0;
+
+  // Completes GPU rendering without copying pixels back to CPU memory and
+  // exposes an opaque handle to the rendered Metal texture. Software test
+  // dispatches keep the default Unsupported result and use read_frame().
+  virtual Status finish_frame_for_texture(void** mtl_texture_out,
+                                          std::uint32_t& width,
+                                          std::uint32_t& height) {
+    (void)mtl_texture_out;
+    (void)width;
+    (void)height;
+    return Status{Status::Unsupported,
+                  "direct Metal texture presentation is not supported"};
+  }
 };
 
 // Test seam. The product creates its dispatch through the real Metal runtime;

@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "cg_present.hpp"
 
@@ -11,6 +12,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,32 +42,41 @@
 
 @implementation NeoCoreGraphicsView
 
+- (instancetype)initWithFrame:(NSRect)frameRect {
+  self = [super initWithFrame:frameRect];
+  if (self != nil) {
+    self.wantsLayer = YES;
+    self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
+  }
+  return self;
+}
+
+- (BOOL)wantsUpdateLayer {
+  return YES;
+}
+
+- (void)updateLayer {
+  CALayer* layer = self.layer;
+  if (layer == nil || surface_ == nullptr) return;
+  CGImageRef image = (CGImageRef)surface_->presented_image_handle();
+  if (image == nullptr) return;
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  layer.contents = (__bridge id)image;
+  layer.magnificationFilter = kCAFilterNearest;
+  layer.minificationFilter = kCAFilterNearest;
+  layer.contentsGravity = kCAGravityResize;
+  [CATransaction commit];
+}
+
 - (void)setSurface:(neo::mac::CoreGraphicsSurface*)surface {
   surface_ = surface;
+  self.wantsLayer = YES;
+  self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
   [self setNeedsDisplay:YES];
 }
 
 - (neo::mac::CoreGraphicsSurface*)surface { return surface_; }
-
-- (void)drawRect:(NSRect)dirtyRect {
-  (void)dirtyRect;
-  if (surface_ == nullptr) return;
-  CGImageRef image = (CGImageRef)surface_->presented_image_handle();
-  if (image == nullptr) return;
-  NSRect bounds = self.bounds;
-  if (bounds.size.width <= 0 || bounds.size.height <= 0) return;
-  CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
-  if (context == nullptr) return;
-  // The image of CoreGraphics has its origin at the top left and the context
-  // of the view draws it as it is: the rows of the image end up in the rows of
-  // the view in the order of the canonical image contract. The orientation was
-  // measured on this machine, the top row of the view is the first row of the
-  // image.
-  CGContextSaveGState(context);
-  CGContextSetInterpolationQuality(context, kCGInterpolationNone);
-  CGContextDrawImage(context, bounds, image);
-  CGContextRestoreGState(context);
-}
 
 @end
 
@@ -73,32 +85,80 @@ namespace {
 
 Status status(Status::Code code, const char* detail) { return Status{code, detail}; }
 
-// The bitmap info of the backing store and of the presented images.
-//
-// kCGImageAlphaPremultipliedLast with kCGBitmapByteOrder32Big is the layout
-// whose bytes in memory are R, G, B, A: the canonical premultiplied RGBA8
-// order of the common render ABI. The other combinations were measured on
-// this machine and none of them keeps that order.
+// The bitmap info of the backing store (canonical premultiplied RGBA8).
 constexpr CGBitmapInfo kPremultipliedRgba8 =
     static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
 
-// Releases the byte buffer of a data provider when CoreGraphics is done with
-// the image.
-void release_buffer(void* info, const void* data, std::size_t size) {
-  (void)info;
-  (void)size;
-  std::free(const_cast<void*>(data));
+// Native macOS WindowServer / CoreAnimation bitmap layouts (little-endian BGRA8
+// / BGRX8). Using native byte order and the display color space avoids
+// CoreAnimation's expensive software CMS + pixel-format conversion on commit.
+constexpr CGBitmapInfo kNativePremultipliedBgra8 =
+    static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+constexpr CGBitmapInfo kNativeOpaqueBgrx8 =
+    static_cast<CGBitmapInfo>(kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+
+// Thread-safe pool of frame buffers backing CGImageRef data providers.
+// Recycling large Retina frame buffers avoids repeated vm_allocate / page-fault
+// / vm_deallocate cycles on every presented frame while remaining safe if
+// CoreAnimation releases an image after the surface is destroyed.
+struct FrameBufferPool {
+  std::mutex mu;
+  std::vector<std::pair<void*, std::size_t>> free_list;
+
+  ~FrameBufferPool() {
+    for (auto& entry : free_list) {
+      std::free(entry.first);
+    }
+  }
+
+  void* acquire(std::size_t size) {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      for (auto it = free_list.begin(); it != free_list.end(); ++it) {
+        if (it->second == size) {
+          void* ptr = it->first;
+          free_list.erase(it);
+          return ptr;
+        }
+      }
+    }
+    return std::malloc(size);
+  }
+
+  void recycle(void* ptr, std::size_t size) {
+    if (ptr == nullptr) return;
+    std::lock_guard<std::mutex> lock(mu);
+    if (free_list.size() < 4) {
+      free_list.emplace_back(ptr, size);
+      return;
+    }
+    std::free(ptr);
+  }
+};
+
+// Returns the byte buffer of a data provider to the pool when CoreGraphics is
+// done with the image.
+void release_pooled_buffer(void* info, const void* data, std::size_t size) {
+  auto* pool_ref = static_cast<std::shared_ptr<FrameBufferPool>*>(info);
+  if (pool_ref != nullptr && *pool_ref != nullptr) {
+    (*pool_ref)->recycle(const_cast<void*>(data), size);
+  } else {
+    std::free(const_cast<void*>(data));
+  }
+  delete pool_ref;
 }
 
 } // namespace
 
 struct CoreGraphicsSurface::Impl {
   CGColorSpaceRef color_space = nullptr;
+  CGColorSpaceRef display_color_space = nullptr;
   CGContextRef context = nullptr;
   void* backing = nullptr;
   std::size_t backing_size = 0;
   CGImageRef image = nullptr;
   std::uint32_t width = 0, height = 0;
+  std::shared_ptr<FrameBufferPool> buffer_pool = std::make_shared<FrameBufferPool>();
   // The views that show the frames of this surface. The table holds them
   // weakly: the surface never keeps a view alive.
   NSHashTable<NSView*>* views = nil;
@@ -107,7 +167,35 @@ struct CoreGraphicsSurface::Impl {
     if (image != nullptr) CGImageRelease(image);
     if (context != nullptr) CGContextRelease(context);
     if (backing != nullptr) std::free(backing);
+    if (display_color_space != nullptr) CGColorSpaceRelease(display_color_space);
     if (color_space != nullptr) CGColorSpaceRelease(color_space);
+  }
+
+  void refresh_display_color_space(NSView* view) {
+    CGColorSpaceRef target = nullptr;
+    if (view != nil && view.window != nil) {
+      if (view.window.colorSpace != nil) {
+        target = view.window.colorSpace.CGColorSpace;
+      } else if (view.window.screen != nil && view.window.screen.colorSpace != nil) {
+        target = view.window.screen.colorSpace.CGColorSpace;
+      }
+    }
+    if (target == nullptr) {
+      NSScreen* main_screen = [NSScreen mainScreen];
+      if (main_screen != nil && main_screen.colorSpace != nil) {
+        target = main_screen.colorSpace.CGColorSpace;
+      }
+    }
+    CGColorSpaceRef retained = nullptr;
+    if (target != nullptr) {
+      retained = CGColorSpaceRetain(target);
+    } else {
+      retained = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    }
+    if (retained != nullptr) {
+      if (display_color_space != nullptr) CGColorSpaceRelease(display_color_space);
+      display_color_space = retained;
+    }
   }
 
   bool open(std::uint32_t requested_width, std::uint32_t requested_height,
@@ -117,6 +205,7 @@ struct CoreGraphicsSurface::Impl {
       error = "the device RGB color space could not be created";
       return false;
     }
+    refresh_display_color_space(nil);
     views = [NSHashTable weakObjectsHashTable];
     if (!resize(requested_width, requested_height)) {
       error = "the CoreGraphics backing store could not be created";
@@ -149,30 +238,53 @@ struct CoreGraphicsSurface::Impl {
     return true;
   }
 
-  // Builds the image of one frame. The bytes are copied into a buffer that the
-  // image owns, so the image stays valid after the caller's buffer is gone.
-  CGImageRef build_image(const std::uint8_t* source, std::uint32_t stride,
-                          std::uint32_t image_width, std::uint32_t image_height) {
+  // Validates premultiplied RGBA8 and converts into native BGRA8/BGRX8 in a
+  // pooled buffer owned by the returned CGImageRef in a single pass.
+  CGImageRef build_validated_image(const std::uint8_t* source, std::uint32_t stride,
+                                   std::uint32_t image_width, std::uint32_t image_height,
+                                   bool* not_premultiplied) {
+    if (not_premultiplied != nullptr) *not_premultiplied = false;
     const std::size_t row_bytes = static_cast<std::size_t>(image_width) * 4;
     const std::size_t size = row_bytes * image_height;
-    void* buffer = std::malloc(size);
+    void* buffer = buffer_pool->acquire(size);
     if (buffer == nullptr) return nullptr;
     auto* target = static_cast<std::uint8_t*>(buffer);
+    bool all_opaque = true;
     for (std::uint32_t y = 0; y < image_height; ++y) {
-      std::memcpy(target + static_cast<std::size_t>(y) * row_bytes,
-                  source + static_cast<std::size_t>(y) * stride, row_bytes);
+      const auto* row = source + static_cast<std::size_t>(y) * stride;
+      auto* dst32 = reinterpret_cast<std::uint32_t*>(target + static_cast<std::size_t>(y) * row_bytes);
+      for (std::uint32_t x = 0; x < image_width; ++x) {
+        std::uint32_t px = 0;
+        std::memcpy(&px, row + static_cast<std::size_t>(x) * 4, 4);
+        if ((px & 0xFF000000u) != 0xFF000000u) {
+          all_opaque = false;
+          const auto* pixel = row + static_cast<std::size_t>(x) * 4;
+          const std::uint8_t a = pixel[3];
+          if (pixel[0] > a || pixel[1] > a || pixel[2] > a) {
+            buffer_pool->recycle(buffer, size);
+            if (not_premultiplied != nullptr) *not_premultiplied = true;
+            return nullptr;
+          }
+        }
+        // Little-endian RGBA (bytes R,G,B,A) -> native BGRA (bytes B,G,R,A).
+        dst32[x] = (px & 0xFF00FF00u) | ((px & 0x00FF0000u) >> 16) | ((px & 0x000000FFu) << 16);
+      }
     }
+    auto* pool_ref = new std::shared_ptr<FrameBufferPool>(buffer_pool);
     CGDataProviderRef provider =
-        CGDataProviderCreateWithData(nullptr, buffer, size, &release_buffer);
+        CGDataProviderCreateWithData(pool_ref, buffer, size, &release_pooled_buffer);
     if (provider == nullptr) {
-      std::free(buffer);
+      delete pool_ref;
+      buffer_pool->recycle(buffer, size);
       return nullptr;
     }
+    CGColorSpaceRef cs = display_color_space != nullptr ? display_color_space : color_space;
+    const CGBitmapInfo bitmap_info =
+        all_opaque ? kNativeOpaqueBgrx8 : kNativePremultipliedBgra8;
     CGImageRef created = CGImageCreate(
-        image_width, image_height, 8, 32, row_bytes, color_space,
-        kPremultipliedRgba8, provider, nullptr, false, kCGRenderingIntentDefault);
+        image_width, image_height, 8, 32, row_bytes, cs,
+        bitmap_info, provider, nullptr, false, kCGRenderingIntentDefault);
     CGDataProviderRelease(provider);
-    if (created == nullptr) std::free(buffer);
     return created;
   }
 };
@@ -232,32 +344,37 @@ Status CoreGraphicsSurface::present_cpu(ImageView image) {
     return status(Status::InvalidArgument, "the image bytes are shorter than the image");
   }
   // The canonical contract of the common render ABI is premultiplied RGBA8.
-  // CoreGraphics composites with premultiplied alpha, so a frame that is not
-  // premultiplied would not be presented as it is.
-  for (std::uint32_t y = 0; y < image.height; ++y) {
-    const auto* row = image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes;
-    for (std::uint32_t x = 0; x < image.width; ++x) {
-      const auto* pixel = row + static_cast<std::size_t>(x) * 4;
-      if (pixel[0] > pixel[3] || pixel[1] > pixel[3] || pixel[2] > pixel[3]) {
-        ++stats_.failed_frames;
-        return status(Status::InvalidArgument, "the presented image is not premultiplied");
-      }
-    }
+  // CoreGraphics composites with premultiplied alpha, so validate and copy
+  // into a pooled CGImage buffer in a single pass.
+  bool not_premultiplied = false;
+  CGImageRef created = impl_->build_validated_image(
+      image.bytes.data, image.stride_bytes, image.width, image.height, &not_premultiplied);
+  if (not_premultiplied) {
+    ++stats_.failed_frames;
+    return status(Status::InvalidArgument, "the presented image is not premultiplied");
   }
-
-  CGImageRef created = impl_->build_image(image.bytes.data, image.stride_bytes,
-                                           image.width, image.height);
   if (created == nullptr) {
     ++stats_.failed_frames;
     return status(Status::OutOfMemory, "the CoreGraphics image could not be created");
   }
-  // The frame is rasterized into the backing store of the surface. The rows of
-  // the image are the rows of the backing store: the bitmap context of
-  // CoreGraphics has the same top down orientation as the canonical image
-  // contract.
-  CGContextClearRect(impl_->context, CGRectMake(0, 0, impl_->width, impl_->height));
-  CGContextDrawImage(impl_->context,
-                     CGRectMake(0, 0, impl_->width, impl_->height), created);
+#if defined(NEO_CG_TEST_SEAM)
+  // Keep the backing store synchronized with the presented frame for test-seam
+  // readback. Because kPremultipliedRgba8 matches canonical top-down RGBA8 byte
+  // layout, a direct row copy matches CGContextClearRect + CGContextDrawImage
+  // bit-for-bit without redundant CoreGraphics software rasterization.
+  if (impl_->backing != nullptr) {
+    auto* dst = static_cast<std::uint8_t*>(impl_->backing);
+    if (image.stride_bytes == row_bytes) {
+      std::memcpy(dst, image.bytes.data, row_bytes * image.height);
+    } else {
+      for (std::uint32_t y = 0; y < image.height; ++y) {
+        std::memcpy(dst + static_cast<std::size_t>(y) * row_bytes,
+                    image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes,
+                    row_bytes);
+      }
+    }
+  }
+#endif
   if (impl_->image != nullptr) CGImageRelease(impl_->image);
   impl_->image = created;
   ++stats_.presented_frames;
@@ -368,8 +485,11 @@ Status CoreGraphicsViewBinder::attach(CoreGraphicsSurface& surface, NSView* view
   const auto resized = surface.resize(width, height);
   if (!resized.ok()) return resized;
   host.surface = &surface;
-  if (surface.impl_ != nullptr && surface.impl_->views != nil) {
-    [surface.impl_->views addObject:host];
+  if (surface.impl_ != nullptr) {
+    surface.impl_->refresh_display_color_space(host);
+    if (surface.impl_->views != nil) {
+      [surface.impl_->views addObject:host];
+    }
   }
   [host setNeedsDisplay:YES];
   return Status{};

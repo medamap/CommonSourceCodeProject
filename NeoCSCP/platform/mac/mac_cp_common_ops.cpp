@@ -112,6 +112,18 @@ const ParamSpec kParamSpecs[] = {
      "Whether M4-generated core config is active (read-only)"},
     {"frame_count", "shell", ParamValueType::Int, false, false, false, 0, 0,
      "Total stepped VM frames (read-only)"},
+    {"render_backend", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Active render presentation backend (Metal | CoreGraphics | Direct, read-only)"},
+    {"render_backend_requested", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Requested render backend (auto | metal | coregraphics | direct, read-only)"},
+    {"render_backend_source", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Source of render backend selection (cli | config | auto, read-only)"},
+    {"presented_frames", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Total frames presented to the active surface (read-only)"},
+    {"idle_skipped_presents", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Idle frames where draw/present was omitted (read-only)"},
+    {"paced_skipped_ticks", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Display-sync ticks skipped by VM frame pacing (read-only)"},
 };
 
 const ParamSpec* find_param_spec(const std::string& key) {
@@ -303,6 +315,36 @@ class MacParameterPortAdapter final : public IParameterPort {
     }
     if (key == "frame_count") {
       res.value = std::to_string(shell_->frame_count());
+      res.found = true;
+      return res;
+    }
+    if (key == "render_backend") {
+      res.value = to_string(shell_->active_path());
+      res.found = true;
+      return res;
+    }
+    if (key == "render_backend_requested") {
+      res.value = shell_->render_backend_requested();
+      res.found = true;
+      return res;
+    }
+    if (key == "render_backend_source") {
+      res.value = shell_->render_backend_source();
+      res.found = true;
+      return res;
+    }
+    if (key == "presented_frames") {
+      res.value = std::to_string(shell_->presented_frames());
+      res.found = true;
+      return res;
+    }
+    if (key == "idle_skipped_presents") {
+      res.value = std::to_string(shell_->idle_skipped_presents());
+      res.found = true;
+      return res;
+    }
+    if (key == "paced_skipped_ticks") {
+      res.value = std::to_string(shell_->paced_skipped_ticks());
       res.found = true;
       return res;
     }

@@ -64,6 +64,10 @@ struct MacShellOptions {
   bool fullscreen = false;
   // True when the command line explicitly overrode the fullscreen mode (e.g. --windowed).
   bool fullscreen_overridden = false;
+  // Requested render backend ("auto", "metal", "coregraphics", "direct").
+  std::string render_backend;
+  // True when the command line explicitly specified --backend / --render-backend.
+  bool render_backend_overridden = false;
   // Optional. The geometry of the host window.
   const IMacHostGeometry* geometry = nullptr;
   // Optional. The clock of the step boundary. The clock of the system is
@@ -124,12 +128,25 @@ class MacShell {
   Status initialize();
 
   // The step hook of the shell: it advances the VM by one frame and presents
-  // the frame of the VM. The display synchronization calls it once per tick.
+  // the frame of the VM.
   //
   // The hook is the step of the stepper (mac_step.cpp): the VM drive, the
   // frame boundary, the speed control and the control plane are all inside
   // the step.
   Status step();
+
+  // Paced display-sync entry point: advances the VM according to the emulated
+  // machine's frame timing (independent of host display refresh rate) and
+  // suppresses redundant draw/present work while idle.
+  Status tick();
+
+  // Marks the visual presentation dirty so the next frame will redraw/present
+  // even if the VM framebuffer pixels did not change.
+  void mark_visual_dirty();
+
+  // Computes a fingerprint of the current VM frame + GUI/overlay visual state
+  // used to detect idle static screens.
+  std::uint64_t visual_state_hash() const;
 
   // The stepper of the shell: the step based main loop of the Mac version.
   // It is null until the initialization path ran.
@@ -152,6 +169,12 @@ class MacShell {
 
   // The number of frames the speed control skipped.
   std::uint64_t skipped_frames() const;
+
+  // The number of display-sync ticks skipped because the VM was not due yet.
+  std::uint64_t paced_skipped_ticks() const;
+
+  // The number of presents skipped because VM & GUI visual state was unchanged.
+  std::uint64_t idle_skipped_presents() const;
 
   // The virtual time of the machine, in milliseconds.
   std::uint64_t virtual_ms() const;
@@ -181,6 +204,13 @@ class MacShell {
 
   // The path the frames are presented on.
   PresentationPath active_path() const;
+
+  // Requested render backend ("auto", "metal", "coregraphics", "direct") and
+  // where the request came from ("cli", "config", "auto").
+  const std::string& render_backend_requested() const { return render_backend_requested_; }
+  const std::string& render_backend_source() const { return render_backend_source_; }
+  // Single-line external observation summary of the selected render backend.
+  std::string render_backend_summary() const;
 
   // The configuration of the shell after the configuration was read.
   const MacShellConfig& config() const { return config_; }
@@ -423,6 +453,8 @@ class MacShell {
   std::string last_error_;
   std::uint64_t step_count_ = 0;
   std::uint64_t shell_config_save_count_ = 0;
+  std::string render_backend_requested_ = "auto";
+  std::string render_backend_source_ = "auto";
   bool window_geometry_dirty_ = false;
   bool initialized_ = false;
 };

@@ -22,6 +22,7 @@
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -39,6 +40,8 @@ struct MacHostState {
   MacHostDelegate* delegate = nil;
   id display_link = nil;
   CVDisplayLinkRef cv_display_link = nullptr;
+  std::atomic<bool> alive{true};
+  std::atomic<bool> cv_tick_pending{false};
   std::uint64_t ticks = 0;
   std::uint64_t step_failures = 0;
   std::uint64_t resize_events = 0;
@@ -85,23 +88,35 @@ namespace {
 
 // The tick of the display synchronization.
 //
-// One tick is one frame: the step hook of the shell advances the VM and
-// presents the frame of the VM.
+// Display sync drives the paced shell tick: VM progression follows the
+// emulated machine's frame timing (independent of host refresh rate), and
+// idle static screens omit redundant draw/present work while keeping mailbox
+// control-plane inputs responsive.
 void mac_host_tick(MacHostState* state) {
   if (state == nullptr) return;
   ++state->ticks;
   if (state->shell == nullptr) return;
-  const Status status = state->shell->step();
+  const Status status = state->shell->tick();
   if (!status.ok()) ++state->step_failures;
 }
 
 // The display synchronization of the machines that have no AppKit display
-// link. It is the fallback of the AppKit display link.
+// link. It is the fallback of the AppKit display link. Coalesced onto the
+// main queue so AppKit / VM / presenter state has zero cross-thread races.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeStamp*,
                               CVOptionFlags, CVOptionFlags*, void* user_info) {
-  mac_host_tick(static_cast<MacHostState*>(user_info));
+  auto* state = static_cast<MacHostState*>(user_info);
+  if (state != nullptr && state->alive.load(std::memory_order_acquire) &&
+      !state->cv_tick_pending.exchange(true, std::memory_order_acq_rel)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (state->alive.load(std::memory_order_acquire)) {
+        mac_host_tick(state);
+      }
+      state->cv_tick_pending.store(false, std::memory_order_release);
+    });
+  }
   return kCVReturnSuccess;
 }
 #pragma clang diagnostic pop
@@ -363,6 +378,7 @@ MacMainHost::MacMainHost() : impl_(new Impl()) {}
 
 MacMainHost::~MacMainHost() {
   MacHostState& state = impl_->state;
+  state.alive.store(false, std::memory_order_release);
   if (state.window != nil && !state.exit_saved && state.on_window_exit) {
     state.on_window_exit();
   }
@@ -751,16 +767,19 @@ Status MacMainHost::start_display_sync() {
 Status MacMainHost::pump_events(const std::function<bool()>& stop) {
   MacHostState& state = impl_->state;
   NSApplication* application = [NSApplication sharedApplication];
+  const NSTimeInterval idle_wait_sec = (stop == nullptr) ? 0.25 : 0.025;
   while (stop == nullptr || !stop()) {
     if (state.quit_requested) break;
     @autoreleasepool {
       if (application != nil) {
         NSEvent* event =
             [application nextEventMatchingMask:NSEventMaskAny
-                                     untilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]
+                                     untilDate:[NSDate dateWithTimeIntervalSinceNow:idle_wait_sec]
                                         inMode:NSDefaultRunLoopMode
                                        dequeue:YES];
+        bool handled_event = false;
         while (event != nil) {
+          handled_event = true;
           [application sendEvent:event];
           if (state.quit_requested || (stop != nullptr && stop())) break;
           event = [application nextEventMatchingMask:NSEventMaskAny
@@ -768,10 +787,12 @@ Status MacMainHost::pump_events(const std::function<bool()>& stop) {
                                               inMode:NSDefaultRunLoopMode
                                              dequeue:YES];
         }
-        [application updateWindows];
+        if (handled_event) {
+          [application updateWindows];
+        }
       } else {
         [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:idle_wait_sec]];
       }
     }
   }
@@ -779,11 +800,27 @@ Status MacMainHost::pump_events(const std::function<bool()>& stop) {
 }
 
 Status MacMainHost::run_until_quit() {
-  MacHostState& state = impl_->state;
-  return pump_events([&state]() { return state.quit_requested; });
+  return pump_events(nullptr);
 }
 
-void MacMainHost::request_quit() { impl_->state.quit_requested = true; }
+void MacMainHost::request_quit() {
+  impl_->state.quit_requested = true;
+  NSApplication* application = [NSApplication sharedApplication];
+  if (application != nil) {
+    NSEvent* wakeup = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                         location:NSZeroPoint
+                                    modifierFlags:0
+                                        timestamp:0
+                                     windowNumber:0
+                                          context:nil
+                                          subtype:0
+                                            data1:0
+                                            data2:0];
+    if (wakeup != nil) {
+      [application postEvent:wakeup atStart:YES];
+    }
+  }
+}
 
 bool MacMainHost::window_opened() const { return impl_->state.window_opened; }
 
@@ -906,6 +943,38 @@ std::uint64_t MacMainHost::frame_count() const {
 std::uint64_t MacMainHost::skipped_frames() const {
   MacShell* shell = impl_->state.shell.get();
   return shell != nullptr ? shell->skipped_frames() : 0;
+}
+
+std::uint64_t MacMainHost::paced_skipped_ticks() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->paced_skipped_ticks() : 0;
+}
+
+std::uint64_t MacMainHost::idle_skipped_presents() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->idle_skipped_presents() : 0;
+}
+
+PresentationPath MacMainHost::active_render_backend() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->active_path() : PresentationPath::Direct;
+}
+
+std::string MacMainHost::render_backend_summary() const {
+  MacShell* shell = impl_->state.shell.get();
+  return shell != nullptr ? shell->render_backend_summary() : std::string("active=Direct requested=auto source=auto fallback_reasons=0");
+}
+
+double MacMainHost::display_refresh_hz() const {
+  NSScreen* screen = impl_->state.window != nil ? impl_->state.window.screen : [NSScreen mainScreen];
+  if (screen == nil) screen = [NSScreen mainScreen];
+  if (screen != nil) {
+    if (@available(macOS 12.0, *)) {
+      const NSInteger max_fps = [screen maximumFramesPerSecond];
+      if (max_fps > 0) return static_cast<double>(max_fps);
+    }
+  }
+  return 0.0;
 }
 
 bool MacMainHost::push_control_message(const std::string& topic,
@@ -1109,6 +1178,9 @@ int main(int argc, char** argv) {
                  initialized.detail.c_str());
     return 1;
   }
+  std::printf("mac_main: render_backend %s\n",
+              (*host.value)->render_backend_summary().c_str());
+  std::fflush(stdout);
   const neo::Status opened = (*host.value)->open_window();
   if (!opened.ok()) {
     std::fprintf(stderr, "mac_main: the window could not be opened: %s\n",

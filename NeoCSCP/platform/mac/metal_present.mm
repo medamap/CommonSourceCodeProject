@@ -81,6 +81,7 @@ struct MetalSurface::Impl {
   __strong CAMetalLayer* layer = nil;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
+  std::vector<std::uint8_t> staging;
 
   bool open(std::uint32_t requested_width, std::uint32_t requested_height,
             std::string& error) {
@@ -175,11 +176,12 @@ struct MetalSurface::Impl {
     return frame_texture != nil && mirror_texture != nil;
   }
 
-  // Draws the frame texture over the whole target.
+  // Draws the given texture over the whole target.
   void draw_quad(id<MTLRenderCommandEncoder> encoder,
-                 id<MTLRenderPipelineState> pipeline) {
+                 id<MTLRenderPipelineState> pipeline,
+                 id<MTLTexture> source_texture) {
     [encoder setRenderPipelineState:pipeline];
-    [encoder setFragmentTexture:frame_texture atIndex:0];
+    [encoder setFragmentTexture:source_texture atIndex:0];
     [encoder setFragmentSamplerState:sampler atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
   }
@@ -199,21 +201,31 @@ struct MetalSurface::Impl {
       return false;
     }
     const std::size_t padded = aligned_stride(bytes_per_row);
-    std::vector<std::uint8_t> staging;
-    try {
-      staging.assign(padded * static_cast<std::size_t>(image.height), 0);
-    } catch (...) {
-      error = "the upload staging buffer could not be allocated";
-      return false;
+    if (padded == image.stride_bytes) {
+      [frame_texture replaceRegion:MTLRegionMake2D(0, 0, image.width, image.height)
+                       mipmapLevel:0
+                         withBytes:image.bytes.data
+                       bytesPerRow:padded];
+      return true;
     }
+    const std::size_t total = padded * static_cast<std::size_t>(image.height);
+    if (staging.size() != total) {
+      try {
+        staging.resize(total);
+      } catch (...) {
+        error = "the upload staging buffer could not be allocated";
+        return false;
+      }
+    }
+    std::uint8_t* dst = staging.data();
     for (std::uint32_t y = 0; y < image.height; ++y) {
-      std::memcpy(staging.data() + static_cast<std::size_t>(y) * padded,
+      std::memcpy(dst + static_cast<std::size_t>(y) * padded,
                   image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes,
                   bytes_per_row);
     }
     [frame_texture replaceRegion:MTLRegionMake2D(0, 0, image.width, image.height)
                      mipmapLevel:0
-                       withBytes:staging.data()
+                       withBytes:dst
                      bytesPerRow:padded];
     return true;
   }
@@ -270,47 +282,73 @@ Status MetalSurface::present_cpu(ImageView image) {
     return status(Status::InvalidArgument, error.c_str());
   }
   ++stats_.uploads;
+  return present_metal_texture((__bridge void*)impl_->frame_texture,
+                               impl_->width, impl_->height);
+}
 
-  id<CAMetalDrawable> drawable = [impl_->layer nextDrawable];
-  if (drawable == nil) {
-    ++stats_.failed_drawables;
-    return status(Status::NoSurface, "the Metal layer refused to give a drawable");
+Status MetalSurface::present_metal_texture(void* mtl_texture,
+                                           std::uint32_t width,
+                                           std::uint32_t height) {
+  if (impl_ == nullptr || impl_->layer == nil) {
+    return status(Status::NoSurface, "no Metal layer is open");
+  }
+  if (mtl_texture == nullptr) {
+    return status(Status::InvalidArgument, "the Metal texture handle is null");
+  }
+  if (width != impl_->width || height != impl_->height) {
+    return status(Status::InvalidArgument, "the presented texture does not match the surface size");
+  }
+  id<MTLTexture> source_texture = (__bridge id<MTLTexture>)mtl_texture;
+  if (source_texture == nil ||
+      [source_texture width] != impl_->width ||
+      [source_texture height] != impl_->height) {
+    return status(Status::InvalidArgument, "the Metal texture dimensions do not match the surface");
   }
 
-  id<MTLCommandBuffer> buffer = [impl_->queue commandBuffer];
-  if (buffer == nil) {
-    return status(Status::DeviceLost, "the Metal command buffer could not be created");
+  @autoreleasepool {
+    id<CAMetalDrawable> drawable = [impl_->layer nextDrawable];
+    if (drawable == nil) {
+      ++stats_.failed_drawables;
+      return status(Status::NoSurface, "the Metal layer refused to give a drawable");
+    }
+
+    id<MTLCommandBuffer> buffer = [impl_->queue commandBuffer];
+    if (buffer == nil) {
+      return status(Status::DeviceLost, "the Metal command buffer could not be created");
+    }
+
+#if defined(NEO_METAL_TEST_SEAM)
+    // The mirror receives the same image as the drawable. It is the machine
+    // readable proof of the presented content in test seam builds.
+    MTLRenderPassDescriptor* mirror_pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    mirror_pass.colorAttachments[0].texture = impl_->mirror_texture;
+    mirror_pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    mirror_pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    mirror_pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
+    id<MTLRenderCommandEncoder> mirror_encoder =
+        [buffer renderCommandEncoderWithDescriptor:mirror_pass];
+    impl_->draw_quad(mirror_encoder, impl_->mirror_pipeline, source_texture);
+    [mirror_encoder endEncoding];
+#endif
+
+    MTLRenderPassDescriptor* drawable_pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    drawable_pass.colorAttachments[0].texture = [drawable texture];
+    drawable_pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    drawable_pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    drawable_pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+    id<MTLRenderCommandEncoder> drawable_encoder =
+        [buffer renderCommandEncoderWithDescriptor:drawable_pass];
+    impl_->draw_quad(drawable_encoder, impl_->drawable_pipeline, source_texture);
+    [drawable_encoder endEncoding];
+
+    [buffer presentDrawable:drawable];
+    [buffer commit];
+    [buffer waitUntilCompleted];
+    if (buffer.error != nil) {
+      return status(Status::DeviceLost, "the Metal command buffer failed");
+    }
+    ++stats_.presented_frames;
   }
-
-  // The mirror receives the same image as the drawable. It is the machine
-  // readable proof of the presented content.
-  MTLRenderPassDescriptor* mirror_pass = [MTLRenderPassDescriptor renderPassDescriptor];
-  mirror_pass.colorAttachments[0].texture = impl_->mirror_texture;
-  mirror_pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-  mirror_pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-  mirror_pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-  id<MTLRenderCommandEncoder> mirror_encoder =
-      [buffer renderCommandEncoderWithDescriptor:mirror_pass];
-  impl_->draw_quad(mirror_encoder, impl_->mirror_pipeline);
-  [mirror_encoder endEncoding];
-
-  MTLRenderPassDescriptor* drawable_pass = [MTLRenderPassDescriptor renderPassDescriptor];
-  drawable_pass.colorAttachments[0].texture = [drawable texture];
-  drawable_pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-  drawable_pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-  drawable_pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
-  id<MTLRenderCommandEncoder> drawable_encoder =
-      [buffer renderCommandEncoderWithDescriptor:drawable_pass];
-  impl_->draw_quad(drawable_encoder, impl_->drawable_pipeline);
-  [drawable_encoder endEncoding];
-
-  [buffer commit];
-  [buffer waitUntilCompleted];
-  if (buffer.error != nil) {
-    return status(Status::DeviceLost, "the Metal command buffer failed");
-  }
-  [drawable present];
-  ++stats_.presented_frames;
   return Status{};
 }
 

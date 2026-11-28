@@ -27,6 +27,8 @@ struct MacShellConfig {
   std::int32_t window_y = 0;
   // True when the window covers the whole screen.
   bool fullscreen = false;
+  // Requested presentation backend ("auto", "metal", "coregraphics", "direct").
+  std::string render_backend = "auto";
   // True when the menu of the emulator is drawn on the surface.
   bool menu_enabled = true;
   // The path of the font file of the menu.  DotGothic16 is the font of the
@@ -38,6 +40,11 @@ struct MacShellConfig {
   // The size of the em box of the font of the menu, in pixels.
   std::uint32_t menu_pixel_size = 16;
 };
+
+// Normalizes and validates a render backend name.
+// Accepts "auto", "metal", "coregraphics" (aliases: "cg", "quartz"),
+// and "direct" (aliases: "software", "cpu"), case-insensitively.
+bool normalize_mac_render_backend(const std::string& raw, std::string* canonical_out);
 
 // Reads the configuration of the shell from `path`.
 //

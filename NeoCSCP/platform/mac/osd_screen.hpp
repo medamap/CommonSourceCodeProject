@@ -69,6 +69,16 @@ using MacFrameComposer = std::function<Result<std::shared_ptr<const DrawList>>(
     TextureKey vm_texture, std::uint32_t vm_width, std::uint32_t vm_height,
     Sampling vm_sampling, MacColorVisionMode color_vision, bool ui_color_vision)>;
 
+// Per-frame timing breakdown (microseconds) captured on each presented draw.
+struct MacScreenFrameTimings {
+  std::uint64_t copy_us = 0;
+  std::uint64_t upload_us = 0;
+  std::uint64_t compose_us = 0;
+  std::uint64_t render_us = 0;
+  std::uint64_t present_us = 0;
+  std::uint64_t total_us = 0;
+};
+
 // Configuration of the Mac screen layer.
 struct ScreenConfig {
   // Required. The source of the VM framebuffer.
@@ -88,6 +98,10 @@ struct ScreenConfig {
   MacGuiProvider gui_provider;
   // Optional. Composes z=0..4 (wallpaper, VM quad, lower progress bar, icon bands).
   MacFrameComposer frame_composer;
+  // Optional. Returns a hash/token representing the current VM frame + GUI/overlay
+  // visual state. When present and unchanged while clean, draw_screen_if_dirty()
+  // omits redundant framebuffer copy, composition, upload, render, and present.
+  std::function<std::uint64_t()> visual_state_hash;
   // Optional. Resizes the owned surface port before reopening the backend on
   // a host window resize (when not using borrowed_metrics).
   std::function<Status(std::uint32_t, std::uint32_t)> surface_resizer;
@@ -187,6 +201,21 @@ class MacScreen {
   // presents it.
   Status draw_screen();
 
+  // Marks the screen visually dirty so the next draw_screen_if_dirty() will
+  // redraw and present even if the visual state hash did not change.
+  void mark_dirty() { dirty_ = true; }
+
+  // Presents the frame only when the screen is dirty or visual_state_hash()
+  // changed since the last present. When unchanged and clean, skips
+  // framebuffer copy, upload, composition, render, and present.
+  Status draw_screen_if_dirty(bool* presented_out = nullptr);
+
+  // Number of idle frames where draw/present was skipped.
+  std::uint64_t idle_skipped_presents() const { return idle_skipped_presents_; }
+
+  // Timing breakdown of the most recent presented draw_screen() call.
+  const MacScreenFrameTimings& last_draw_timings() const { return last_draw_timings_; }
+
   // Metrics of the surface the backend was opened with.
   Result<SurfaceMetrics> metrics() const;
 
@@ -246,6 +275,12 @@ class MacScreen {
   Generation generation_ = 0;
   std::uint64_t sequence_ = 0;
   std::uint64_t presented_frames_ = 0;
+  std::uint64_t idle_skipped_presents_ = 0;
+  bool dirty_ = true;
+  bool has_last_visual_hash_ = false;
+  std::uint64_t last_visual_hash_ = 0;
+  Generation last_presented_generation_ = 0;
+  MacScreenFrameTimings last_draw_timings_{};
   bool initialized_ = false;
   bool backend_open_ = false;
 };

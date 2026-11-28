@@ -112,6 +112,19 @@ class MacMainHost {
   // The number of frames the speed control of the step skipped.
   std::uint64_t skipped_frames() const;
 
+  // The number of display-sync ticks skipped because the VM was not due yet.
+  std::uint64_t paced_skipped_ticks() const;
+
+  // The number of idle frames where draw/present was skipped.
+  std::uint64_t idle_skipped_presents() const;
+
+  // Active presentation backend and external observation summary string.
+  PresentationPath active_render_backend() const;
+  std::string render_backend_summary() const;
+
+  // Reported nominal display refresh rate in Hz (0 if unavailable).
+  double display_refresh_hz() const;
+
   // Puts a message of the control plane into the inbox of the step.
   //
   // The inbox is read at the opening of the frame boundary, so the message

@@ -189,7 +189,9 @@ Status MacRenderSwitch::build(std::uint32_t width, std::uint32_t height,
   switch_deps.continuity = deps.continuity;
   switch_deps.frames = frames_.get();
   controller_ = std::make_unique<backend::SwitchController>(switch_deps, nullptr, BackendId::Direct);
-  const Status started = switch_auto();
+  const Status started = (!deps.initial_backend.automatic && deps.initial_backend.preferred.has_value())
+                             ? switch_to(*deps.initial_backend.preferred)
+                             : switch_auto();
   if (!started.ok() && error != nullptr) *error = started.detail;
   return started;
 }

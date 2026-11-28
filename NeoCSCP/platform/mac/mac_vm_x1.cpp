@@ -603,6 +603,7 @@ struct MacX1Vm::Impl {
   std::unique_ptr<EMU> emu;
   OSD* osd = nullptr;
   ByteBuffer snapshot{};
+  std::vector<scrntype_t> prev_raw{};
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::uint64_t sequence = 0;
@@ -682,15 +683,33 @@ Status MacX1Vm::refresh_snapshot() {
     return Status{Status::Unsupported, "the core VM has no framebuffer yet"};
   }
 
+  const std::size_t pixel_count = static_cast<std::size_t>(width) * height;
+  const std::size_t raw_bytes = pixel_count * sizeof(scrntype_t);
+  const bool same_shape = (impl_->width == width && impl_->height == height &&
+                           impl_->prev_raw.size() == pixel_count &&
+                           impl_->snapshot.size() == pixel_count * 4 &&
+                           impl_->sequence != 0);
+  if (same_shape && std::memcmp(impl_->prev_raw.data(), source, raw_bytes) == 0) {
+    // Framebuffer pixels are byte-for-byte identical to the previous frame:
+    // skip the per-pixel RGBA conversion and keep `sequence` unchanged so
+    // downstream presentation can skip redundant draw/present work while idle.
+    return Status{};
+  }
+
+  impl_->prev_raw.resize(pixel_count);
+  std::memcpy(impl_->prev_raw.data(), source, raw_bytes);
+
   // The snapshot is the frame of the core in the pixel format of the render
   // abstraction: the channels are packed as 0xRRGGBBAA.
-  impl_->snapshot.resize(static_cast<std::size_t>(width) * height * 4);
-  for (std::size_t index = 0; index < static_cast<std::size_t>(width) * height; ++index) {
+  impl_->snapshot.resize(pixel_count * 4);
+  std::uint8_t* dst = impl_->snapshot.data();
+  for (std::size_t index = 0; index < pixel_count; ++index) {
     const std::uint32_t pixel = source[index];
-    impl_->snapshot[index * 4 + 0] = static_cast<std::uint8_t>((pixel >> 16) & 0xff);
-    impl_->snapshot[index * 4 + 1] = static_cast<std::uint8_t>((pixel >> 8) & 0xff);
-    impl_->snapshot[index * 4 + 2] = static_cast<std::uint8_t>(pixel & 0xff);
-    impl_->snapshot[index * 4 + 3] = 0xff;
+    dst[0] = static_cast<std::uint8_t>((pixel >> 16) & 0xff);
+    dst[1] = static_cast<std::uint8_t>((pixel >> 8) & 0xff);
+    dst[2] = static_cast<std::uint8_t>(pixel & 0xff);
+    dst[3] = 0xff;
+    dst += 4;
   }
   impl_->width = width;
   impl_->height = height;

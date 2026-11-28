@@ -51,7 +51,8 @@ bool valid_image_shape(std::uint32_t width, std::uint32_t height,
   return last <= bytes && row <= bytes - last;
 }
 
-Result<ByteBuffer> canonical(ImageView image) {
+Result<ByteBuffer> canonical(ImageView image, bool* all_opaque_out = nullptr) {
+  if (all_opaque_out != nullptr) *all_opaque_out = false;
   if (image.format == PixelFormat::Rgb565LE || image.format == PixelFormat::Rgb555LE) {
     return pixel::convert_little_endian(image);
   }
@@ -78,20 +79,29 @@ Result<ByteBuffer> canonical(ImageView image) {
                          image.bytes.size, 4)) {
     return Result<ByteBuffer>{status(Status::InvalidArgument, "malformed Rgba8888 image"), std::nullopt};
   }
+  const std::size_t row_bytes = static_cast<std::size_t>(image.width) * 4u;
   ByteBuffer out;
-  try { out.resize(static_cast<std::size_t>(image.width) * image.height * 4); }
+  try { out.resize(row_bytes * image.height); }
   catch (...) { return Result<ByteBuffer>{status(Status::OutOfMemory, "image allocation failed"), std::nullopt}; }
+  bool all_opaque = true;
+  std::uint8_t* out_data = out.data();
   for (std::uint32_t y = 0; y < image.height; ++y) {
     const auto* row = image.bytes.data + static_cast<std::size_t>(y) * image.stride_bytes;
     for (std::uint32_t x = 0; x < image.width; ++x) {
-      const std::size_t i = (static_cast<std::size_t>(y) * image.width + x) * 4;
-      const std::size_t j = static_cast<std::size_t>(x) * 4;
-      if (row[j] > row[j + 3] || row[j + 1] > row[j + 3] || row[j + 2] > row[j + 3]) {
-        return Result<ByteBuffer>{status(Status::InvalidArgument, "Rgba8888 is not premultiplied"), std::nullopt};
+      std::uint32_t px = 0;
+      std::memcpy(&px, row + static_cast<std::size_t>(x) * 4u, 4);
+      if ((px & 0xFF000000u) != 0xFF000000u) {
+        all_opaque = false;
+        const auto* p = row + static_cast<std::size_t>(x) * 4u;
+        const std::uint8_t a = p[3];
+        if (p[0] > a || p[1] > a || p[2] > a) {
+          return Result<ByteBuffer>{status(Status::InvalidArgument, "Rgba8888 is not premultiplied"), std::nullopt};
+        }
       }
-      std::copy_n(row + j, 4, out.begin() + static_cast<std::ptrdiff_t>(i));
     }
+    std::memcpy(out_data + static_cast<std::size_t>(y) * row_bytes, row, row_bytes);
   }
+  if (all_opaque_out != nullptr) *all_opaque_out = all_opaque;
   return Result<ByteBuffer>{ok(), std::move(out)};
 }
 
@@ -137,15 +147,17 @@ class Backend final : public IRenderBackend {
     textures_.clear();
     pending_.clear();
     completed_.clear();
+    spare_framebuffer_.clear();
     next_sequence_ = 1;
     return ok();
   }
 
   Result<TextureKey> upload(ImageView image) override {
     if (!open_) return Result<TextureKey>{status(Status::NoSurface, "backend is not open"), std::nullopt};
-    auto converted = canonical(image);
+    bool all_opaque = false;
+    auto converted = canonical(image, &all_opaque);
     if (!converted.status.ok()) return Result<TextureKey>{converted.status, std::nullopt};
-    Texture texture{image.width, image.height, std::move(*converted.value)};
+    Texture texture{image.width, image.height, std::move(*converted.value), all_opaque};
     const auto slot = next_slot_++;
     textures_.emplace(slot, std::move(texture));
     return Result<TextureKey>{ok(), TextureKey{slot, generation_}};
@@ -164,9 +176,17 @@ class Backend final : public IRenderBackend {
     if (metrics_.width_px != 0 && pixels > std::numeric_limits<std::size_t>::max() / 4) {
       return Result<PresentToken>{status(Status::OutOfMemory, "surface size overflow"), std::nullopt};
     }
-    ByteBuffer output;
-    try { output.assign(pixels * 4, 0); }
-    catch (...) { return Result<PresentToken>{status(Status::OutOfMemory, "surface allocation failed"), std::nullopt}; }
+    const std::size_t byte_size = pixels * 4u;
+    ByteBuffer output = std::move(spare_framebuffer_);
+    try {
+      if (output.size() == byte_size) {
+        std::memset(output.data(), 0, byte_size);
+      } else {
+        output.assign(byte_size, 0);
+      }
+    } catch (...) {
+      return Result<PresentToken>{status(Status::OutOfMemory, "surface allocation failed"), std::nullopt};
+    }
     if (packet.metrics.width_px != metrics_.width_px || packet.metrics.height_px != metrics_.height_px ||
         packet.metrics.generation != metrics_.generation) {
       return Result<PresentToken>{status(Status::StaleGeneration, "frame metrics do not match open surface"), std::nullopt};
@@ -212,6 +232,7 @@ class Backend final : public IRenderBackend {
                    Bytes{found->second.data(), found->second.size()}};
     const auto result = surface_->present_cpu(view);
     if (!result.ok()) return result;
+    spare_framebuffer_ = std::move(found->second);
     pending_.erase(found);
     completed_.insert(token.sequence);
     return ok();
@@ -228,12 +249,13 @@ class Backend final : public IRenderBackend {
     textures_.clear();
     pending_.clear();
     completed_.clear();
+    spare_framebuffer_.clear();
     if (generation_ != std::numeric_limits<Generation>::max()) ++generation_;
     return ok();
   }
 
  private:
-  struct Texture { std::uint32_t width, height; ByteBuffer bytes; };
+  struct Texture { std::uint32_t width, height; ByteBuffer bytes; bool all_opaque = false; };
 
   Result<ByteBuffer> frame_bytes(const FrameLease& frame) const {
     if (!frame.storage) return Result<ByteBuffer>{status(Status::InvalidArgument, "frame storage is absent"), std::nullopt};
@@ -316,32 +338,134 @@ class Backend final : public IRenderBackend {
     clip = intersect(clip, r);
     const auto left = std::max<std::int64_t>(clip.left, 0), top = std::max<std::int64_t>(clip.top, 0);
     const auto right = std::min<std::int64_t>(clip.right, metrics_.width_px), bottom = std::min<std::int64_t>(clip.bottom, metrics_.height_px);
-    for (std::int64_t y = top; y < bottom; ++y) for (std::int64_t x = left; x < right; ++x) blend_at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), color, output);
+    if (left >= right || top >= bottom) return;
+    std::uint8_t* out_data = output.data();
+    const std::size_t stride = static_cast<std::size_t>(metrics_.width_px) * 4u;
+    if (color.alpha == 255u) {
+      std::uint32_t packed = 0;
+      const std::uint8_t px[4] = {color.red, color.green, color.blue, color.alpha};
+      std::memcpy(&packed, px, 4);
+      const std::size_t count = static_cast<std::size_t>(right - left);
+      for (std::int64_t y = top; y < bottom; ++y) {
+        auto* row = reinterpret_cast<std::uint32_t*>(
+            out_data + static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(left) * 4u);
+        for (std::size_t i = 0; i < count; ++i) {
+          row[i] = packed;
+        }
+      }
+      return;
+    }
+    if (color.alpha == 0u) return;
+    for (std::int64_t y = top; y < bottom; ++y) {
+      for (std::int64_t x = left; x < right; ++x) {
+        blend_at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), color, output);
+      }
+    }
   }
 
   Status blit(const Texture& t, const Rect& dest, const Rect& source, Clip clip, PackedRgba8 tint, bool glyph, ByteBuffer& output) const {
     clip = intersect(clip, dest);
     const auto left = std::max<std::int64_t>(clip.left, 0), top = std::max<std::int64_t>(clip.top, 0);
     const auto right = std::min<std::int64_t>(clip.right, metrics_.width_px), bottom = std::min<std::int64_t>(clip.bottom, metrics_.height_px);
-    for (std::int64_t y = top; y < bottom; ++y) for (std::int64_t x = left; x < right; ++x) {
-      const auto dx = x - dest.x, dy = y - dest.y;
-      std::uint32_t sx = 0, sy = 0;
-      if (!center_sample(static_cast<std::uint64_t>(dx), static_cast<std::uint64_t>(source.width), static_cast<std::uint64_t>(dest.width), sx) ||
-          !center_sample(static_cast<std::uint64_t>(dy), static_cast<std::uint64_t>(source.height), static_cast<std::uint64_t>(dest.height), sy)) {
+    if (left >= right || top >= bottom) return ok();
+
+    const std::size_t row_count = static_cast<std::size_t>(right - left);
+    const std::uint8_t* tex_data = t.bytes.data();
+    const std::size_t tex_stride = static_cast<std::size_t>(t.width) * 4u;
+    std::uint8_t* out_data = output.data();
+    const std::size_t out_stride = static_cast<std::size_t>(metrics_.width_px) * 4u;
+
+    // Fast path for opaque 1:1 blits (e.g., full-window wallpaper or unscaled images).
+    if (!glyph && t.all_opaque &&
+        source.width == dest.width && source.height == dest.height) {
+      const std::size_t src_x_off =
+          static_cast<std::size_t>(source.x + (left - dest.x)) * 4u;
+      const std::size_t copy_bytes = row_count * 4u;
+      for (std::int64_t y = top; y < bottom; ++y) {
+        const std::size_t sy = static_cast<std::size_t>(source.y + (y - dest.y));
+        const std::uint8_t* src_row = tex_data + sy * tex_stride + src_x_off;
+        std::uint8_t* dst_row =
+            out_data + static_cast<std::size_t>(y) * out_stride + static_cast<std::size_t>(left) * 4u;
+        std::memcpy(dst_row, src_row, copy_bytes);
+      }
+      return ok();
+    }
+
+    std::vector<std::uint32_t> sx_map(row_count);
+    for (std::size_t i = 0; i < row_count; ++i) {
+      const auto dx = static_cast<std::uint64_t>(left + static_cast<std::int64_t>(i) - dest.x);
+      std::uint32_t sx = 0;
+      if (!center_sample(dx, static_cast<std::uint64_t>(source.width),
+                         static_cast<std::uint64_t>(dest.width), sx)) {
         return status(Status::InvalidArgument, "texture sampling arithmetic overflow");
       }
-      sx = static_cast<std::uint32_t>(source.x) + sx;
-      sy = static_cast<std::uint32_t>(source.y) + sy;
-      auto source_pixel = at(t.bytes, t.width, sx, sy);
-      if (glyph) {
-        // Adjudicated contract: canonical atlas alpha is coverage only;
-        // atlas RGB never contributes to a GlyphRun's output color.
-        const std::uint32_t coverage = source_pixel.alpha;
-        const auto multiply = [coverage](std::uint8_t v) { return static_cast<std::uint8_t>((static_cast<std::uint32_t>(v) * coverage + 127U) / 255U); };
-        const auto color = unpack(tint);
-        source_pixel = Rgba{multiply(color.red), multiply(color.green), multiply(color.blue), multiply(color.alpha)};
+      sx_map[i] = static_cast<std::uint32_t>(source.x) + sx;
+    }
+
+    const Rgba tint_rgba = glyph ? unpack(tint) : Rgba{};
+
+    for (std::int64_t y = top; y < bottom; ++y) {
+      const auto dy = static_cast<std::uint64_t>(y - dest.y);
+      std::uint32_t sy = 0;
+      if (!center_sample(dy, static_cast<std::uint64_t>(source.height),
+                         static_cast<std::uint64_t>(dest.height), sy)) {
+        return status(Status::InvalidArgument, "texture sampling arithmetic overflow");
       }
-      blend_at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), source_pixel, output);
+      sy = static_cast<std::uint32_t>(source.y) + sy;
+      const std::uint8_t* src_row = tex_data + static_cast<std::size_t>(sy) * tex_stride;
+      std::uint8_t* dst_row =
+          out_data + static_cast<std::size_t>(y) * out_stride + static_cast<std::size_t>(left) * 4u;
+
+      if (!glyph) {
+        if (t.all_opaque) {
+          const auto* src32 = reinterpret_cast<const std::uint32_t*>(src_row);
+          auto* dst32 = reinterpret_cast<std::uint32_t*>(dst_row);
+          const std::uint32_t* map = sx_map.data();
+          for (std::size_t i = 0; i < row_count; ++i) {
+            dst32[i] = src32[map[i]];
+          }
+        } else {
+          for (std::size_t i = 0; i < row_count; ++i) {
+            const std::uint8_t* sp = src_row + static_cast<std::size_t>(sx_map[i]) * 4u;
+            const std::uint8_t sa = sp[3];
+            std::uint8_t* dp = dst_row + i * 4u;
+            if (sa == 255u) {
+              std::memcpy(dp, sp, 4);
+            } else if (sa != 0u) {
+              const auto result = pixel::source_over(
+                  Rgba{sp[0], sp[1], sp[2], sa},
+                  Rgba{dp[0], dp[1], dp[2], dp[3]});
+              dp[0] = result.red;
+              dp[1] = result.green;
+              dp[2] = result.blue;
+              dp[3] = result.alpha;
+            }
+          }
+        }
+      } else {
+        for (std::size_t i = 0; i < row_count; ++i) {
+          const std::uint32_t coverage = src_row[static_cast<std::size_t>(sx_map[i]) * 4u + 3u];
+          if (coverage == 0u) continue;
+          const auto multiply = [coverage](std::uint8_t v) {
+            return static_cast<std::uint8_t>((static_cast<std::uint32_t>(v) * coverage + 127U) / 255U);
+          };
+          const Rgba src_px{multiply(tint_rgba.red), multiply(tint_rgba.green),
+                            multiply(tint_rgba.blue), multiply(tint_rgba.alpha)};
+          std::uint8_t* dp = dst_row + i * 4u;
+          if (src_px.alpha == 255u) {
+            dp[0] = src_px.red;
+            dp[1] = src_px.green;
+            dp[2] = src_px.blue;
+            dp[3] = 255u;
+          } else if (src_px.alpha != 0u) {
+            const auto result = pixel::source_over(src_px, Rgba{dp[0], dp[1], dp[2], dp[3]});
+            dp[0] = result.red;
+            dp[1] = result.green;
+            dp[2] = result.blue;
+            dp[3] = result.alpha;
+          }
+        }
+      }
     }
     return ok();
   }
@@ -356,6 +480,7 @@ class Backend final : public IRenderBackend {
   std::unordered_map<std::uint64_t, Texture> textures_;
   std::unordered_map<std::uint64_t, ByteBuffer> pending_;
   std::unordered_set<std::uint64_t> completed_;
+  ByteBuffer spare_framebuffer_;
 };
 
 } // namespace

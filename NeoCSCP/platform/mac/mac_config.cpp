@@ -68,6 +68,31 @@ bool parse_i32(const std::string& value, std::int32_t* out) {
 
 } // namespace
 
+bool normalize_mac_render_backend(const std::string& raw, std::string* canonical_out) {
+  std::string lower = trim(raw);
+  for (char& ch : lower) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  if (lower.empty() || lower == "auto") {
+    if (canonical_out != nullptr) *canonical_out = "auto";
+    return true;
+  }
+  if (lower == "metal") {
+    if (canonical_out != nullptr) *canonical_out = "metal";
+    return true;
+  }
+  if (lower == "coregraphics" || lower == "core_graphics" ||
+      lower == "cg" || lower == "quartz") {
+    if (canonical_out != nullptr) *canonical_out = "coregraphics";
+    return true;
+  }
+  if (lower == "direct" || lower == "software" || lower == "cpu") {
+    if (canonical_out != nullptr) *canonical_out = "direct";
+    return true;
+  }
+  return false;
+}
+
 Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
                               std::string* error) {
   if (config == nullptr) {
@@ -159,6 +184,13 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
         if (error != nullptr) *error = "fullscreen is not a boolean: " + value;
         return {Status::InvalidArgument, "fullscreen is not a boolean"};
       }
+    } else if (key == "render_backend" || key == "backend") {
+      std::string canonical;
+      if (!normalize_mac_render_backend(value, &canonical)) {
+        if (error != nullptr) *error = "render_backend is invalid: " + value;
+        return {Status::InvalidArgument, "render_backend is invalid"};
+      }
+      config->render_backend = std::move(canonical);
     }
     // The other keys belong to other parts of the port and are ignored here.
   }
@@ -218,6 +250,9 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
     out << "window_y = " << config.window_y << "\n";
   }
   out << "fullscreen = " << (config.fullscreen ? "true" : "false") << "\n";
+  if (!config.render_backend.empty() && config.render_backend != "auto") {
+    out << "render_backend = " << config.render_backend << "\n";
+  }
   out << "menu_enabled = " << (config.menu_enabled ? "true" : "false") << "\n";
   if (!config.menu_font_path.empty()) {
     out << "menu_font_path = " << config.menu_font_path << "\n";
