@@ -157,6 +157,26 @@ class MacShell::DefaultMenuActionTarget final : public MacMenuActionTarget {
   MacShell* shell_ = nullptr;
 };
 
+// Built-in default IMacIconActionTarget wired to the shell so tapping the
+// Config system icon toggles the hierarchical menu visibility (TEM-0128).
+class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
+ public:
+  explicit DefaultIconActionTarget(MacShell* shell) : shell_(shell) {}
+
+  void on_icon_action(const gui::OverlayActionEvent& action) override {
+    if (shell_ == nullptr) return;
+    if (action.band == gui::IconBandKind::System &&
+        action.system_kind == gui::SystemIconKind::Config) {
+      if (MacMenuController* menu = shell_->menu()) {
+        menu->set_visible(!menu->visible());
+      }
+    }
+  }
+
+ private:
+  MacShell* shell_ = nullptr;
+};
+
 // Bridges IMacVmMedia::query_media_activity into MacMediaController's
 // IMediaActivitySource without coupling mac_vm.hpp to mac_media.hpp.
 class MacShell::VmMediaActivityAdapter final : public IMediaActivitySource {
@@ -384,6 +404,7 @@ Status parse_mac_shell_options(int argc, const char* const* argv,
       }
     } else if (argument == "--windowed") {
       options->fullscreen = false;
+      options->fullscreen_overridden = true;
     } else {
       if (error != nullptr) *error = "unknown option: " + argument;
       return invalid("unknown option: " + argument);
@@ -447,6 +468,9 @@ Status MacShell::initialize() {
       load_mac_shell_config(options_.config_path, &config_, &error);
   if (!config_status.ok()) return config_status;
   if (!options_.machine.empty()) config_.machine = options_.machine;
+  if (options_.fullscreen_overridden) {
+    config_.fullscreen = options_.fullscreen;
+  }
 
   // Resolve `{machine}.ini` before constructing the VM so that the M4-generated
   // `load_config()` runs before `new EMU()` boots the core machine.
@@ -774,6 +798,7 @@ Status MacShell::shutdown() {
   menu_.reset();
   menu_actions_.reset();
   default_menu_target_.reset();
+  default_icon_target_.reset();
   vm_config_ = nullptr;
   vm_memory_ = nullptr;
   vm_semantic_ = nullptr;
@@ -917,6 +942,12 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
   }
   if (!icons_wallpaper_) {
     icons_wallpaper_.reset(new MacIconsWallpaperLayer());
+  }
+  if (!default_icon_target_) {
+    default_icon_target_.reset(new DefaultIconActionTarget(this));
+  }
+  if (icons_wallpaper_->action_target() == nullptr) {
+    icons_wallpaper_->set_action_target(default_icon_target_.get());
   }
   const Status cfg_ok = icons_wallpaper_->configure_machine(capabilities);
   if (!cfg_ok.ok()) return cfg_ok;

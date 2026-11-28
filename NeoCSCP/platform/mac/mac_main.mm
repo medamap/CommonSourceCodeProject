@@ -19,6 +19,7 @@
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
 #include "mac_menu_view.hpp"
+#include "osd_input.hpp"
 #include "present_host_appkit.hpp"
 
 #include <cstdio>
@@ -48,6 +49,26 @@ struct MacHostState {
 // synchronization and the events of the window.
 @interface MacHostDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, assign) MacHostState* state;
+@end
+
+// Custom NSWindow subclass so both titled and borderless fullscreen windows
+// can become key/main and receive physical keyboard input (TEM-0128).
+@interface MacHostWindow : NSWindow
+@end
+
+@implementation MacHostWindow
+- (BOOL)canBecomeKeyWindow {
+  return YES;
+}
+- (BOOL)canBecomeMainWindow {
+  return YES;
+}
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen*)screen {
+  if ((self.styleMask & NSWindowStyleMaskBorderless) != 0) {
+    return frameRect;
+  }
+  return [super constrainFrameRect:frameRect toScreen:screen];
+}
 @end
 
 namespace neo::mac {
@@ -90,6 +111,26 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
   (void)sender;
   if (self.state != nullptr) self.state->quit_requested = true;
   return NSTerminateNow;
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr || self.state->window == nil) return;
+  [self.state->window makeKeyAndOrderFront:nil];
+  if (self.state->view != nil) {
+    [self.state->window makeFirstResponder:self.state->view];
+  }
+}
+
+- (void)applicationDidBecomeActive:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr || self.state->window == nil) return;
+  if (![self.state->window isKeyWindow]) {
+    [self.state->window makeKeyAndOrderFront:nil];
+  }
+  if (self.state->view != nil && self.state->window.firstResponder != self.state->view) {
+    [self.state->window makeFirstResponder:self.state->view];
+  }
 }
 
 - (void)windowWillClose:(NSNotification*)notification {
@@ -135,10 +176,15 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     if (menu_ == nullptr || !menu_->visible()) return false;
     if (event.phase != neo::mac::MacPointerPhase::Down) return false;
     const std::string id = menu_->row_at(event.x, event.y);
-    if (id.empty()) return false;
+    if (id.empty()) {
+      // Clicking outside menu items cancels and closes the menu (TEM-0128).
+      menu_->set_visible(false);
+      return true;
+    }
     menu_->select(id);
     if (!menu_->open_popup(id)) {
       menu_->activate(id);
+      menu_->set_visible(false);
     }
     return true;
   }
@@ -152,8 +198,49 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     return true;
   }
 
+  bool key(const neo::mac::MacHostKeyEvent& event, const std::string& object_id) override {
+    (void)object_id;
+    if (menu_ == nullptr || !menu_->visible()) return false;
+    if (event.phase == neo::KeyPhase::Down &&
+        event.native_code == neo::mac::mac_key::kEscape) {
+      if (!menu_->open_path().empty()) {
+        menu_->close_popup();
+      } else {
+        menu_->set_visible(false);
+      }
+    }
+    return true;
+  }
+
  private:
   neo::mac::MacMenuController* menu_ = nullptr;
+};
+
+// Routes physical keyboard events from MacEventRouter into the active VM via
+// the shared MacInput native->legacy key translation table (TEM-0128).
+class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
+ public:
+  explicit MacVmKeyHandler(neo::mac::MacShell* shell) : shell_(shell) {}
+
+  bool key(const neo::mac::MacHostKeyEvent& event, const std::string& object_id) override {
+    (void)object_id;
+    if (shell_ == nullptr) return false;
+    IMacVmControl* ctrl = shell_->vm_control();
+    if (ctrl == nullptr) return false;
+    neo::KeyLocation location = neo::KeyLocation::Standard;
+    const int legacy_code = MacInput::legacy_for_native(event.native_code, &location);
+    if (legacy_code < 0) return false;
+    if (event.phase == neo::KeyPhase::Down) {
+      return ctrl->vm_key_down(legacy_code, event.repeat).ok();
+    }
+    if (event.phase == neo::KeyPhase::Up || event.phase == neo::KeyPhase::Cancel) {
+      return ctrl->vm_key_up(legacy_code).ok();
+    }
+    return false;
+  }
+
+ private:
+  neo::mac::MacShell* shell_ = nullptr;
 };
 
 struct MacMainHost::Impl {
@@ -189,6 +276,11 @@ MacMainHost::~MacMainHost() {
     state.cv_display_link = nullptr;
   }
 #pragma clang diagnostic pop
+  if (state.window != nil) {
+    [state.window setDelegate:nil];
+    [state.window orderOut:nil];
+    [state.window close];
+  }
   state.window = nil;
   state.view = nil;
   state.delegate = nil;
@@ -231,7 +323,22 @@ Status MacMainHost::initialize() {
       const Status media_ok = impl_->state.shell->enable_media(
           vm_media->media_profile(), vm_media->media_port());
       if (!media_ok.ok()) return media_ok;
+    } else if (impl_->state.shell->icons_wallpaper() == nullptr) {
+      const Status icons_ok =
+          impl_->state.shell->enable_icons_wallpaper(gui::MachineIconCapabilities{});
+      if (!icons_ok.ok()) return icons_ok;
     }
+  }
+  if (impl_->event_root) {
+    std::uint32_t w = impl_->state.shell->window_width();
+    std::uint32_t h = impl_->state.shell->window_height();
+    (void)impl_->state.shell->screen().draw_size(&w, &h);
+    impl_->event_root->set_bounds(
+        neo::Rect{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)});
+    (void)sync_vm_keyboard_events();
+    (void)sync_icons_wallpaper_events();
+    (void)sync_menu_events();
+    (void)sync_media_events();
   }
   return Status{};
 }
@@ -246,53 +353,140 @@ Status MacMainHost::open_window() {
     return {Status::NoSurface, "the render chain of the shell has no surface"};
   }
 
+  NSApplication* application = [NSApplication sharedApplication];
+  if (state.delegate == nil) {
+    state.delegate = [[MacHostDelegate alloc] init];
+    state.delegate.state = &state;
+  }
+  if (application != nil) {
+    application.delegate = state.delegate;
+    [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+    static bool app_launched = false;
+    if (!app_launched) {
+      [application finishLaunching];
+      app_launched = true;
+    }
+  }
+
   const bool fullscreen = state.shell->config().fullscreen;
   NSScreen* screen = [NSScreen mainScreen];
   const CGFloat scale = screen != nil && screen.backingScaleFactor > 0.0
                             ? screen.backingScaleFactor
                             : 1.0;
   // The render chain was opened on a surface of the size of the host window in
-  // pixels, so the window is opened with that size.
-  const std::uint32_t pixel_width = state.shell->window_width();
-  const std::uint32_t pixel_height = state.shell->window_height();
+  // pixels, so the window is opened with that size. When fullscreen is
+  // explicitly requested, expand both window frame and drawable surface to the
+  // full main display size (TEM-0128).
+  std::uint32_t pixel_width = state.shell->window_width();
+  std::uint32_t pixel_height = state.shell->window_height();
   NSRect frame = NSMakeRect(0.0, 0.0, pixel_width / scale, pixel_height / scale);
   if (fullscreen && screen != nil) {
-    frame.origin = screen.frame.origin;
-    frame.size = NSMakeSize(pixel_width / scale, pixel_height / scale);
+    frame = screen.frame;
+    const auto screen_width_pt =
+        static_cast<std::uint32_t>(frame.size.width > 0.0 ? frame.size.width : 0.0);
+    const auto screen_height_pt =
+        static_cast<std::uint32_t>(frame.size.height > 0.0 ? frame.size.height : 0.0);
+    const auto backing = static_cast<std::uint32_t>(scale >= 1.0 ? scale + 0.5 : 1.0);
+    if (screen_width_pt > 0 && screen_height_pt > 0) {
+      const Status resized =
+          state.shell->resize_window_points(screen_width_pt, screen_height_pt, backing);
+      if (!resized.ok()) return resized;
+      pixel_width = screen_width_pt * backing;
+      pixel_height = screen_height_pt * backing;
+      surface = state.shell->active_surface();
+      if (surface == nullptr) {
+        return {Status::NoSurface, "the render chain lost its surface during fullscreen resize"};
+      }
+    }
   }
 
-  auto view = create_mac_present_view(*surface, frame);
+  const NSRect view_bounds = NSMakeRect(0.0, 0.0, frame.size.width, frame.size.height);
+  auto view = create_mac_present_view(*surface, view_bounds);
   if (!view.status.ok()) return view.status;
   if (!view.value.has_value() || *view.value == nil) {
     return {Status::NoSurface, "the view of the render chain could not be created"};
   }
 
   NSWindowStyleMask style = NSWindowStyleMaskBorderless;
-  if (!fullscreen) style = NSWindowStyleMaskTitled | NSWindowStyleMaskResizable;
-  NSWindow* window = [[NSWindow alloc] initWithContentRect:frame
-                                                 styleMask:style
-                                                   backing:NSBackingStoreBuffered
-                                                     defer:NO];
+  if (!fullscreen) {
+    style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+            NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+  }
+  NSWindow* window = [[MacHostWindow alloc] initWithContentRect:frame
+                                                      styleMask:style
+                                                        backing:NSBackingStoreBuffered
+                                                          defer:NO];
   if (window == nil) {
     return {Status::NoSurface, "the window could not be created"};
+  }
+  if (fullscreen && screen != nil) {
+    [window setFrame:frame display:YES];
   }
   // The view is put into the window before the surface is bound to it: the
   // surface is resized to the pixel size of the window of the view.
   [window setContentView:*view.value];
   const Status attached = attach_mac_present_view(*surface, *view.value);
   if (!attached.ok()) return attached;
-  [window makeKeyAndOrderFront:nil];
 
-  if (state.delegate == nil) {
-    state.delegate = [[MacHostDelegate alloc] init];
-    state.delegate.state = &state;
-  }
   [window setDelegate:state.delegate];
-  [NSApplication sharedApplication].delegate = state.delegate;
-
   state.view = *view.value;
   state.window = window;
   state.window_opened = true;
+
+  // Activate the application and promote the window to key/first-responder.
+  // For unbundled CLI binaries, setActivationPolicy(Regular) completes
+  // asynchronously in WindowServer; pump pending AppKit events briefly and
+  // re-assert activation once the policy transform settles (TEM-0128).
+  auto request_activation = [&]() {
+    if (application != nil) {
+      if ([application activationPolicy] != NSApplicationActivationPolicyRegular) {
+        [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+      }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      [[NSRunningApplication currentApplication]
+          activateWithOptions:(NSApplicationActivateAllWindows |
+                               NSApplicationActivateIgnoringOtherApps)];
+      [application activateIgnoringOtherApps:YES];
+#pragma clang diagnostic pop
+      if (@available(macOS 14.0, *)) {
+        [application activate];
+      }
+    }
+    [window orderFrontRegardless];
+    [window makeKeyAndOrderFront:nil];
+    [window makeFirstResponder:*view.value];
+  };
+
+  request_activation();
+  if (application != nil && (![application isActive] || ![window isKeyWindow])) {
+    NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:0.5];
+    NSDate* next_reassert = [NSDate dateWithTimeIntervalSinceNow:0.05];
+    while ((![application isActive] || ![window isKeyWindow]) &&
+           [deadline timeIntervalSinceNow] > 0.0) {
+      @autoreleasepool {
+        NSEvent* event =
+            [application nextEventMatchingMask:NSEventMaskAny
+                                     untilDate:[NSDate dateWithTimeIntervalSinceNow:0.015]
+                                        inMode:NSDefaultRunLoopMode
+                                       dequeue:YES];
+        while (event != nil) {
+          [application sendEvent:event];
+          if ([application isActive] && [window isKeyWindow]) break;
+          event = [application nextEventMatchingMask:NSEventMaskAny
+                                           untilDate:[NSDate distantPast]
+                                              inMode:NSDefaultRunLoopMode
+                                             dequeue:YES];
+        }
+        [application updateWindows];
+      }
+      if ((![application isActive] || ![window isKeyWindow]) &&
+          [next_reassert timeIntervalSinceNow] <= 0.0) {
+        request_activation();
+        next_reassert = [NSDate dateWithTimeIntervalSinceNow:0.05];
+      }
+    }
+  }
 
   // The thin AppKit layer of the event handler is installed on the view of
   // the host: every event of the machine is translated into the neutral
@@ -301,6 +495,7 @@ Status MacMainHost::open_window() {
     impl_->event_root->set_bounds(
         neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
                   static_cast<std::int32_t>(pixel_height)});
+    (void)sync_vm_keyboard_events();
     (void)sync_icons_wallpaper_events();
     (void)sync_menu_events();
     (void)sync_media_events();
@@ -372,11 +567,29 @@ Status MacMainHost::start_display_sync() {
 
 Status MacMainHost::pump_events(const std::function<bool()>& stop) {
   MacHostState& state = impl_->state;
+  NSApplication* application = [NSApplication sharedApplication];
   while (stop == nullptr || !stop()) {
     if (state.quit_requested) break;
     @autoreleasepool {
-      [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-                               beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+      if (application != nil) {
+        NSEvent* event =
+            [application nextEventMatchingMask:NSEventMaskAny
+                                     untilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]
+                                        inMode:NSDefaultRunLoopMode
+                                       dequeue:YES];
+        while (event != nil) {
+          [application sendEvent:event];
+          if (state.quit_requested || (stop != nullptr && stop())) break;
+          event = [application nextEventMatchingMask:NSEventMaskAny
+                                           untilDate:[NSDate distantPast]
+                                              inMode:NSDefaultRunLoopMode
+                                             dequeue:YES];
+        }
+        [application updateWindows];
+      } else {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
+                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+      }
     }
   }
   return Status{};
@@ -394,6 +607,35 @@ bool MacMainHost::window_opened() const { return impl_->state.window_opened; }
 bool MacMainHost::window_visible() const {
   MacHostState& state = impl_->state;
   return state.window != nil && [state.window isVisible];
+}
+
+bool MacMainHost::app_active() const {
+  NSApplication* application = [NSApplication sharedApplication];
+  return application != nil && [application isActive];
+}
+
+bool MacMainHost::window_is_key() const {
+  MacHostState& state = impl_->state;
+  return state.window != nil && [state.window isKeyWindow];
+}
+
+bool MacMainHost::window_frame_points(std::uint32_t* width_pt, std::uint32_t* height_pt) const {
+  MacHostState& state = impl_->state;
+  if (state.window == nil || width_pt == nullptr || height_pt == nullptr) return false;
+  const NSRect frame = [state.window frame];
+  *width_pt = static_cast<std::uint32_t>(frame.size.width > 0.0 ? frame.size.width + 0.5 : 0.0);
+  *height_pt = static_cast<std::uint32_t>(frame.size.height > 0.0 ? frame.size.height + 0.5 : 0.0);
+  return true;
+}
+
+bool MacMainHost::main_screen_points(std::uint32_t* width_pt, std::uint32_t* height_pt) {
+  if (width_pt == nullptr || height_pt == nullptr) return false;
+  NSScreen* screen = [NSScreen mainScreen];
+  if (screen == nil) return false;
+  const NSRect frame = screen.frame;
+  *width_pt = static_cast<std::uint32_t>(frame.size.width > 0.0 ? frame.size.width + 0.5 : 0.0);
+  *height_pt = static_cast<std::uint32_t>(frame.size.height > 0.0 ? frame.size.height + 0.5 : 0.0);
+  return *width_pt > 0 && *height_pt > 0;
 }
 
 bool MacMainHost::quit_requested() const { return impl_->state.quit_requested; }
@@ -449,26 +691,17 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
   const std::uint32_t pixel_width = width_pt * backing_scale;
   const std::uint32_t pixel_height = height_pt * backing_scale;
   if (impl_->event_root) {
-    impl_->event_root->set_bounds(
-        neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
-                  static_cast<std::int32_t>(pixel_height)});
+    const neo::Rect viewport{0, 0, static_cast<std::int32_t>(pixel_width),
+                             static_cast<std::int32_t>(pixel_height)};
+    impl_->event_root->set_bounds(viewport);
     if (WsObject* icons_obj = impl_->event_root->child("icons_wallpaper")) {
-      icons_obj->set_bounds(
-          neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
-                    static_cast<std::int32_t>(pixel_height)});
+      icons_obj->set_bounds(viewport);
     }
     if (WsObject* menu_obj = impl_->event_root->child("menu")) {
-      if (neo::mac::MacMenuController* menu = state.shell->menu()) {
-        const neo::Rect viewport{0, 0, static_cast<std::int32_t>(pixel_width),
-                                 static_cast<std::int32_t>(pixel_height)};
-        menu_obj->set_bounds(
-            neo::mac::MacMenuController::panel_rect(menu->metrics(), viewport));
-      }
+      menu_obj->set_bounds(viewport);
     }
     if (WsObject* picker_obj = impl_->event_root->child("media_picker")) {
-      picker_obj->set_bounds(
-          neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
-                    static_cast<std::int32_t>(pixel_height)});
+      picker_obj->set_bounds(viewport);
     }
   }
   if (state.view != nil) {
@@ -476,6 +709,18 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
       (void)attach_mac_present_view(*surface, state.view);
     }
   }
+  return Status{};
+}
+
+Status MacMainHost::sync_vm_keyboard_events() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized() || !impl_->event_root) {
+    return {Status::InvalidArgument, "the host is not initialized"};
+  }
+  auto handler = std::make_shared<MacVmKeyHandler>(state.shell.get());
+  impl_->event_root->set_handler(handler.get());
+  impl_->event_root->own_handler(handler);
+  impl_->event_root->set_key_enabled(true);
   return Status{};
 }
 
@@ -517,18 +762,21 @@ Status MacMainHost::sync_menu_events() {
   std::uint32_t h = state.shell->window_height();
   (void)state.shell->screen().draw_size(&w, &h);
   const neo::Rect viewport{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)};
-  const neo::Rect panel = neo::mac::MacMenuController::panel_rect(menu->metrics(), viewport);
   impl_->event_root->set_bounds(viewport);
 
   if (WsObject* existing = impl_->event_root->child("menu")) {
-    existing->set_bounds(panel);
+    existing->set_bounds(viewport);
     existing->set_interactive(true);
+    existing->set_key_enabled(true);
+    existing->set_focusable(true);
     return Status{};
   }
   auto handler = std::make_shared<MacMenuHandler>(menu);
   auto object = std::unique_ptr<neo::mac::WsObject>(
-      new neo::mac::WsObject("menu", panel, handler.get()));
+      new neo::mac::WsObject("menu", viewport, handler.get()));
   object->set_interactive(true);
+  object->set_key_enabled(true);
+  object->set_focusable(true);
   object->own_handler(handler);
   impl_->event_root->add_child(std::move(object));
   return Status{};

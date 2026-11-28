@@ -61,7 +61,9 @@ struct MacShellOptions {
   std::uint32_t file_icon_count = 0;
   std::uint32_t system_icon_count = kDefaultSystemIconCount;
   // True when the window covers the whole screen.
-  bool fullscreen = true;
+  bool fullscreen = false;
+  // True when the command line explicitly overrode the fullscreen mode (e.g. --windowed).
+  bool fullscreen_overridden = false;
   // Optional. The geometry of the host window.
   const IMacHostGeometry* geometry = nullptr;
   // Optional. The clock of the step boundary. The clock of the system is
@@ -349,6 +351,7 @@ class MacShell {
   class StepHooksBridge;
   class VmMediaActivityAdapter;
   class DefaultMenuActionTarget;
+  class DefaultIconActionTarget;
   MacShell();
   void refresh_menu_hooks();
 
@@ -377,6 +380,7 @@ class MacShell {
   std::unique_ptr<MacMenuController> menu_;
   std::unique_ptr<MacMenuActions> menu_actions_;
   std::unique_ptr<MacMenuActionTarget> default_menu_target_;
+  std::unique_ptr<IMacIconActionTarget> default_icon_target_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
   std::unique_ptr<MacMediaController> media_;
   std::unique_ptr<MacStateController> state_;

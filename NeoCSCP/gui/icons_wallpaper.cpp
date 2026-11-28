@@ -1222,8 +1222,9 @@ Result<DrawList> IconsWallpaperController::build_draw_list(const DrawInputs& inp
   list.layout_generation = inputs.surface_generation;
   const OverlayLayout& lay = *current_layout_;
 
-  // z=0: Static wallpaper covering the full surface (Sampling::Nearest works
-  // identically on Metal, CoreGraphics, and Direct).
+  // z=0: Static wallpaper covering the full surface, or the default opaque
+  // blue background matching Android glClearColor(0.0, 0.0, 0.5, 1.0)
+  // (TEM-0033 / TEM-0128).
   if (wallpaper_.has_value() && inputs.wallpaper_texture.has_value() &&
       inputs.wallpaper_texture->slot != 0) {
     DrawCommand wp_cmd;
@@ -1235,6 +1236,15 @@ Result<DrawList> IconsWallpaperController::build_draw_list(const DrawInputs& inp
     wp_cmd.texture = *inputs.wallpaper_texture;
     wp_cmd.sampling = Sampling::Nearest;
     list.commands.push_back(std::move(wp_cmd));
+  } else {
+    constexpr PackedRgba8 kDefaultBackgroundBlue{0x000080FFu};
+    DrawCommand bg_cmd;
+    bg_cmd.kind = DrawKind::FillRect;
+    bg_cmd.destination = Rect{0, 0, static_cast<std::int32_t>(lay.surface_width_px),
+                              static_cast<std::int32_t>(lay.surface_height_px)};
+    bg_cmd.sampling = Sampling::Nearest;
+    bg_cmd.premultiplied_rgba = maybe_transform(kDefaultBackgroundBlue, inputs.ui_color_transform);
+    list.commands.push_back(std::move(bg_cmd));
   }
 
   // z=1: VM screen quad inside composite_rect.

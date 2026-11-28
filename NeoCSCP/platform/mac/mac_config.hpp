@@ -22,7 +22,7 @@ struct MacShellConfig {
   std::uint32_t window_width = 0;
   std::uint32_t window_height = 0;
   // True when the window covers the whole screen.
-  bool fullscreen = true;
+  bool fullscreen = false;
   // True when the menu of the emulator is drawn on the surface.
   bool menu_enabled = true;
   // The path of the font file of the menu.  DotGothic16 is the font of the

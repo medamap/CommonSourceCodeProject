@@ -223,7 +223,7 @@ class MacMenuController {
   std::shared_ptr<const MacFontAtlas> atlas_;
   MacMenuMetrics metrics_{};
   MacMenuColors colors_{};
-  bool visible_ = true;
+  bool visible_ = false;
   std::string selected_id_;
   std::vector<std::string> open_path_;
   StateHook state_hook_;

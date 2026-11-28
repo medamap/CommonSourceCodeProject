@@ -60,6 +60,21 @@ class MacMainHost {
   // True when the window of the host is on the screen.
   bool window_visible() const;
 
+  // True when the AppKit application is active.
+  bool app_active() const;
+
+  // True when the host window is currently the key window receiving keyboard input.
+  bool window_is_key() const;
+
+  // Current host window size in logical points, if open.
+  bool window_frame_points(std::uint32_t* width_pt, std::uint32_t* height_pt) const;
+
+  // Main display size in logical points, if a screen is attached.
+  static bool main_screen_points(std::uint32_t* width_pt, std::uint32_t* height_pt);
+
+  // Attaches/syncs the VM physical keyboard event handler on event_root.
+  Status sync_vm_keyboard_events();
+
   // True when the quit was requested.
   bool quit_requested() const;
 
