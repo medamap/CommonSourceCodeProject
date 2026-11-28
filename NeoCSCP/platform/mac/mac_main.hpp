@@ -69,6 +69,25 @@ class MacMainHost {
   // Current host window size in logical points, if open.
   bool window_frame_points(std::uint32_t* width_pt, std::uint32_t* height_pt) const;
 
+  // Current host window content rect size in logical points, if open.
+  bool window_content_points(std::uint32_t* width_pt, std::uint32_t* height_pt) const;
+
+  // Current host window frame origin in logical points (macOS screen coordinates), if open.
+  bool window_origin_points(std::int32_t* x_pt, std::int32_t* y_pt) const;
+
+  // True when the open window has NSWindowStyleMaskResizable enabled.
+  bool window_is_resizable() const;
+
+  // Programmatically resizes or moves the open NSWindow in logical points
+  // (triggers real AppKit windowDidResize:/windowDidMove: notifications).
+  Status set_window_content_points(std::uint32_t width_pt, std::uint32_t height_pt);
+  Status set_window_origin_points(std::int32_t x_pt, std::int32_t y_pt);
+
+  // Explicitly captures the open window's size and position and saves it to
+  // the shell configuration file (also called automatically on end-live-resize,
+  // move, and exit).
+  Status save_window_geometry_now();
+
   // Main display size in logical points, if a screen is attached.
   static bool main_screen_points(std::uint32_t* width_pt, std::uint32_t* height_pt);
 
@@ -122,6 +141,11 @@ class MacMainHost {
 
   // Number of window resize notifications handled by the host.
   std::uint64_t resize_events() const;
+
+  // Counters for window geometry saves triggered at resize commit, move, and exit.
+  std::uint64_t live_resize_saves() const;
+  std::uint64_t move_saves() const;
+  std::uint64_t exit_saves() const;
 
   // Attaches/syncs the shell's TEM-0090 icons/wallpaper WsObject hit-testing
   // layer in event_root (under the menu overlay, above the bare surface).

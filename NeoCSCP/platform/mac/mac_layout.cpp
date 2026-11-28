@@ -328,7 +328,9 @@ Result<MacLayoutState> compute_layout_core(
       break;
   }
 
-  // §5.3 band assignment.
+  // §5.3 band assignment (Android/TEM-0130 parity):
+  //   Landscape: Left = Media (file), Right = System.
+  //   Portrait:  Top  = System,       Bottom = Media (file).
   const std::uint32_t om = policy.top_margin;
   const std::uint32_t bm = policy.bottom_margin;
   const std::uint32_t pb = kProgressThicknessEmu;
@@ -337,8 +339,8 @@ Result<MacLayoutState> compute_layout_core(
     bl = policy.horizontal_media_icon;
     br = policy.horizontal_system_icon;
   } else {
-    bt = policy.vertical_media_icon;
-    bb = policy.vertical_system_icon;
+    bt = policy.vertical_system_icon;
+    bb = policy.vertical_media_icon;
   }
 
   // §5.4 drawing region (emu rect).
@@ -391,7 +393,7 @@ Result<MacLayoutState> compute_layout_core(
   }
 
   const I64 vp_local_x = static_cast<I64>((scr_w - real_w) / 2u);
-  const I64 vp_local_y = static_cast<I64>(bm) + static_cast<I64>((scr_h - real_h) / 2u);
+  const I64 vp_local_y = static_cast<I64>(om) + static_cast<I64>((scr_h - real_h) / 2u);
   if (vp_local_x < 0 || vp_local_y < 0 ||
       vp_local_x + static_cast<I64>(real_w) > static_cast<I64>(safe_rect.width) ||
       vp_local_y + static_cast<I64>(real_h) > static_cast<I64>(safe_rect.height)) {
@@ -414,13 +416,13 @@ Result<MacLayoutState> compute_layout_core(
       static_cast<std::int32_t>(real_h)};
 
   // §7 progress bar & VM screen quad inside viewport.
-  // top_progress_ndc = 1 - pb / (emuH/2 + bt + pb)
-  // => viewport-local y1 = floor((pb * realH) / (emuH + 2*(bt + pb)))
-  const U64 top_denom = emu_h + 2u * (static_cast<U64>(bt) + pb);
-  U64 pb_y1 = 0;
-  if (!mul_div_u64(pb, real_h, top_denom, &pb_y1)) {
+  // Progress bar is ALWAYS at the bottom edge of the composite with width == vm_screen_rect.width.
+  const U64 lower_denom = emu_h + 2u * (static_cast<U64>(bb) + pb);
+  U64 pb_h = 0;
+  if (!mul_div_u64(pb, real_h, lower_denom, &pb_h)) {
     return {status(Status::InvalidArgument, "progress bar height overflow"), std::nullopt};
   }
+  if (pb_h == 0 && real_h > 0) pb_h = 1u;
 
   U64 vm_x0 = 0, vm_x1 = real_w;
   U64 vm_y0 = 0, vm_y1 = real_h;
@@ -431,29 +433,31 @@ Result<MacLayoutState> compute_layout_core(
         !mul_div_u64(emu_w + br, real_w, right_denom, &vm_x1)) {
       return {status(Status::InvalidArgument, "VM horizontal quad overflow"), std::nullopt};
     }
-    vm_y0 = pb_y1;
-    vm_y1 = real_h;
+    vm_y0 = 0u;
+    vm_y1 = (real_h > pb_h) ? (real_h - pb_h) : 0u;
   } else {
-    const U64 bot_denom = emu_h + 2u * static_cast<U64>(bb);
-    if (!mul_div_u64(static_cast<U64>(bt) + pb, real_h, top_denom, &vm_y0) ||
-        !mul_div_u64(emu_h + bb, real_h, bot_denom, &vm_y1)) {
+    const U64 top_sys_denom = emu_h + 2u * static_cast<U64>(bt);
+    U64 bottom_reserve = 0;
+    if (!mul_div_u64(static_cast<U64>(bt), real_h, top_sys_denom, &vm_y0) ||
+        !mul_div_u64(static_cast<U64>(bb) + pb, real_h, lower_denom, &bottom_reserve)) {
       return {status(Status::InvalidArgument, "VM vertical quad overflow"), std::nullopt};
     }
+    vm_y1 = (real_h > bottom_reserve) ? (real_h - bottom_reserve) : 0u;
   }
   if (vm_x1 <= vm_x0 || vm_y1 <= vm_y0) {
     return {status(Status::InvalidArgument, "VM screen quad is empty"), std::nullopt};
   }
 
-  const Rect progress_bar_rect{
-      static_cast<std::int32_t>(vp_x + static_cast<I64>(vm_x0)),
-      static_cast<std::int32_t>(vp_y),
-      static_cast<std::int32_t>(vm_x1 - vm_x0),
-      static_cast<std::int32_t>(pb_y1)};
   const Rect vm_screen_rect{
       static_cast<std::int32_t>(vp_x + static_cast<I64>(vm_x0)),
       static_cast<std::int32_t>(vp_y + static_cast<I64>(vm_y0)),
       static_cast<std::int32_t>(vm_x1 - vm_x0),
       static_cast<std::int32_t>(vm_y1 - vm_y0)};
+  const Rect progress_bar_rect{
+      vm_screen_rect.x,
+      static_cast<std::int32_t>(vp_y + static_cast<I64>(real_h) - static_cast<I64>(pb_h)),
+      vm_screen_rect.width,
+      static_cast<std::int32_t>(pb_h)};
 
   // §6.2 & §6.3 icon band geometry & placements.
   MacIconBandMetrics file_band{};
@@ -462,7 +466,7 @@ Result<MacLayoutState> compute_layout_core(
   icons.reserve(static_cast<std::size_t>(file_icon_count) + system_icon_count);
 
   if (is_landscape) {
-    // Left = file icons, Right = system icons; stacked bottom-to-top.
+    // Left = file (media) icons, Right = system icons; stacked top-to-bottom.
     const auto compute_hband = [&](MacIconBandKind kind, MacIconBandSide side,
                                    std::uint32_t band, std::uint32_t count,
                                    MacIconBandMetrics* out_band) -> Status {
@@ -483,9 +487,7 @@ Result<MacLayoutState> compute_layout_core(
         const I64 ix = (side == MacIconBandSide::Left)
                            ? vp_x
                            : (vp_x + static_cast<I64>(real_w) - static_cast<I64>(size_u));
-        const I64 iy = vp_y + static_cast<I64>(real_h) -
-                       static_cast<I64>(pitch_u) * static_cast<I64>(i) -
-                       static_cast<I64>(size_u);
+        const I64 iy = vp_y + static_cast<I64>(pitch_u) * static_cast<I64>(i);
         if (!fits_i32(ix) || !fits_i32(iy)) {
           return status(Status::InvalidArgument, "icon coordinate overflow");
         }
@@ -511,22 +513,24 @@ Result<MacLayoutState> compute_layout_core(
                                           br, system_icon_count, &system_band);
     if (!right_ok.ok()) return {right_ok, std::nullopt};
   } else {
-    // Portrait: Top = file icons (left-to-right), Bottom = system icons (right-to-left).
+    // Portrait: Top = system icons (right-to-left), Bottom = file/media icons (left-to-right above progress bar).
     {
-      const U64 size_denom = top_denom * 100u;
+      const U64 top_sys_denom = emu_h + 2u * static_cast<U64>(bt);
+      const U64 size_denom = top_sys_denom * 100u;
       U64 size_u = 0, pitch_u = 0;
       if (!mul_div_u64(static_cast<U64>(bt) * 90u, real_h, size_denom, &size_u) ||
-          !mul_div_u64(static_cast<U64>(bt), real_w, top_denom, &pitch_u) ||
+          !mul_div_u64(static_cast<U64>(bt), real_w, top_sys_denom, &pitch_u) ||
           !fits_u32_and_i32(size_u) || !fits_u32_and_i32(pitch_u)) {
         return {status(Status::InvalidArgument, "portrait top icon band arithmetic overflow"),
                 std::nullopt};
       }
-      file_band = {MacIconBandKind::File, MacIconBandSide::Top, bt,
-                   static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
+      system_band = {MacIconBandKind::System, MacIconBandSide::Top, bt,
+                     static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
       if (bt > 0) {
-        const I64 iy = vp_y + static_cast<I64>(pb_y1);
-        for (std::uint32_t i = 0; i < file_icon_count; ++i) {
-          const I64 ix = vp_x + static_cast<I64>(pitch_u) * static_cast<I64>(i);
+        const I64 iy = vp_y;
+        for (std::uint32_t i = 0; i < system_icon_count; ++i) {
+          const I64 ix = vp_x + static_cast<I64>(real_w) -
+                         static_cast<I64>(pitch_u) * static_cast<I64>(i + 1u);
           if (!fits_i32(ix) || !fits_i32(iy)) {
             return {status(Status::InvalidArgument, "portrait top icon coordinate overflow"),
                     std::nullopt};
@@ -535,29 +539,28 @@ Result<MacLayoutState> compute_layout_core(
                           static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(size_u)};
           const Rect clipped = intersect_rect(rect, viewport_rect);
           icons.push_back(MacIconPlacement{
-              i, MacIconBandKind::File, MacIconBandSide::Top,
-              make_icon_id(MacIconBandKind::File, i), rect, clipped,
+              i, MacIconBandKind::System, MacIconBandSide::Top,
+              make_icon_id(MacIconBandKind::System, i), rect, clipped,
               clipped.width > 0 && clipped.height > 0});
         }
       }
     }
     {
-      const U64 bot_denom = emu_h + 2u * static_cast<U64>(bb);
-      const U64 size_denom = bot_denom * 100u;
+      const U64 size_denom = lower_denom * 100u;
       U64 size_u = 0, pitch_u = 0;
       if (!mul_div_u64(static_cast<U64>(bb) * 90u, real_h, size_denom, &size_u) ||
-          !mul_div_u64(static_cast<U64>(bb), real_w, bot_denom, &pitch_u) ||
+          !mul_div_u64(static_cast<U64>(bb), real_w, lower_denom, &pitch_u) ||
           !fits_u32_and_i32(size_u) || !fits_u32_and_i32(pitch_u)) {
         return {status(Status::InvalidArgument, "portrait bottom icon band arithmetic overflow"),
                 std::nullopt};
       }
-      system_band = {MacIconBandKind::System, MacIconBandSide::Bottom, bb,
-                     static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
+      file_band = {MacIconBandKind::File, MacIconBandSide::Bottom, bb,
+                   static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
       if (bb > 0) {
-        const I64 iy = vp_y + static_cast<I64>(real_h) - static_cast<I64>(size_u);
-        for (std::uint32_t i = 0; i < system_icon_count; ++i) {
-          const I64 ix = vp_x + static_cast<I64>(real_w) -
-                         static_cast<I64>(pitch_u) * static_cast<I64>(i + 1u);
+        const I64 iy = vp_y + static_cast<I64>(real_h) - static_cast<I64>(pb_h) -
+                       static_cast<I64>(size_u);
+        for (std::uint32_t i = 0; i < file_icon_count; ++i) {
+          const I64 ix = vp_x + static_cast<I64>(pitch_u) * static_cast<I64>(i);
           if (!fits_i32(ix) || !fits_i32(iy)) {
             return {status(Status::InvalidArgument, "portrait bottom icon coordinate overflow"),
                     std::nullopt};
@@ -566,8 +569,8 @@ Result<MacLayoutState> compute_layout_core(
                           static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(size_u)};
           const Rect clipped = intersect_rect(rect, viewport_rect);
           icons.push_back(MacIconPlacement{
-              i, MacIconBandKind::System, MacIconBandSide::Bottom,
-              make_icon_id(MacIconBandKind::System, i), rect, clipped,
+              i, MacIconBandKind::File, MacIconBandSide::Bottom,
+              make_icon_id(MacIconBandKind::File, i), rect, clipped,
               clipped.width > 0 && clipped.height > 0});
         }
       }

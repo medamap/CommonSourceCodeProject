@@ -23,6 +23,7 @@
 #include "present_host_appkit.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 
@@ -41,9 +42,16 @@ struct MacHostState {
   std::uint64_t ticks = 0;
   std::uint64_t step_failures = 0;
   std::uint64_t resize_events = 0;
+  std::uint64_t live_resize_saves = 0;
+  std::uint64_t move_saves = 0;
+  std::uint64_t exit_saves = 0;
   bool quit_requested = false;
   bool window_opened = false;
-  std::function<void(std::uint32_t, std::uint32_t, std::uint32_t)> on_window_resize;
+  bool exit_saved = false;
+  std::function<void(std::uint32_t, std::uint32_t, std::uint32_t, bool)> on_window_resize;
+  std::function<void()> on_window_end_live_resize;
+  std::function<void()> on_window_move;
+  std::function<void()> on_window_exit;
 };
 
 // The delegate of the host: it receives the ticks of the display
@@ -110,7 +118,10 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
   (void)sender;
-  if (self.state != nullptr) self.state->quit_requested = true;
+  if (self.state != nullptr) {
+    if (self.state->on_window_exit) self.state->on_window_exit();
+    self.state->quit_requested = true;
+  }
   return NSTerminateNow;
 }
 
@@ -136,7 +147,10 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 
 - (void)windowWillClose:(NSNotification*)notification {
   (void)notification;
-  if (self.state != nullptr) self.state->quit_requested = true;
+  if (self.state != nullptr) {
+    if (self.state->on_window_exit) self.state->on_window_exit();
+    self.state->quit_requested = true;
+  }
 }
 
 - (void)windowDidResize:(NSNotification*)notification {
@@ -147,10 +161,28 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
   const CGFloat scale = self.state->window.backingScaleFactor > 0.0
                             ? self.state->window.backingScaleFactor
                             : 1.0;
-  const auto width_pt = static_cast<std::uint32_t>(bounds.size.width > 0.0 ? bounds.size.width : 0.0);
-  const auto height_pt = static_cast<std::uint32_t>(bounds.size.height > 0.0 ? bounds.size.height : 0.0);
+  const auto width_pt = static_cast<std::uint32_t>(bounds.size.width > 0.0 ? bounds.size.width + 0.5 : 0.0);
+  const auto height_pt = static_cast<std::uint32_t>(bounds.size.height > 0.0 ? bounds.size.height + 0.5 : 0.0);
   const auto backing = static_cast<std::uint32_t>(scale >= 1.0 ? scale + 0.5 : 1.0);
-  self.state->on_window_resize(width_pt, height_pt, backing);
+  const bool in_live_resize = [self.state->window inLiveResize] == YES;
+  self.state->on_window_resize(width_pt, height_pt, backing, in_live_resize);
+}
+
+- (void)windowDidEndLiveResize:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr || self.state->window == nil) return;
+  if (self.state->on_window_end_live_resize) {
+    self.state->on_window_end_live_resize();
+  }
+}
+
+- (void)windowDidMove:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr || self.state->window == nil) return;
+  if ([self.state->window inLiveResize] == YES) return;
+  if (self.state->on_window_move) {
+    self.state->on_window_move();
+  }
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification*)notification {
@@ -331,6 +363,9 @@ MacMainHost::MacMainHost() : impl_(new Impl()) {}
 
 MacMainHost::~MacMainHost() {
   MacHostState& state = impl_->state;
+  if (state.window != nil && !state.exit_saved && state.on_window_exit) {
+    state.on_window_exit();
+  }
   if (impl_->event_layer) impl_->event_layer->uninstall();
   impl_->event_layer.reset();
   impl_->router.reset();
@@ -352,8 +387,17 @@ MacMainHost::~MacMainHost() {
 #pragma clang diagnostic pop
   if (state.window != nil) {
     [state.window setDelegate:nil];
-    [state.window orderOut:nil];
+    if ([state.window isVisible]) {
+      [state.window orderOut:nil];
+    }
     [state.window close];
+  }
+  NSApplication* application = [NSApplication sharedApplication];
+  if (application != nil && application.delegate == state.delegate) {
+    application.delegate = nil;
+  }
+  if (state.delegate != nil) {
+    state.delegate.state = nullptr;
   }
   state.window = nil;
   state.view = nil;
@@ -382,8 +426,40 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
   host->impl_->router->set_root(host->impl_->event_root.get());
   MacMainHost* raw_host = host.get();
   host->impl_->state.on_window_resize = [raw_host](std::uint32_t w_pt, std::uint32_t h_pt,
-                                                   std::uint32_t scale) {
-    (void)raw_host->handle_window_resize(w_pt, h_pt, scale);
+                                                   std::uint32_t scale, bool in_live_resize) {
+    const Status resized = raw_host->handle_window_resize(w_pt, h_pt, scale);
+    if (resized.ok() && !in_live_resize) {
+      if (raw_host->save_window_geometry_now().ok()) {
+        ++raw_host->impl_->state.live_resize_saves;
+      }
+    }
+  };
+  host->impl_->state.on_window_end_live_resize = [raw_host]() {
+    std::uint32_t w_pt = 0;
+    std::uint32_t h_pt = 0;
+    if (raw_host->window_content_points(&w_pt, &h_pt) && w_pt > 0 && h_pt > 0) {
+      const CGFloat scale = raw_host->impl_->state.window != nil &&
+                                    raw_host->impl_->state.window.backingScaleFactor > 0.0
+                                ? raw_host->impl_->state.window.backingScaleFactor
+                                : 1.0;
+      const auto backing = static_cast<std::uint32_t>(scale >= 1.0 ? scale + 0.5 : 1.0);
+      (void)raw_host->handle_window_resize(w_pt, h_pt, backing);
+      if (raw_host->save_window_geometry_now().ok()) {
+        ++raw_host->impl_->state.live_resize_saves;
+      }
+    }
+  };
+  host->impl_->state.on_window_move = [raw_host]() {
+    if (raw_host->save_window_geometry_now().ok()) {
+      ++raw_host->impl_->state.move_saves;
+    }
+  };
+  host->impl_->state.on_window_exit = [raw_host]() {
+    if (raw_host->impl_->state.exit_saved) return;
+    raw_host->impl_->state.exit_saved = true;
+    if (raw_host->save_window_geometry_now().ok()) {
+      ++raw_host->impl_->state.exit_saves;
+    }
   };
   return {Status{}, std::move(host)};
 }
@@ -454,20 +530,21 @@ Status MacMainHost::open_window() {
   const CGFloat scale = screen != nil && screen.backingScaleFactor > 0.0
                             ? screen.backingScaleFactor
                             : 1.0;
-  // The render chain was opened on a surface of the size of the host window in
-  // pixels, so the window is opened with that size. When fullscreen is
-  // explicitly requested, expand both window frame and drawable surface to the
-  // full main display size (TEM-0128).
-  std::uint32_t pixel_width = state.shell->window_width();
-  std::uint32_t pixel_height = state.shell->window_height();
-  NSRect frame = NSMakeRect(0.0, 0.0, pixel_width / scale, pixel_height / scale);
+  const auto backing = static_cast<std::uint32_t>(scale >= 1.0 ? scale + 0.5 : 1.0);
+  // Windowed mode restores saved logical content points (or defaults to 960x640
+  // landscape when no record exists) and scales the backing surface by `backing`.
+  // Fullscreen expands both window frame and drawable surface to the full display.
+  const std::uint32_t content_width_pt = state.shell->window_width();
+  const std::uint32_t content_height_pt = state.shell->window_height();
+  std::uint32_t pixel_width = content_width_pt * backing;
+  std::uint32_t pixel_height = content_height_pt * backing;
+  NSRect frame = NSMakeRect(0.0, 0.0, content_width_pt, content_height_pt);
   if (fullscreen && screen != nil) {
     frame = screen.frame;
     const auto screen_width_pt =
-        static_cast<std::uint32_t>(frame.size.width > 0.0 ? frame.size.width : 0.0);
+        static_cast<std::uint32_t>(frame.size.width > 0.0 ? frame.size.width + 0.5 : 0.0);
     const auto screen_height_pt =
-        static_cast<std::uint32_t>(frame.size.height > 0.0 ? frame.size.height : 0.0);
-    const auto backing = static_cast<std::uint32_t>(scale >= 1.0 ? scale + 0.5 : 1.0);
+        static_cast<std::uint32_t>(frame.size.height > 0.0 ? frame.size.height + 0.5 : 0.0);
     if (screen_width_pt > 0 && screen_height_pt > 0) {
       const Status resized =
           state.shell->resize_window_points(screen_width_pt, screen_height_pt, backing);
@@ -477,6 +554,21 @@ Status MacMainHost::open_window() {
       surface = state.shell->active_surface();
       if (surface == nullptr) {
         return {Status::NoSurface, "the render chain lost its surface during fullscreen resize"};
+      }
+    }
+  } else {
+    std::uint32_t cur_w = 0;
+    std::uint32_t cur_h = 0;
+    (void)state.shell->screen().draw_size(&cur_w, &cur_h);
+    const auto cur_layout = state.shell->layout_state();
+    const std::uint32_t cur_scale = cur_layout ? cur_layout->retina_scale : 1u;
+    if (cur_w != pixel_width || cur_h != pixel_height || cur_scale != backing) {
+      const Status resized =
+          state.shell->resize_window_points(content_width_pt, content_height_pt, backing);
+      if (!resized.ok()) return resized;
+      surface = state.shell->active_surface();
+      if (surface == nullptr) {
+        return {Status::NoSurface, "the render chain lost its surface during initial window scale"};
       }
     }
   }
@@ -500,8 +592,17 @@ Status MacMainHost::open_window() {
   if (window == nil) {
     return {Status::NoSurface, "the window could not be created"};
   }
+  [window setReleasedWhenClosed:NO];
   if (fullscreen && screen != nil) {
     [window setFrame:frame display:YES];
+  } else {
+    [window setContentMinSize:NSMakeSize(240.0, 240.0)];
+    if (state.shell->has_saved_window_position()) {
+      [window setFrameOrigin:NSMakePoint(static_cast<CGFloat>(state.shell->saved_window_x()),
+                                         static_cast<CGFloat>(state.shell->saved_window_y()))];
+    } else {
+      [window center];
+    }
   }
   // The view is put into the window before the surface is bound to it: the
   // surface is resized to the pixel size of the window of the view.
@@ -509,10 +610,11 @@ Status MacMainHost::open_window() {
   const Status attached = attach_mac_present_view(*surface, *view.value);
   if (!attached.ok()) return attached;
 
-  [window setDelegate:state.delegate];
   state.view = *view.value;
   state.window = window;
   state.window_opened = true;
+  state.exit_saved = false;
+  [window setDelegate:state.delegate];
 
   // Activate the application and promote the window to key/first-responder.
   // For unbundled CLI binaries, setActivationPolicy(Regular) completes
@@ -709,6 +811,77 @@ bool MacMainHost::window_frame_points(std::uint32_t* width_pt, std::uint32_t* he
   return true;
 }
 
+bool MacMainHost::window_content_points(std::uint32_t* width_pt, std::uint32_t* height_pt) const {
+  MacHostState& state = impl_->state;
+  if (state.window == nil || width_pt == nullptr || height_pt == nullptr) return false;
+  NSView* content = [state.window contentView];
+  const NSRect bounds = content != nil ? content.bounds : [state.window contentLayoutRect];
+  *width_pt = static_cast<std::uint32_t>(bounds.size.width > 0.0 ? bounds.size.width + 0.5 : 0.0);
+  *height_pt = static_cast<std::uint32_t>(bounds.size.height > 0.0 ? bounds.size.height + 0.5 : 0.0);
+  return true;
+}
+
+bool MacMainHost::window_origin_points(std::int32_t* x_pt, std::int32_t* y_pt) const {
+  MacHostState& state = impl_->state;
+  if (state.window == nil || x_pt == nullptr || y_pt == nullptr) return false;
+  const NSRect frame = [state.window frame];
+  *x_pt = static_cast<std::int32_t>(std::llround(frame.origin.x));
+  *y_pt = static_cast<std::int32_t>(std::llround(frame.origin.y));
+  return true;
+}
+
+bool MacMainHost::window_is_resizable() const {
+  MacHostState& state = impl_->state;
+  if (state.window == nil) return false;
+  return (state.window.styleMask & NSWindowStyleMaskResizable) != 0;
+}
+
+Status MacMainHost::set_window_content_points(std::uint32_t width_pt, std::uint32_t height_pt) {
+  MacHostState& state = impl_->state;
+  if (state.window == nil) {
+    return {Status::InvalidArgument, "the window is not open"};
+  }
+  if (width_pt == 0 || height_pt == 0) {
+    return {Status::InvalidArgument, "window size must be positive"};
+  }
+  [state.window setContentSize:NSMakeSize(static_cast<CGFloat>(width_pt),
+                                          static_cast<CGFloat>(height_pt))];
+  return Status{};
+}
+
+Status MacMainHost::set_window_origin_points(std::int32_t x_pt, std::int32_t y_pt) {
+  MacHostState& state = impl_->state;
+  if (state.window == nil) {
+    return {Status::InvalidArgument, "the window is not open"};
+  }
+  [state.window setFrameOrigin:NSMakePoint(static_cast<CGFloat>(x_pt),
+                                           static_cast<CGFloat>(y_pt))];
+  return Status{};
+}
+
+Status MacMainHost::save_window_geometry_now() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized()) {
+    return {Status::InvalidArgument, "the shell is not initialized"};
+  }
+  if (state.shell->config().fullscreen) {
+    return Status{};
+  }
+  if (state.window != nil) {
+    std::uint32_t w_pt = 0;
+    std::uint32_t h_pt = 0;
+    std::int32_t x_pt = 0;
+    std::int32_t y_pt = 0;
+    const bool has_size = window_content_points(&w_pt, &h_pt);
+    const bool has_origin = window_origin_points(&x_pt, &y_pt);
+    if (has_size || has_origin) {
+      state.shell->record_window_geometry(has_size ? w_pt : 0u, has_size ? h_pt : 0u,
+                                          has_origin, x_pt, y_pt);
+    }
+  }
+  return state.shell->save_shell_config();
+}
+
 bool MacMainHost::main_screen_points(std::uint32_t* width_pt, std::uint32_t* height_pt) {
   if (width_pt == nullptr || height_pt == nullptr) return false;
   NSScreen* screen = [NSScreen mainScreen];
@@ -755,6 +928,12 @@ WsObject* MacMainHost::event_root() const { return impl_->event_root.get(); }
 
 std::uint64_t MacMainHost::resize_events() const { return impl_->state.resize_events; }
 
+std::uint64_t MacMainHost::live_resize_saves() const { return impl_->state.live_resize_saves; }
+
+std::uint64_t MacMainHost::move_saves() const { return impl_->state.move_saves; }
+
+std::uint64_t MacMainHost::exit_saves() const { return impl_->state.exit_saves; }
+
 Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t height_pt,
                                          std::uint32_t backing_scale) {
   MacHostState& state = impl_->state;
@@ -764,6 +943,13 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
   ++state.resize_events;
   const Status resized = state.shell->resize_window_points(width_pt, height_pt, backing_scale);
   if (!resized.ok()) return resized;
+
+  if (!state.shell->config().fullscreen) {
+    std::int32_t x_pt = 0;
+    std::int32_t y_pt = 0;
+    const bool has_origin = window_origin_points(&x_pt, &y_pt);
+    state.shell->record_window_geometry(width_pt, height_pt, has_origin, x_pt, y_pt);
+  }
 
   // Cancel stale captures on resize/orientation change (TEM-0033 §5.9 / M4 §4).
   if (impl_->router) {

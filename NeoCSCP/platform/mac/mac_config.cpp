@@ -42,6 +42,30 @@ bool parse_u32(const std::string& value, std::uint32_t* out) {
   return true;
 }
 
+bool parse_i32(const std::string& value, std::int32_t* out) {
+  if (value.empty()) return false;
+  std::size_t idx = 0;
+  bool neg = false;
+  if (value[idx] == '-') {
+    neg = true;
+    ++idx;
+  } else if (value[idx] == '+') {
+    ++idx;
+  }
+  if (idx >= value.size()) return false;
+  std::uint64_t mag = 0;
+  const std::uint64_t limit = neg ? 2147483648ull : 2147483647ull;
+  for (; idx < value.size(); ++idx) {
+    const char c = value[idx];
+    if (std::isdigit(static_cast<unsigned char>(c)) == 0) return false;
+    mag = mag * 10 + static_cast<std::uint64_t>(c - '0');
+    if (mag > limit) return false;
+  }
+  *out = neg ? static_cast<std::int32_t>(-static_cast<std::int64_t>(mag))
+             : static_cast<std::int32_t>(mag);
+  return true;
+}
+
 } // namespace
 
 Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
@@ -60,6 +84,8 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
   std::string section;
   std::string line;
   std::size_t line_number = 0;
+  bool seen_x = false;
+  bool seen_y = false;
   while (std::getline(file, line)) {
     ++line_number;
     // A trailing comment of a value line is not part of the value.
@@ -102,6 +128,18 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
         if (error != nullptr) *error = "window_height is not a number: " + value;
         return {Status::InvalidArgument, "window_height is not a number"};
       }
+    } else if (key == "window_x") {
+      if (!parse_i32(value, &config->window_x)) {
+        if (error != nullptr) *error = "window_x is not an integer: " + value;
+        return {Status::InvalidArgument, "window_x is not an integer"};
+      }
+      seen_x = true;
+    } else if (key == "window_y") {
+      if (!parse_i32(value, &config->window_y)) {
+        if (error != nullptr) *error = "window_y is not an integer: " + value;
+        return {Status::InvalidArgument, "window_y is not an integer"};
+      }
+      seen_y = true;
     } else if (key == "menu_enabled") {
       if (!parse_bool(value, &config->menu_enabled)) {
         if (error != nullptr) *error = "menu_enabled is not a boolean: " + value;
@@ -123,6 +161,78 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
       }
     }
     // The other keys belong to other parts of the port and are ignored here.
+  }
+  config->has_window_position = (seen_x && seen_y);
+  return Status{};
+}
+
+Status save_mac_shell_config(const std::string& path, const MacShellConfig& config,
+                              std::string* error) {
+  if (path.empty()) {
+    return {Status::InvalidArgument, "the shell configuration path is empty"};
+  }
+
+  // Preserve any non-[mac] sections from an existing file.
+  std::string preserved;
+  {
+    std::ifstream in(path);
+    if (in.is_open()) {
+      std::string section;
+      std::string line;
+      while (std::getline(in, line)) {
+        std::string stripped = line;
+        const std::size_t comment = stripped.find_first_of("#;");
+        if (comment != std::string::npos) stripped = stripped.substr(0, comment);
+        const std::string text = trim(stripped);
+        if (!text.empty() && text.front() == '[') {
+          const std::size_t close = text.find(']');
+          if (close != std::string::npos) {
+            section = trim(text.substr(1, close - 1));
+          }
+        }
+        if (section != kShellSection) {
+          preserved += line;
+          preserved += '\n';
+        }
+      }
+    }
+  }
+
+  std::ofstream out(path, std::ios::trunc);
+  if (!out.is_open()) {
+    if (error != nullptr) *error = "the configuration file cannot be written: " + path;
+    return {Status::InvalidArgument, "the configuration file cannot be written"};
+  }
+  out << "[" << kShellSection << "]\n";
+  if (!config.machine.empty()) {
+    out << "machine = " << config.machine << "\n";
+  }
+  if (config.window_width > 0) {
+    out << "window_width = " << config.window_width << "\n";
+  }
+  if (config.window_height > 0) {
+    out << "window_height = " << config.window_height << "\n";
+  }
+  if (config.has_window_position) {
+    out << "window_x = " << config.window_x << "\n";
+    out << "window_y = " << config.window_y << "\n";
+  }
+  out << "fullscreen = " << (config.fullscreen ? "true" : "false") << "\n";
+  out << "menu_enabled = " << (config.menu_enabled ? "true" : "false") << "\n";
+  if (!config.menu_font_path.empty()) {
+    out << "menu_font_path = " << config.menu_font_path << "\n";
+  }
+  if (!config.menu_locale.empty()) {
+    out << "menu_locale = " << config.menu_locale << "\n";
+  }
+  out << "menu_pixel_size = " << config.menu_pixel_size << "\n";
+  if (!preserved.empty()) {
+    out << "\n" << preserved;
+  }
+  out.flush();
+  if (!out.good()) {
+    if (error != nullptr) *error = "failed writing configuration file: " + path;
+    return {Status::InvalidArgument, "failed writing configuration file"};
   }
   return Status{};
 }

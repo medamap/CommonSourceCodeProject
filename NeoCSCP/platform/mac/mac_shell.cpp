@@ -579,8 +579,12 @@ Result<std::unique_ptr<MacShell>> MacShell::create(const MacShellOptions& option
   return {Status{}, std::move(shell)};
 }
 
+bool MacShell::has_saved_window_size() const {
+  return config_.window_width > 0 && config_.window_height > 0;
+}
+
 std::uint32_t MacShell::window_width() const {
-  if (config_.window_width != 0) return config_.window_width;
+  if (has_saved_window_size()) return config_.window_width;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   if (options_.geometry != nullptr &&
@@ -592,7 +596,7 @@ std::uint32_t MacShell::window_width() const {
 }
 
 std::uint32_t MacShell::window_height() const {
-  if (config_.window_height != 0) return config_.window_height;
+  if (has_saved_window_size()) return config_.window_height;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   if (options_.geometry != nullptr &&
@@ -601,6 +605,32 @@ std::uint32_t MacShell::window_height() const {
     return height;
   }
   return options_.default_height;
+}
+
+void MacShell::record_window_geometry(std::uint32_t width_pt, std::uint32_t height_pt,
+                                      bool has_position, std::int32_t x_pt, std::int32_t y_pt) {
+  if (config_.fullscreen) return;
+  if (width_pt > 0 && height_pt > 0) {
+    config_.window_width = width_pt;
+    config_.window_height = height_pt;
+    window_geometry_dirty_ = true;
+  }
+  if (has_position) {
+    config_.has_window_position = true;
+    config_.window_x = x_pt;
+    config_.window_y = y_pt;
+    window_geometry_dirty_ = true;
+  }
+}
+
+Status MacShell::save_shell_config() {
+  if (options_.config_path.empty()) return Status{};
+  std::string error;
+  const Status saved = save_mac_shell_config(options_.config_path, config_, &error);
+  if (!saved.ok()) return saved;
+  ++shell_config_save_count_;
+  window_geometry_dirty_ = false;
+  return Status{};
 }
 
 ISurfacePort* MacShell::active_surface() const {
@@ -924,6 +954,11 @@ void MacShell::request_exit() {
 
 Status MacShell::shutdown() {
   Status result;
+  if (initialized_ && !options_.config_path.empty() && !config_.fullscreen &&
+      (window_geometry_dirty_ || has_saved_window_size() || has_saved_window_position())) {
+    const Status shell_saved = save_shell_config();
+    if (!shell_saved.ok()) result = shell_saved;
+  }
   if (initialized_ && !machine_ini_path_.empty() &&
       (menu_actions_ != nullptr || vm_config_ != nullptr)) {
     const Status saved = save_machine_config();

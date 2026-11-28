@@ -211,6 +211,19 @@ class MacShell {
   // The size of the window in points the shell opens.
   std::uint32_t window_width() const;
   std::uint32_t window_height() const;
+  bool has_saved_window_size() const;
+  bool has_saved_window_position() const { return config_.has_window_position; }
+  std::int32_t saved_window_x() const { return config_.window_x; }
+  std::int32_t saved_window_y() const { return config_.window_y; }
+  const std::string& shell_config_path() const { return options_.config_path; }
+
+  // Records the current windowed geometry (content size in logical points and
+  // optional frame origin in logical points) into the shell configuration and
+  // persists it to `options_.config_path` when save_shell_config() is called.
+  void record_window_geometry(std::uint32_t width_pt, std::uint32_t height_pt,
+                              bool has_position, std::int32_t x_pt, std::int32_t y_pt);
+  Status save_shell_config();
+  std::uint64_t shell_config_save_count() const { return shell_config_save_count_; }
 
   // Live resize tracking (TEM-0033 §5.9 / §8.1): resizes the active render
   // chain surface and updates the layout snapshot.  Rejected sizes keep the
@@ -409,6 +422,8 @@ class MacShell {
   std::vector<MacInitStep> init_trace_;
   std::string last_error_;
   std::uint64_t step_count_ = 0;
+  std::uint64_t shell_config_save_count_ = 0;
+  bool window_geometry_dirty_ = false;
   bool initialized_ = false;
 };
 

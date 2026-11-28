@@ -18,9 +18,13 @@ namespace neo::mac {
 struct MacShellConfig {
   // The machine the shell runs.
   std::string machine;
-  // The size of the window in points. Zero means the size of the screen.
+  // The size of the window in points. Zero means no saved size (use default 960x640).
   std::uint32_t window_width = 0;
   std::uint32_t window_height = 0;
+  // Saved window frame origin in logical points (macOS screen coordinates).
+  bool has_window_position = false;
+  std::int32_t window_x = 0;
+  std::int32_t window_y = 0;
   // True when the window covers the whole screen.
   bool fullscreen = false;
   // True when the menu of the emulator is drawn on the surface.
@@ -40,6 +44,11 @@ struct MacShellConfig {
 // An empty path is not an error: the defaults are kept. A path that names a
 // file that cannot be read or that cannot be parsed is an error.
 Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
+                              std::string* error);
+
+// Saves the configuration of the shell to `path`, preserving any non-[mac]
+// sections that already exist in the file.
+Status save_mac_shell_config(const std::string& path, const MacShellConfig& config,
                               std::string* error);
 
 } // namespace neo::mac
