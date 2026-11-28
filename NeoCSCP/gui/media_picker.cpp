@@ -1,8 +1,11 @@
 #include "media_picker.hpp"
 
+#include "../include/neo/scale.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <system_error>
 #include <utility>
@@ -138,19 +141,47 @@ MediaFilePicker::MediaFilePicker(std::shared_ptr<const IFileSystemPort> fs)
 
 Rect MediaFilePicker::panel_rect(const MediaPickerMetrics& metrics, const Rect& viewport) {
   if (viewport.width <= 0 || viewport.height <= 0) return {};
+  const std::int32_t margin = std::max(metrics.panel_margin, 0);
   std::int32_t w = (viewport.width * 3) / 5;
   if (w < metrics.min_panel_width) w = metrics.min_panel_width;
   if (w > metrics.max_panel_width) w = metrics.max_panel_width;
-  if (w > viewport.width - 16) w = std::max<std::int32_t>(viewport.width - 16, 1);
+  if (w > viewport.width - margin) w = std::max<std::int32_t>(viewport.width - margin, 1);
 
   std::int32_t h = (viewport.height * 7) / 10;
   if (h < metrics.min_panel_height) h = metrics.min_panel_height;
   if (h > metrics.max_panel_height) h = metrics.max_panel_height;
-  if (h > viewport.height - 16) h = std::max<std::int32_t>(viewport.height - 16, 1);
+  if (h > viewport.height - margin) h = std::max<std::int32_t>(viewport.height - margin, 1);
 
   const std::int32_t x = viewport.x + (viewport.width - w) / 2;
   const std::int32_t y = viewport.y + (viewport.height - h) / 2;
   return Rect{x, y, w, h};
+}
+
+double MediaFilePicker::scale_for_viewport(const Rect& viewport) {
+  return neo::ui_scale_for_viewport(viewport);
+}
+
+MediaPickerMetrics MediaFilePicker::scaled_metrics(const MediaPickerMetrics& base,
+                                                   const Rect& viewport) {
+  // The dimensions of the reference surface are scaled by the scale of the
+  // viewport: the picker of a surface of another size has the rows and the
+  // letters of that size, like the hierarchical menu of the same surface.
+  const double scale = scale_for_viewport(viewport);
+  const auto dimension = [&](double pixels) {
+    return neo::scale_dimension(pixels, scale);
+  };
+  MediaPickerMetrics metrics;
+  metrics.header_height = dimension(base.header_height);
+  metrics.row_height = dimension(base.row_height);
+  metrics.footer_height = dimension(base.footer_height);
+  metrics.padding_x = dimension(base.padding_x);
+  metrics.scrollbar_width = dimension(base.scrollbar_width);
+  metrics.min_panel_width = dimension(base.min_panel_width);
+  metrics.max_panel_width = dimension(base.max_panel_width);
+  metrics.min_panel_height = dimension(base.min_panel_height);
+  metrics.max_panel_height = dimension(base.max_panel_height);
+  metrics.panel_margin = dimension(base.panel_margin);
+  return metrics;
 }
 
 bool MediaFilePicker::extension_allowed(const std::string& path) const {
@@ -380,32 +411,42 @@ std::optional<std::size_t> MediaFilePicker::cancel_row_index() const {
   return std::nullopt;
 }
 
-MediaFilePicker::ListLayout MediaFilePicker::compute_list_layout(const Rect& panel) const {
+MediaFilePicker::ListLayout MediaFilePicker::compute_list_layout(const Rect& panel,
+                                                                 const MediaPickerMetrics& metrics,
+                                                                 bool has_cancel_row) {
   ListLayout layout;
   layout.items = Rect{
       panel.x + 1,
-      panel.y + metrics_.header_height,
-      std::max<std::int32_t>(panel.width - 2 - metrics_.scrollbar_width, 1),
-      std::max<std::int32_t>(panel.height - metrics_.header_height - metrics_.footer_height, 0)};
-  layout.has_cancel_row = cancel_row_index().has_value();
+      panel.y + metrics.header_height,
+      std::max<std::int32_t>(panel.width - 2 - metrics.scrollbar_width, 1),
+      std::max<std::int32_t>(panel.height - metrics.header_height - metrics.footer_height, 0)};
+  layout.has_cancel_row = has_cancel_row;
   // The cancel row is the cancel button of the Android original: it sits
   // under the list and is never part of the scrollable area.
   layout.scroll_height =
-      layout.has_cancel_row ? std::max<std::int32_t>(layout.items.height - metrics_.row_height, 0)
+      layout.has_cancel_row ? std::max<std::int32_t>(layout.items.height - metrics.row_height, 0)
                              : layout.items.height;
   layout.visible_cap =
-      metrics_.row_height > 0 ? std::max<std::int32_t>(layout.scroll_height / metrics_.row_height, 1)
+      metrics.row_height > 0 ? std::max<std::int32_t>(layout.scroll_height / metrics.row_height, 1)
                               : 1;
   return layout;
 }
 
-void MediaFilePicker::layout_for_viewport(const Rect& viewport) {
+void MediaFilePicker::layout_for_viewport(const Rect& viewport) const {
   visible_rows_.clear();
-  last_panel_rect_ = panel_rect(metrics_, viewport);
+  list_layout_ = ListLayout{};
+  // The dimensions of the picker are derived from the viewport: the metrics
+  // of the reference surface scaled by the scale of the viewport.
+  glyph_scale_ = scale_for_viewport(viewport);
+  effective_metrics_ = scaled_metrics(metrics_, viewport);
+  const MediaPickerMetrics& metrics = effective_metrics_;
+  last_panel_rect_ = panel_rect(metrics, viewport);
   if (!open_ || last_panel_rect_.width <= 0 || last_panel_rect_.height <= 0) return;
 
-  const ListLayout layout = compute_list_layout(last_panel_rect_);
-  if (layout.items.height <= 0 || metrics_.row_height <= 0) return;
+  ListLayout layout = compute_list_layout(last_panel_rect_, metrics,
+                                         cancel_row_index().has_value());
+  list_layout_ = layout;
+  if (layout.items.height <= 0 || metrics.row_height <= 0) return;
 
   const auto cancel = cancel_row_index();
   const std::size_t scrollable =
@@ -419,10 +460,10 @@ void MediaFilePicker::layout_for_viewport(const Rect& viewport) {
 
   for (std::size_t i = static_cast<std::size_t>(scroll_offset_); i < scrollable; ++i) {
     const std::int32_t row_idx = static_cast<std::int32_t>(i) - scroll_offset_;
-    const std::int32_t y = layout.items.y + row_idx * metrics_.row_height;
-    if (y + metrics_.row_height > layout.items.y + layout.scroll_height) break;
+    const std::int32_t y = layout.items.y + row_idx * metrics.row_height;
+    if (y + metrics.row_height > layout.items.y + layout.scroll_height) break;
     MediaPickerRow row = entries_[i];
-    row.rect = Rect{layout.items.x, y, layout.items.width, metrics_.row_height};
+    row.rect = Rect{layout.items.x, y, layout.items.width, metrics.row_height};
     visible_rows_.push_back(std::move(row));
   }
 
@@ -430,7 +471,7 @@ void MediaFilePicker::layout_for_viewport(const Rect& viewport) {
   if (cancel.has_value()) {
     MediaPickerRow row = entries_[*cancel];
     row.rect = Rect{layout.items.x, layout.items.y + layout.scroll_height, layout.items.width,
-                    metrics_.row_height};
+                    metrics.row_height};
     visible_rows_.push_back(std::move(row));
   }
 }
@@ -552,8 +593,10 @@ Result<DrawList> MediaFilePicker::build_draw_list(Generation generation,
 
   // Recompute visible row layout against the live viewport so draw & hit-test
   // always share one exact snapshot.
-  const_cast<MediaFilePicker*>(this)->layout_for_viewport(viewport);
+  layout_for_viewport(viewport);
   const Rect panel = last_panel_rect_;
+  const MediaPickerMetrics& metrics = effective_metrics_;
+  const double scale = glyph_scale_;
   if (panel.width <= 0 || panel.height <= 0) return {Status{}, std::move(list)};
 
   // 1. Modal backdrop scrim over viewport.
@@ -570,12 +613,12 @@ Result<DrawList> MediaFilePicker::build_draw_list(Generation generation,
   list.commands.push_back({DrawKind::PushClip, inner, {}, {}, Sampling::Nearest, {}, {}});
 
   // 3. Header bar.
-  const Rect header{inner.x, inner.y, inner.width, metrics_.header_height};
+  const Rect header{inner.x, inner.y, inner.width, metrics.header_height};
   list.commands.push_back(
       {DrawKind::FillRect, header, {}, {}, Sampling::Nearest, colors_.header, {}});
   if (text_fn) {
-    text_fn(header_text(), header.x + metrics_.padding_x, header.y + 4,
-            colors_.text_dir, &list);
+    text_fn(header_text(), header.x + metrics.padding_x,
+            header.y + neo::scale_dimension(4, scale), colors_.text_dir, scale, &list);
   }
 
   // 4. Visible rows.
@@ -595,25 +638,26 @@ Result<DrawList> MediaFilePicker::build_draw_list(Generation generation,
       case MediaPickerRowKind::Cancel: tint = colors_.text_cancel; break;
     }
     if (text_fn) {
-      text_fn(row.label, row.rect.x + metrics_.padding_x, row.rect.y + 2, tint, &list);
+      text_fn(row.label, row.rect.x + metrics.padding_x,
+              row.rect.y + neo::scale_dimension(2, scale), tint, scale, &list);
     }
   }
 
   // 5. Scrollbar when entries exceed visible window.
-  const ListLayout layout = compute_list_layout(panel);
+  const ListLayout& layout = list_layout_;
   const std::int32_t items_h = layout.scroll_height;
   const std::int32_t visible_cap = layout.visible_cap;
   const std::size_t scrollable =
       layout.has_cancel_row ? (entries_.empty() ? 0 : entries_.size() - 1) : entries_.size();
   if (scrollable > static_cast<std::size_t>(visible_cap) && items_h > 0) {
-    const Rect track{inner.x + inner.width - metrics_.scrollbar_width,
-                     panel.y + metrics_.header_height,
-                     metrics_.scrollbar_width, items_h};
+    const Rect track{inner.x + inner.width - metrics.scrollbar_width,
+                     panel.y + metrics.header_height,
+                     metrics.scrollbar_width, items_h};
     list.commands.push_back(
         {DrawKind::FillRect, track, {}, {}, Sampling::Nearest, colors_.scrollbar_track, {}});
     const std::int32_t total = static_cast<std::int32_t>(scrollable);
     const std::int32_t thumb_h =
-        std::max<std::int32_t>((items_h * visible_cap) / total, 12);
+        std::max<std::int32_t>((items_h * visible_cap) / total, neo::scale_dimension(12, scale));
     const std::int32_t max_scroll = std::max<std::int32_t>(total - visible_cap, 1);
     const std::int32_t travel = std::max<std::int32_t>(items_h - thumb_h, 0);
     const std::int32_t thumb_y = track.y + (travel * scroll_offset_) / max_scroll;
@@ -623,13 +667,14 @@ Result<DrawList> MediaFilePicker::build_draw_list(Generation generation,
   }
 
   // 6. Footer bar.
-  const Rect footer{inner.x, panel.y + panel.height - metrics_.footer_height - 1,
-                    inner.width, metrics_.footer_height};
+  const Rect footer{inner.x, panel.y + panel.height - metrics.footer_height - 1,
+                    inner.width, metrics.footer_height};
   list.commands.push_back(
       {DrawKind::FillRect, footer, {}, {}, Sampling::Nearest, colors_.footer, {}});
   if (text_fn) {
     const PackedRgba8 ft_color = error_banner_.empty() ? colors_.text_cancel : colors_.text_error;
-    text_fn(footer_text(), footer.x + metrics_.padding_x, footer.y + 4, ft_color, &list);
+    text_fn(footer_text(), footer.x + metrics.padding_x,
+            footer.y + neo::scale_dimension(4, scale), ft_color, scale, &list);
   }
 
   list.commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});

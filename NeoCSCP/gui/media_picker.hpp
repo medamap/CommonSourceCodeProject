@@ -129,6 +129,10 @@ class IMediaFilePickerPort {
 // ---------------------------------------------------------------------------
 
 struct MediaPickerMetrics {
+  // The dimensions of the picker on the reference surface (960x640).  The
+  // dimensions of another surface are these scaled by the scale of the
+  // viewport (see MediaFilePicker::scaled_metrics), so that the letters of
+  // the picker have the same size as the letters of the hierarchical menu.
   std::int32_t header_height = 28;
   std::int32_t row_height = 24;
   std::int32_t footer_height = 28;
@@ -138,6 +142,7 @@ struct MediaPickerMetrics {
   std::int32_t max_panel_width = 640;
   std::int32_t min_panel_height = 200;
   std::int32_t max_panel_height = 560;
+  std::int32_t panel_margin = 16;
 };
 
 struct MediaPickerColors {
@@ -176,9 +181,13 @@ struct MediaPickerRow {
 
 // Optional text-shaping callback supplied by the host (e.g., DotGothic16
 // MacFontAtlas) so MediaFilePicker stays 100% OS-font independent.
+//
+// The `glyph_scale` is the scale of the interface of the viewport: the host
+// draws the glyphs of the atlas with that scale, so that the letters of the
+// picker have the same size as the letters of the hierarchical menu.
 using MediaPickerTextFn = std::function<void(
     const std::string& text, std::int32_t x, std::int32_t y,
-    PackedRgba8 tint, DrawList* out_list)>;
+    PackedRgba8 tint, double glyph_scale, DrawList* out_list)>;
 
 class MediaFilePicker {
  public:
@@ -220,7 +229,26 @@ class MediaFilePicker {
 
   // Computes the centered panel rectangle inside `viewport`.
   static Rect panel_rect(const MediaPickerMetrics& metrics, const Rect& viewport);
-  const MediaPickerMetrics& metrics() const { return metrics_; }
+
+  // The scale of the interface for a viewport.
+  //
+  // The scale is the ratio of the viewport to the reference surface
+  // (960x640), raised by the base multiplier of the letters.  The formula is
+  // the shared source of the scale of the interface (neo/scale.hpp), the same
+  // one the hierarchical menu uses.
+  static double scale_for_viewport(const Rect& viewport);
+
+  // The metrics of the picker on a viewport: the metrics of the reference
+  // surface scaled by the scale of the viewport.
+  static MediaPickerMetrics scaled_metrics(const MediaPickerMetrics& base, const Rect& viewport);
+
+  // The metrics in use for the layout of the last viewport (the metrics of
+  // the reference surface scaled by the scale of that viewport).
+  const MediaPickerMetrics& metrics() const { return effective_metrics_; }
+  // The metrics of the reference surface (before the scaling).
+  const MediaPickerMetrics& base_metrics() const { return metrics_; }
+  // The scale of the interface of the last layout.
+  double glyph_scale() const { return glyph_scale_; }
   const MediaPickerColors& colors() const { return colors_; }
 
   // Navigation & activation primitives (used by pointer, wheel, and keyboard).
@@ -263,7 +291,11 @@ class MediaFilePicker {
                               std::uint64_t native_click_count = 0);
 
   // Updates visible row rectangles for `viewport` (without requiring a DrawList).
-  void layout_for_viewport(const Rect& viewport);
+  //
+  // The layout is the single source of the geometry of the picker: the
+  // rectangles of the rows computed here are the ones the drawing uses and
+  // the ones the hit test uses.
+  void layout_for_viewport(const Rect& viewport) const;
 
   // Emits a backend-neutral DrawList for the in-canvas picker overlay.
   Result<DrawList> build_draw_list(Generation generation,
@@ -287,8 +319,9 @@ class MediaFilePicker {
     bool has_cancel_row = false;
   };
 
-  // The geometry of the list for the given panel rectangle.
-  ListLayout compute_list_layout(const Rect& panel) const;
+  // The geometry of the list for the given panel rectangle and metrics.
+  static ListLayout compute_list_layout(const Rect& panel, const MediaPickerMetrics& metrics,
+                                        bool has_cancel_row);
 
   // The index of the cancel row in `entries_` (none when there is no cancel
   // row).
@@ -301,7 +334,13 @@ class MediaFilePicker {
   bool extension_allowed(const std::string& path) const;
 
   std::shared_ptr<const IFileSystemPort> fs_;
+  // The metrics of the reference surface.
   MediaPickerMetrics metrics_{};
+  // The metrics in use for the last layout (the metrics of the reference
+  // surface scaled by the scale of the last viewport).
+  mutable MediaPickerMetrics effective_metrics_{};
+  // The scale of the interface of the last layout.
+  mutable double glyph_scale_ = 1.0;
   MediaPickerColors colors_{};
   bool open_ = false;
   MediaPickerRequest request_{};
@@ -313,6 +352,9 @@ class MediaFilePicker {
   std::vector<MediaPickerRow> entries_;
   mutable std::vector<MediaPickerRow> visible_rows_;
   mutable Rect last_panel_rect_{};
+  // The geometry of the list of the last layout (the single source of the
+  // rectangles of the drawing and of the hit test).
+  mutable ListLayout list_layout_{};
   // The state of the last tap of the pointer (the double tap of the Android
   // original).
   std::string last_tap_row_id_;

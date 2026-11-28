@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <utility>
 
 namespace neo::mac {
@@ -494,24 +495,39 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
   if (font_atlas_key != nullptr && font_atlas_key->slot != 0 &&
       font_atlas_key->generation == generation && font_atlas != nullptr) {
     const TextureKey atlas_key = *font_atlas_key;
+    // The dimensions of the picker are derived from the viewport, so the
+    // glyphs of the atlas are drawn with the same scale as the glyphs of the
+    // hierarchical menu (the menu scales the same atlas with the same scale).
+    picker_.layout_for_viewport(viewport);
+    const double default_scale = picker_.glyph_scale();
+    const std::int32_t line_height =
+        static_cast<std::int32_t>(std::lround(font_atlas->line_height() * default_scale));
+    const std::int32_t ascent =
+        static_cast<std::int32_t>(std::lround(font_atlas->ascent() * default_scale));
     const std::int32_t baseline =
-        picker_.metrics().row_height - (font_atlas->line_height() - font_atlas->ascent());
-    text_fn = [atlas_key, font_atlas, baseline](const std::string& text,
-                                                std::int32_t x, std::int32_t y,
-                                                PackedRgba8 tint, DrawList* out_list) {
+        picker_.metrics().row_height - (line_height - ascent);
+    text_fn = [atlas_key, font_atlas, baseline, default_scale](const std::string& text,
+                                                             std::int32_t x, std::int32_t y,
+                                                             PackedRgba8 tint, double glyph_scale,
+                                                             DrawList* out_list) {
       if (out_list == nullptr) return;
+      const double scale = glyph_scale > 0.0 ? glyph_scale : default_scale;
+      const auto scaled = [&](double pixels) {
+        return static_cast<std::int32_t>(std::lround(pixels * scale));
+      };
       DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
       std::int32_t pen = x;
       for (const std::uint32_t cp : decode_utf8(text)) {
         const MacFontGlyph& glyph = font_atlas->glyph(cp);
         if (glyph.source.width <= 0 || glyph.source.height <= 0) {
-          pen += 8;
+          pen += scaled(8);
           continue;
         }
-        const Rect dst{pen + glyph.offset_left, y + baseline - glyph.offset_up,
-                       glyph.source.width, glyph.source.height};
+        const Rect dst{pen + scaled(glyph.offset_left), y + baseline - scaled(glyph.offset_up),
+                       std::max(1, scaled(glyph.source.width)),
+                       std::max(1, scaled(glyph.source.height))};
         run.glyphs.push_back(Glyph{atlas_key, glyph.source, dst, tint});
-        pen += glyph.advance;
+        pen += scaled(glyph.advance);
       }
       if (!run.glyphs.empty()) {
         out_list->commands.push_back(std::move(run));

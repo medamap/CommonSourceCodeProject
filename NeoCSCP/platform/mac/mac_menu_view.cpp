@@ -10,6 +10,7 @@
 
 #include "gui/menu_view.hpp"
 #include "mac_menu_data.hpp"
+#include "neo/scale.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -36,10 +37,12 @@ std::int32_t scale_pixels(double pixels, double scale) {
 }
 
 MacMenuMetrics menu_metrics(const Rect& viewport) {
-  // The default 960x640 surface draws the 16px atlas at 24px. Bound the
-  // scale by both axes so that narrow and shallow surfaces keep usable space.
+  // The default 960x640 surface draws the 16px atlas at 24px. The scale is
+  // derived from the viewport by the shared source of the scale of the
+  // interface (neo/scale.hpp), so that the menu and the media picker have
+  // the same size of letters on the same surface.
   MacMenuMetrics metrics;
-  metrics.glyph_scale = 1.5 * std::min(viewport.width / 960.0, viewport.height / 640.0);
+  metrics.glyph_scale = neo::ui_scale_for_viewport(viewport);
   const auto dimension = [&](std::int32_t base) {
     return std::max(1, scale_pixels(base, metrics.glyph_scale));
   };
