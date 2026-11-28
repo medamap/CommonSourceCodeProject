@@ -36,30 +36,24 @@
 
 namespace neo::mac {
 
-// The metrics of the menu panel.
-//
-// The values are the display values of the M5 menu of the Mac version.  The
-// question of the layout policy (Q-ORAL-A-H) is still open, so the values
-// are kept here, in one place, and they are the ones the reproducer checks.
+// Menu dimensions in surface pixels. The defaults are the unscaled values.
 struct MacMenuMetrics {
+  double glyph_scale = 1.0;
   // The height of one row of the menu.
   std::int32_t row_height = 24;
   // The height of the breadcrumb on the top of the menu.
   std::int32_t breadcrumb_height = 24;
   // The height of the fixed [BACK] / [CANCEL] footer bar at the bottom.
   std::int32_t footer_height = 32;
-  // The indentation of one level of the hierarchy.
-  std::int32_t indent_width = 12;
   // The width of the mark column (the check mark and the radio mark).
   std::int32_t mark_width = 16;
   // The width of the scroll bar.
   std::int32_t scrollbar_width = 8;
-  // The smallest and the biggest width of the menu panel.
-  std::int32_t min_panel_width = 200;
-  std::int32_t max_panel_width = 480;
-  // The fraction of the width of the surface the panel takes.
+  std::int32_t footer_padding = 4;
+  std::int32_t button_text_inset = 8;
+  // Half the surface width keeps the original text capacity at 1.5x.
   std::int32_t panel_width_numerator = 1;
-  std::int32_t panel_width_denominator = 3;
+  std::int32_t panel_width_denominator = 2;
 };
 
 // The colours of the menu.
@@ -142,7 +136,7 @@ class MacMenuController {
   // visible on the right of it.
   static Rect panel_rect(const MacMenuMetrics& metrics, const Rect& viewport);
 
-  // The metrics and the colours of the menu.
+  // The dimensions from the last visible draw, and the menu colours.
   const MacMenuMetrics& metrics() const { return metrics_; }
   const MacMenuColors& colors() const { return colors_; }
 
@@ -259,7 +253,7 @@ class MacMenuController {
   struct Impl;
   std::unique_ptr<Impl> impl_;
   std::shared_ptr<const MacFontAtlas> atlas_;
-  MacMenuMetrics metrics_{};
+  mutable MacMenuMetrics metrics_{};
   MacMenuColors colors_{};
   bool visible_ = false;
   std::string selected_id_;

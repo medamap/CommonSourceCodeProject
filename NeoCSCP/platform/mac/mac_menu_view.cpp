@@ -12,6 +12,7 @@
 #include "mac_menu_data.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -30,15 +31,26 @@ bool rect_contains(const Rect& r, std::int32_t x, std::int32_t y) {
   return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 }
 
-// The width of the panel of the menu, in surface pixels.
-std::int32_t panel_width(const MacMenuMetrics& metrics, const Rect& viewport) {
-  if (viewport.width <= 0) return 0;
-  std::int64_t width = static_cast<std::int64_t>(viewport.width) * metrics.panel_width_numerator /
-                       std::max<std::int32_t>(metrics.panel_width_denominator, 1);
-  if (width < metrics.min_panel_width) width = metrics.min_panel_width;
-  if (width > metrics.max_panel_width) width = metrics.max_panel_width;
-  if (width > viewport.width) width = viewport.width;
-  return static_cast<std::int32_t>(width);
+std::int32_t scale_pixels(double pixels, double scale) {
+  return static_cast<std::int32_t>(std::lround(pixels * scale));
+}
+
+MacMenuMetrics menu_metrics(const Rect& viewport) {
+  // The default 960x640 surface draws the 16px atlas at 24px. Bound the
+  // scale by both axes so that narrow and shallow surfaces keep usable space.
+  MacMenuMetrics metrics;
+  metrics.glyph_scale = 1.5 * std::min(viewport.width / 960.0, viewport.height / 640.0);
+  const auto dimension = [&](std::int32_t base) {
+    return std::max(1, scale_pixels(base, metrics.glyph_scale));
+  };
+  metrics.row_height = dimension(metrics.row_height);
+  metrics.breadcrumb_height = dimension(metrics.breadcrumb_height);
+  metrics.footer_height = dimension(metrics.footer_height);
+  metrics.mark_width = dimension(metrics.mark_width);
+  metrics.scrollbar_width = dimension(metrics.scrollbar_width);
+  metrics.footer_padding = dimension(metrics.footer_padding);
+  metrics.button_text_inset = dimension(metrics.button_text_inset);
+  return metrics;
 }
 
 // The number of the codepoints of a UTF-8 text.
@@ -88,8 +100,12 @@ std::vector<std::uint32_t> decode(const std::string& text) {
 } // namespace
 
 Rect MacMenuController::panel_rect(const MacMenuMetrics& metrics, const Rect& viewport) {
-  const std::int32_t width = panel_width(metrics, viewport);
-  return Rect{viewport.x, viewport.y, width, viewport.height};
+  if (viewport.width <= 0) return Rect{viewport.x, viewport.y, 0, viewport.height};
+  const auto preferred_width = static_cast<std::int64_t>(viewport.width) *
+                               metrics.panel_width_numerator /
+                               std::max(metrics.panel_width_denominator, 1);
+  const auto width = std::clamp<std::int64_t>(preferred_width, 1, viewport.width);
+  return Rect{viewport.x, viewport.y, static_cast<std::int32_t>(width), viewport.height};
 }
 
 // The state of the menu that the builder of the GUI needs.
@@ -363,13 +379,11 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     return Result<std::shared_ptr<const DrawList>>{Status{}, empty};
   }
 
-  const std::int32_t width = panel_width(metrics_, viewport);
-  if (width <= 0) {
-    return Result<std::shared_ptr<const DrawList>>{
-        invalid("the panel of the menu is empty"), std::nullopt};
-  }
-  const std::int32_t footer_h = metrics_.footer_height > 0 ? metrics_.footer_height : 0;
-  const Rect panel{viewport.x, viewport.y, width, viewport.height};
+  const std::int32_t previous_row_height = metrics_.row_height;
+  metrics_ = menu_metrics(viewport);
+  const Rect panel = panel_rect(metrics_, viewport);
+  const std::int32_t width = panel.width;
+  const std::int32_t footer_h = metrics_.footer_height;
   const Rect crumb{viewport.x, viewport.y, width, metrics_.breadcrumb_height};
   const Rect footer{viewport.x, viewport.y + viewport.height - footer_h, width, footer_h};
   const Rect items{viewport.x, viewport.y + metrics_.breadcrumb_height, width,
@@ -379,17 +393,13 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
         invalid("the panel of the menu has no room for the items"), std::nullopt};
   }
   panel_rect_ = panel;
-  if (footer_h > 0) {
-    const std::int32_t pad = 4;
-    const std::int32_t btn_h = std::max<std::int32_t>(footer_h - pad * 2, 1);
-    const std::int32_t half_w = std::max<std::int32_t>((width - pad * 3) / 2, 1);
-    back_button_rect_ = Rect{footer.x + pad, footer.y + pad, half_w, btn_h};
-    cancel_button_rect_ = Rect{footer.x + pad * 2 + half_w, footer.y + pad,
-                               std::max<std::int32_t>(width - pad * 3 - half_w, 1), btn_h};
-  } else {
-    back_button_rect_ = Rect{};
-    cancel_button_rect_ = Rect{};
-  }
+  const std::int32_t pad = std::min({metrics_.footer_padding, (footer_h - 1) / 2,
+                                     std::max(0, (width - 2) / 3)});
+  const std::int32_t btn_h = footer_h - pad * 2;
+  const std::int32_t half_w = (width - pad * 3) / 2;
+  back_button_rect_ = Rect{footer.x + pad, footer.y + pad, half_w, btn_h};
+  cancel_button_rect_ = Rect{footer.x + pad * 2 + half_w, footer.y + pad,
+                             width - pad * 3 - half_w, btn_h};
 
   // The snapshot of the command state: every command of the tree has an
   // entry, as the builder of the GUI requires.
@@ -478,7 +488,11 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
   const std::int64_t content = static_cast<std::int64_t>(level.size()) * metrics_.row_height;
   const std::int32_t max_offset =
       content > items.height ? static_cast<std::int32_t>(content - items.height) : 0;
-  const std::int32_t offset = std::min(scroll_offset_, max_offset);
+  // Keep the same place in the list when the height of a row changes.
+  const std::int64_t resized_offset =
+      static_cast<std::int64_t>(scroll_offset_) * metrics_.row_height / previous_row_height;
+  const std::int32_t offset =
+      static_cast<std::int32_t>(std::min<std::int64_t>(resized_offset, max_offset));
   scroll_offset_ = offset;
 
   // The draw list.
@@ -489,32 +503,38 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
   list->commands.push_back(
       {DrawKind::FillRect, crumb, {}, {}, Sampling::Nearest, colors_.breadcrumb, {}});
 
-  const std::int32_t baseline = metrics_.row_height - (atlas_->line_height() - atlas_->ascent());
+  const auto scaled = [&](double pixels) { return scale_pixels(pixels, metrics_.glyph_scale); };
+  const std::int32_t line_height = scaled(atlas_->line_height());
 
   // The text of one run: the glyphs of the atlas, placed on the pen.
-  const auto text_run = [&](const std::string& text, std::int32_t x, std::int32_t y,
+  const auto text_run = [&](const std::string& text, const Rect& box, std::int32_t inset,
                             PackedRgba8 tint) {
     DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
-    std::int32_t pen = x;
+    const std::int32_t x = box.x + inset;
+    const std::int32_t y = box.y + (box.height - line_height) / 2;
+    std::int32_t pen = 0;
     for (const auto codepoint : decode(text)) {
       const MacFontGlyph& glyph = atlas_->glyph(codepoint);
-      if (glyph.source.width <= 0 || glyph.source.height <= 0) {
-        pen += 8;
-        continue;
+      if (glyph.source.width > 0 && glyph.source.height > 0) {
+        const std::int32_t left = pen + glyph.offset_left;
+        const std::int32_t top = atlas_->ascent() - glyph.offset_up;
+        const Rect destination{x + scaled(left), y + scaled(top),
+                               std::max(1, scaled(left + glyph.source.width) - scaled(left)),
+                               std::max(1, scaled(top + glyph.source.height) - scaled(top))};
+        run.glyphs.push_back({atlas, glyph.source, destination, tint});
       }
-      const Rect destination{pen + glyph.offset_left, y + baseline - glyph.offset_up,
-                             glyph.source.width, glyph.source.height};
-      run.glyphs.push_back({atlas, glyph.source, destination, tint});
-      pen += glyph.advance;
+      pen += glyph.advance > 0 ? glyph.advance : 8;
     }
     list->commands.push_back(std::move(run));
   };
 
   // The breadcrumb: the path that is open, in the colour of the hierarchy.
-  text_run(breadcrumb(), viewport.x + metrics_.mark_width, viewport.y, colors_.hierarchy);
+  text_run(breadcrumb(), crumb, metrics_.mark_width, colors_.hierarchy);
 
   // The items of the level that is open (clipped to the scrollable items region).
-  list->commands.push_back({DrawKind::PushClip, items, {}, {}, Sampling::Nearest, {}, {}});
+  const std::int32_t scrollbar_width = std::min(metrics_.scrollbar_width, items.width - 1);
+  const Rect row_clip{items.x, items.y, items.width - scrollbar_width, items.height};
+  list->commands.push_back({DrawKind::PushClip, row_clip, {}, {}, Sampling::Nearest, {}, {}});
   rows_.clear();
   for (std::size_t index = 0; index < level.size(); ++index) {
     const neo::gui::GuiMenuRow& row = *level[index];
@@ -525,7 +545,7 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     const bool hierarchy = row.kind == neo::gui::MenuNodeKind::Popup;
     const bool enabled = row.kind != neo::gui::MenuNodeKind::Command || row.state.enabled;
     const bool selected = gui.selected_id.has_value() && *gui.selected_id == row.id;
-    const Rect rect{items.x, top, items.width - metrics_.scrollbar_width, metrics_.row_height};
+    const Rect rect{items.x, top, row_clip.width, metrics_.row_height};
 
     MacMenuRowInfo info;
     info.id = row.id;
@@ -533,7 +553,9 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     info.hierarchy = hierarchy;
     info.enabled = enabled;
     info.depth = row.depth;
-    info.rect = rect;
+    const auto visible_top = std::max(top, items.y);
+    const auto visible_bottom = std::min(top + rect.height, items.y + items.height);
+    info.rect = Rect{rect.x, visible_top, rect.width, visible_bottom - visible_top};
     rows_.push_back(info);
 
     list->commands.push_back(
@@ -553,42 +575,39 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
       else if (hierarchy) tint = colors_.hierarchy;
     }
     const std::string label = hierarchy ? "> " + row.label : row.label;
-    text_run(label, rect.x + metrics_.mark_width, rect.y, tint);
-  }
-
-  // The scroll bar: it is drawn when the items do not fit in the panel.
-  if (max_offset > 0) {
-    const Rect track{items.x + items.width - metrics_.scrollbar_width, items.y,
-                     metrics_.scrollbar_width, items.height};
-    list->commands.push_back(
-        {DrawKind::FillRect, track, {}, {}, Sampling::Nearest, colors_.scrollbar_track, {}});
-    const std::int64_t thumb = static_cast<std::int64_t>(items.height) * items.height / content;
-    const std::int32_t travel = items.height - static_cast<std::int32_t>(thumb);
-    const std::int32_t position =
-        max_offset > 0 ? static_cast<std::int32_t>(static_cast<std::int64_t>(travel) * offset / max_offset)
-                       : 0;
-    const Rect thumb_rect{track.x, track.y + position, track.width, static_cast<std::int32_t>(thumb)};
-    list->commands.push_back(
-        {DrawKind::FillRect, thumb_rect, {}, {}, Sampling::Nearest, colors_.scrollbar_thumb, {}});
+    text_run(label, rect, metrics_.mark_width, tint);
   }
   list->commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});
 
+  // The scroll bar: it is drawn when the items do not fit in the panel.
+  if (max_offset > 0 && scrollbar_width > 0) {
+    const Rect track{items.x + row_clip.width, items.y, scrollbar_width, items.height};
+    list->commands.push_back(
+        {DrawKind::FillRect, track, {}, {}, Sampling::Nearest, colors_.scrollbar_track, {}});
+    const auto thumb = static_cast<std::int32_t>(
+        std::max<std::int64_t>(1, static_cast<std::int64_t>(items.height) * items.height / content));
+    const std::int32_t travel = items.height - thumb;
+    const std::int32_t position =
+        static_cast<std::int32_t>(static_cast<std::int64_t>(travel) * offset / max_offset);
+    const Rect thumb_rect{track.x, track.y + position, track.width, thumb};
+    list->commands.push_back(
+        {DrawKind::FillRect, thumb_rect, {}, {}, Sampling::Nearest, colors_.scrollbar_thumb, {}});
+  }
+
   // Fixed [BACK] / [CANCEL] footer bar at the bottom of the panel
   // (Android custom_dialog_layout.xml backButton / cancelButton parity).
-  if (footer_h > 0) {
-    list->commands.push_back(
-        {DrawKind::FillRect, footer, {}, {}, Sampling::Nearest, colors_.footer, {}});
-    const Rect divider{footer.x, footer.y, footer.width, 1};
-    list->commands.push_back(
-        {DrawKind::FillRect, divider, {}, {}, Sampling::Nearest, colors_.separator, {}});
-    list->commands.push_back(
-        {DrawKind::FillRect, back_button_rect_, {}, {}, Sampling::Nearest, colors_.button, {}});
-    list->commands.push_back(
-        {DrawKind::FillRect, cancel_button_rect_, {}, {}, Sampling::Nearest, colors_.button, {}});
-    const PackedRgba8 back_tint = open_path_.empty() ? colors_.foreground : colors_.hierarchy;
-    text_run("[BACK]", back_button_rect_.x + 8, back_button_rect_.y, back_tint);
-    text_run("[CANCEL]", cancel_button_rect_.x + 8, cancel_button_rect_.y, colors_.foreground);
-  }
+  list->commands.push_back(
+      {DrawKind::FillRect, footer, {}, {}, Sampling::Nearest, colors_.footer, {}});
+  const Rect divider{footer.x, footer.y, footer.width, 1};
+  list->commands.push_back(
+      {DrawKind::FillRect, divider, {}, {}, Sampling::Nearest, colors_.separator, {}});
+  list->commands.push_back(
+      {DrawKind::FillRect, back_button_rect_, {}, {}, Sampling::Nearest, colors_.button, {}});
+  list->commands.push_back(
+      {DrawKind::FillRect, cancel_button_rect_, {}, {}, Sampling::Nearest, colors_.button, {}});
+  const PackedRgba8 back_tint = open_path_.empty() ? colors_.foreground : colors_.hierarchy;
+  text_run("[BACK]", back_button_rect_, metrics_.button_text_inset, back_tint);
+  text_run("[CANCEL]", cancel_button_rect_, metrics_.button_text_inset, colors_.foreground);
 
   list->commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});
   return Result<std::shared_ptr<const DrawList>>{Status{}, list};
