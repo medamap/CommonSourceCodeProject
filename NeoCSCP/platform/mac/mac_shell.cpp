@@ -758,6 +758,20 @@ std::uint64_t MacShell::visual_state_hash() const {
   if (media_ != nullptr) {
     mix_u64(media_->picker_open() ? 0xB1u : 0xB0u);
     mix_u64(static_cast<std::uint64_t>(media_->event_history().size()));
+    // The picker is drawn in the same surface as the VM.  Its navigation
+    // state must therefore participate in the idle-present fingerprint:
+    // clicking a row or using an arrow key changes no VM pixel and may not
+    // append a media event, but it must still make the new selection visible.
+    // (The TEM-0141 fixture called draw_screen() after each input, which
+    // bypassed this production idle-skip path.)
+    const auto& picker = media_->picker();
+    if (picker.is_open()) {
+      mix_str(picker.current_directory());
+      mix_u64(static_cast<std::uint64_t>(picker.selected_index()));
+      mix_u64(static_cast<std::uint64_t>(picker.scroll_offset()));
+      mix_u64(static_cast<std::uint64_t>(picker.selected_bank()));
+      mix_str(picker.error_banner());
+    }
     for (const auto& group : media_->manager().profile().slots) {
       for (std::uint32_t slot = 0; slot < group.count; ++slot) {
         const auto st = media_->manager().state(group.kind, slot);
