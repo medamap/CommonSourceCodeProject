@@ -347,6 +347,7 @@ class MacShell::VmMediaActivityAdapter final : public IMediaActivitySource {
     const MacVmMediaActivity act = vm_media_->query_media_activity(kind, slot);
     out.loading = act.loading;
     out.indicator_green = act.indicator_green;
+    out.medium_class = act.medium_class;
     return out;
   }
 
@@ -786,7 +787,9 @@ std::uint64_t MacShell::visual_state_hash() const {
         }
         if (vm_media_ != nullptr) {
           const MacVmMediaActivity act = vm_media_->query_media_activity(group.kind, slot);
-          mix_u64((act.loading ? 2u : 0u) | (act.indicator_green ? 1u : 0u));
+          mix_u64((act.loading ? 2u : 0u) | (act.indicator_green ? 1u : 0u) |
+                  (static_cast<std::uint64_t>(act.medium_class) << 2) |
+                  (act.accessed ? 16u : 0u));
         }
       }
     }

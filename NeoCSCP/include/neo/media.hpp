@@ -91,6 +91,57 @@ class MediaCatalog {
   std::vector<VmMediaBinding> bindings_;
 };
 
+// The medium class of a mounted floppy disk, as the core classifies it.
+//
+// The core knows the media type of every mounted disk (the media type byte of
+// the image header).  The lamp rule of the boss specification distinguishes
+// only the 2D/2DD family from the 2HD family, so the classification keeps
+// that granularity and leaves everything else (not mounted, formats the core
+// does not classify) unknown.
+enum class FloppyMediumClass : std::uint8_t {
+  Unknown = 0,  // not mounted, or the core did not classify the image
+  Low,          // 2D / 2DD
+  High,         // 2HD (and the 1.44MB 2HD class of the other machines)
+};
+
+// The series of a machine.  The series decides the lamp rule: the X1 family
+// distinguishes the 2HD media from the 2D/2DD media, every other machine uses
+// one color for every floppy medium.
+enum class MediaSeries : std::uint8_t {
+  Generic = 0,
+  X1Family = 1,
+};
+
+// The series of the machine with the given id.  The ids are the CONFIG_NAME
+// values of the core (src/vm/x1/x1.h for the X1 family); the table lives in
+// the catalog data so that the rule is data, not a code branch.
+MediaSeries media_series_for_machine(const std::string& machine_id);
+
+// The tone of a media lamp: the color decision of the boss specification,
+// kept separate from the RGB values so that the rule lives in the media base
+// and the drawing layer only maps a tone to a color.
+//
+// Legacy is the behavior of the other media kinds (the loading green / red
+// pair) and is not produced by media_lamp_tone; it is the default of a slot
+// whose state was not decided by the floppy rule.
+enum class MediaLampTone : std::uint8_t {
+  Legacy = 0,
+  Unmounted,   // nothing mounted: dim gray
+  IdleLow,     // 2D / 2DD mounted, idle: red
+  AccessLow,   // 2D / 2DD accessed: pink
+  IdleHigh,    // 2HD mounted, idle (X1 family only): green
+  AccessHigh,  // 2HD accessed (X1 family only): yellow-green
+};
+
+// The lamp tone of one floppy slot.  The series decides whether the 2HD
+// family has its own colors: on the X1 family a high medium is green /
+// yellow-green, on every other machine every mounted medium is red / pink.
+// A mounted medium whose class the core did not classify (Unknown) follows
+// the low rule, because the core reports Unknown only for images it cannot
+// classify and the low rule is the common one of the specification.
+MediaLampTone media_lamp_tone(MediaSeries series, bool inserted,
+                              FloppyMediumClass medium_class, bool accessed);
+
 // The machine profile: how many slots of every kind the machine has and, for
 // the kinds whose file set depends on the machine (the tape), the accepted
 // extensions.  The authoritative numbers come from the generated config of the

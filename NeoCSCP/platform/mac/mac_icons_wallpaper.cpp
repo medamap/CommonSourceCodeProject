@@ -98,8 +98,10 @@ Status MacIconsWallpaperLayer::configure_machine(
 
 Status MacIconsWallpaperLayer::set_media_state(
     gui::MediaIconKind kind, std::uint32_t drive_index,
-    bool inserted, bool loading, bool indicator_green) {
-  return controller_.set_media_state(kind, drive_index, inserted, loading, indicator_green);
+    bool inserted, bool loading, bool indicator_green,
+    media::MediaLampTone lamp_tone) {
+  return controller_.set_media_state(kind, drive_index, inserted, loading,
+                                     indicator_green, lamp_tone);
 }
 
 Status MacIconsWallpaperLayer::set_system_toggle(gui::SystemIconKind kind, bool on) {

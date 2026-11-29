@@ -55,7 +55,8 @@ class MacIconsWallpaperLayer final : public IWsObjectHandler {
   // Convenience pass-throughs for media, system toggles, wallpaper, progress,
   // and explicit movie/superimpose exclusions.
   Status set_media_state(gui::MediaIconKind kind, std::uint32_t drive_index,
-                         bool inserted, bool loading, bool indicator_green = true);
+                         bool inserted, bool loading, bool indicator_green = true,
+                         media::MediaLampTone lamp_tone = media::MediaLampTone::Legacy);
   Status set_system_toggle(gui::SystemIconKind kind, bool on);
   Status set_static_wallpaper(const ImageView& image);
   void clear_wallpaper();

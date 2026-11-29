@@ -45,6 +45,13 @@ constexpr PackedRgba8 kColorIconWhite{0xFFFFFFFFu};         // RGB(1.0, 1.0, 1.0
 constexpr PackedRgba8 kColorMediaIdle{0xCCCCCCFFu};         // RGB(0.8, 0.8, 0.8)
 constexpr PackedRgba8 kColorMediaLoadingGreen{0x4DFF4DFFu}; // RGB(0.3, 1.0, 0.3)
 constexpr PackedRgba8 kColorMediaLoadingRed{0xFF4D4DFFu};   // RGB(1.0, 0.3, 0.3)
+// The floppy lamp colors of the boss specification (TEM-0144).  The hues are
+// chosen so that the four states are separable by their dominant channels in
+// a screenshot: red, pink, green, yellow-green.
+constexpr PackedRgba8 kColorFloppyIdleLow{0xFF2020FFu};     // RGB(255, 32, 32) red
+constexpr PackedRgba8 kColorFloppyAccessLow{0xFF70C8FFu};   // RGB(255, 112, 200) pink
+constexpr PackedRgba8 kColorFloppyIdleHigh{0x20C820FFu};    // RGB(32, 200, 32) green
+constexpr PackedRgba8 kColorFloppyAccessHigh{0xADFF2FFFu};  // RGB(173, 255, 47) yellow-green
 constexpr PackedRgba8 kColorIconBacking{0x14141CFFu};       // Subtle dark backing
 constexpr PackedRgba8 kColorProgressGreen{0x00FF00FFu};     // RGB(0, 255, 0)
 
@@ -142,6 +149,9 @@ struct MediaIconState {
   // Default true so loading media lights bright green (0x4DFF4DFF).
   // Dual-color FDD drives can set false for red access indicator.
   bool indicator_green = true;
+  // The floppy lamp tone decided by the media base (TEM-0144).  Legacy keeps
+  // the loading / idle behavior above; any other tone decides the color.
+  media::MediaLampTone lamp_tone = media::MediaLampTone::Legacy;
 };
 
 PackedRgba8 resolve_system_icon_color(const SystemIconState& icon);
@@ -320,7 +330,8 @@ class IconsWallpaperController {
 
   // Media slot state updates (inserted / loading -> green indicator).
   Status set_media_state(MediaIconKind kind, std::uint32_t drive_index,
-                         bool inserted, bool loading, bool indicator_green = true);
+                         bool inserted, bool loading, bool indicator_green = true,
+                         media::MediaLampTone lamp_tone = media::MediaLampTone::Legacy);
   std::optional<MediaIconState> media_state(MediaIconKind kind, std::uint32_t drive_index) const;
 
   // System icon toggle state updates (e.g. PCG ON/OFF, SOUND, MOUSE, KEYBOARD).

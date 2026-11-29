@@ -68,6 +68,27 @@ std::string media_file_name_of(const std::string& path) {
   return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
+MediaSeries media_series_for_machine(const std::string& machine_id) {
+  // The X1 family of the core (src/vm/x1/x1.h): the CONFIG_NAME values of
+  // the four X1 machines.  Every other machine id is the generic series.
+  static constexpr const char* kX1FamilyIds[] = {"x1", "x1twin", "x1turbo",
+                                                 "x1turboz"};
+  const std::string id = to_lower(machine_id);
+  for (const char* x1_id : kX1FamilyIds)
+    if (id == x1_id) return MediaSeries::X1Family;
+  return MediaSeries::Generic;
+}
+
+MediaLampTone media_lamp_tone(MediaSeries series, bool inserted,
+                              FloppyMediumClass medium_class, bool accessed) {
+  if (!inserted) return MediaLampTone::Unmounted;
+  if (series == MediaSeries::X1Family &&
+      medium_class == FloppyMediumClass::High) {
+    return accessed ? MediaLampTone::AccessHigh : MediaLampTone::IdleHigh;
+  }
+  return accessed ? MediaLampTone::AccessLow : MediaLampTone::IdleLow;
+}
+
 Result<std::shared_ptr<const MediaCatalog>> MediaCatalog::create() {
   std::shared_ptr<MediaCatalog> catalog(new MediaCatalog());
 

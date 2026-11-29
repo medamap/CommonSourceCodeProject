@@ -327,11 +327,20 @@ void MacMediaController::sync_icons() {
       }
       bool loading = false;
       bool green = true;
+      media::MediaLampTone tone = media::MediaLampTone::Legacy;
       if (activity_source_ != nullptr) {
         const MediaAccessState act = activity_source_->query_activity(kind, slot);
         if (act.loading) {
           loading = true;
           green = act.indicator_green;
+        }
+        if (kind == media::MediaKind::Floppy) {
+          // The floppy lamp color is the tone of the boss specification
+          // (TEM-0144): the medium class and the access pulse of the slot,
+          // under the rule of the machine series.
+          tone = media::media_lamp_tone(
+              media::media_series_for_machine(profile.machine_id), inserted,
+              act.medium_class, act.loading);
         }
       }
       const auto ov = loading_overrides_.find(SlotKey{kind, slot});
@@ -339,7 +348,7 @@ void MacMediaController::sync_icons() {
         loading = true;
         green = ov->second.indicator_green;
       }
-      (void)icons_layer_->set_media_state(icon_kind, slot, inserted, loading, green);
+      (void)icons_layer_->set_media_state(icon_kind, slot, inserted, loading, green, tone);
     }
   }
 }

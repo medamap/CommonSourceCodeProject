@@ -210,6 +210,15 @@ class IMacVmSemantic {
 struct MacVmMediaActivity {
   bool loading = false;
   bool indicator_green = true;
+  // The class of the mounted floppy medium (TEM-0144), from the core FDC's
+  // own classification of the inserted image.  Unknown for the other kinds
+  // and when the backend cannot classify the medium.
+  media::FloppyMediumClass medium_class = media::FloppyMediumClass::Unknown;
+  // True only while the floppy is actually accessed (the FDC access pulse
+  // of the current frame).  Unlike `loading` of the X1 core query, this is
+  // not derived from the motor state, so the lamp returns to its idle color
+  // when the access ends.
+  bool accessed = false;
 };
 
 // Optional real media port capability of a Mac VM backend (TEM-0126).

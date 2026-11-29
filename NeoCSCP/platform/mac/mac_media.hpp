@@ -37,6 +37,9 @@ struct MediaAccessState {
   // True for bright green (RGB 77,255,77), false for red (RGB 255,77,77) on
   // dual-color floppy access indicators.
   bool indicator_green = true;
+  // The class of the mounted floppy medium (TEM-0144); Unknown for the
+  // other kinds.  For the floppy, `loading` carries the access pulse.
+  media::FloppyMediumClass medium_class = media::FloppyMediumClass::Unknown;
 };
 
 class IMediaActivitySource {

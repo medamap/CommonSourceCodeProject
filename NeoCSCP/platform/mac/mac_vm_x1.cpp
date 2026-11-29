@@ -9,9 +9,12 @@
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wsign-compare"
 #include "vm/device.h"
+#include "vm/disk.h"
+#include "vm/mb8877.h"
 #pragma clang diagnostic pop
 
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -651,6 +654,14 @@ struct MacX1Vm::Impl {
   VmTemplateDeviceCatalog device_catalog{};
   std::unique_ptr<MacX1MediaPort> media_port;
   std::unique_ptr<MacX1SoundSource> sound_source;
+  // The core FDC, found in the device chain at creation (TEM-0144).  The
+  // lamp rule reads the medium class and the access pulse from it.
+  MB8877* fdc = nullptr;
+  // Reading the FDC access signal clears it, so one read is shared by all
+  // slot queries inside a short window (one frame of the shell).
+  std::uint32_t fdc_access_mask = 0;
+  std::chrono::steady_clock::time_point fdc_access_at{};
+  bool fdc_access_valid = false;
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -702,6 +713,13 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   }
   vm->impl_->sound_source.reset(
       new MacX1SoundSource(vm->impl_->emu.get(), vm->impl_->osd));
+  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+       dev = dev->next_device) {
+    if (auto* fdc = dynamic_cast<MB8877*>(dev)) {
+      vm->impl_->fdc = fdc;
+      break;
+    }
+  }
   vm->impl_->device = vm->impl_->emu->get_vm()->device_name();
   (void)vm->impl_->device_catalog.collect_from_vm(
       vm->impl_->emu->get_vm(),
@@ -982,8 +1000,42 @@ MacVmMediaActivity MacX1Vm::query_media_activity(media::MediaKind kind,
     case media::MediaKind::Floppy: {
 #ifdef USE_FLOPPY_DISK
       if (slot < static_cast<std::uint32_t>(USE_FLOPPY_DISK)) {
-        act.loading = (impl_->emu->is_floppy_disk_accessed() & bit) != 0u;
-        act.indicator_green = (impl_->emu->floppy_disk_indicator_color() & bit) == 0u;
+        if (impl_->fdc != nullptr) {
+          // The medium class is the core FDC's own classification of the
+          // inserted image, and the access state is the FDC access pulse:
+          // it is set only by an actual transfer or seek and is cleared by
+          // reading it, so the lamp shows the access color only while the
+          // access lasts and returns to the idle color afterwards
+          // (TEM-0144; the motor-based query above latches instead).
+          switch (impl_->fdc->get_media_type(static_cast<int>(slot))) {
+            case MEDIA_TYPE_2D:
+            case MEDIA_TYPE_2DD:
+              act.medium_class = media::FloppyMediumClass::Low;
+              break;
+            case MEDIA_TYPE_2HD:
+            case MEDIA_TYPE_144:
+              act.medium_class = media::FloppyMediumClass::High;
+              break;
+            default:
+              act.medium_class = media::FloppyMediumClass::Unknown;
+              break;
+          }
+          const auto now = std::chrono::steady_clock::now();
+          if (!impl_->fdc_access_valid ||
+              now - impl_->fdc_access_at > std::chrono::milliseconds(8)) {
+            impl_->fdc_access_mask =
+                impl_->fdc->read_signal(SIG_MB8877_ACCESS);
+            impl_->fdc_access_at = now;
+            impl_->fdc_access_valid = true;
+          }
+          act.accessed = (impl_->fdc_access_mask & bit) != 0u;
+          act.loading = act.accessed;
+          act.indicator_green = true;
+        } else {
+          act.loading = (impl_->emu->is_floppy_disk_accessed() & bit) != 0u;
+          act.indicator_green =
+              (impl_->emu->floppy_disk_indicator_color() & bit) == 0u;
+        }
       }
 #endif
       break;

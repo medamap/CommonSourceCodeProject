@@ -367,6 +367,14 @@ PackedRgba8 resolve_system_icon_color(const SystemIconState& icon) {
 }
 
 PackedRgba8 resolve_media_icon_color(const MediaIconState& icon) {
+  switch (icon.lamp_tone) {
+    case media::MediaLampTone::Unmounted: return kColorIconDimGray;
+    case media::MediaLampTone::IdleLow: return kColorFloppyIdleLow;
+    case media::MediaLampTone::AccessLow: return kColorFloppyAccessLow;
+    case media::MediaLampTone::IdleHigh: return kColorFloppyIdleHigh;
+    case media::MediaLampTone::AccessHigh: return kColorFloppyAccessHigh;
+    case media::MediaLampTone::Legacy: break;
+  }
   if (icon.loading) {
     return icon.indicator_green ? kColorMediaLoadingGreen : kColorMediaLoadingRed;
   }
@@ -551,12 +559,14 @@ Status IconsWallpaperController::configure_machine(
 
 Status IconsWallpaperController::set_media_state(
     MediaIconKind kind, std::uint32_t drive_index,
-    bool inserted, bool loading, bool indicator_green) {
+    bool inserted, bool loading, bool indicator_green,
+    media::MediaLampTone lamp_tone) {
   for (MediaIconState& icon : media_icons_) {
     if (icon.kind == kind && icon.drive_index == drive_index) {
       icon.inserted = inserted;
       icon.loading = loading;
       icon.indicator_green = indicator_green;
+      icon.lamp_tone = lamp_tone;
       return Status{};
     }
   }
