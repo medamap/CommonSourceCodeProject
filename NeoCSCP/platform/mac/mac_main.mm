@@ -340,7 +340,19 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
 
   bool key(const neo::mac::MacHostKeyEvent& event, const std::string& object_id) override {
     (void)object_id;
-    if (menu_ == nullptr || !menu_->visible()) return false;
+    if (menu_ == nullptr) return false;
+    if (!menu_->visible()) {
+      // A key stroke whose press closed the menu (Escape, BackSpace at the
+      // root, a command item) must not leak its release to the VM either:
+      // the stroke began while the menu was modal, so the menu consumes
+      // both halves of it.
+      if (event.phase == neo::KeyPhase::Up && swallow_release_ &&
+          event.native_code == swallow_release_code_) {
+        swallow_release_ = false;
+        return true;
+      }
+      return false;
+    }
     // The menu is modal: every key of the host is consumed while the menu is
     // open, so that no key leaks to the VM.
     if (event.phase != neo::KeyPhase::Down) return true;
@@ -365,12 +377,18 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
         menu_->go_back();
         break;
       case neo::mac::mac_key::kEscape:
+        // Escape is the cancel of the menu: it closes the menu at once,
+        // from any depth.  BackSpace keeps the one-level-up behavior.
         last_row_id_.clear();
         last_row_tap_ms_ = 0;
-        menu_->go_back();
+        menu_->cancel();
         break;
       default:
         break;
+    }
+    if (!menu_->visible()) {
+      swallow_release_ = true;
+      swallow_release_code_ = event.native_code;
     }
     return true;
   }
@@ -384,6 +402,8 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
   }
 
   neo::mac::MacMenuController* menu_ = nullptr;
+  bool swallow_release_ = false;
+  std::uint32_t swallow_release_code_ = 0;
   int triple_tap_count_ = 0;
   std::uint64_t last_triple_tap_ms_ = 0;
   std::string last_row_id_;

@@ -384,18 +384,29 @@ std::uint64_t MacMenuController::state_fingerprint() const {
   for (const auto& entry : impl_->commands) {
     const std::string& command = entry.second;
     if (command.empty()) continue;
+    bool enabled = true;
     bool checked = false;
     bool radio = false;
+    std::optional<std::string> dyn;
+    // The fingerprint must see the same state the drawing sees.  The drawing
+    // (the snapshot in draw()) asks the command state hook first and falls
+    // back to the state hook when the hook does not answer the command; the
+    // hook of the shell answers only the media, state and drive/monitor type
+    // commands, so without the same fallback here the states of the other
+    // commands (the Control family) never entered the fingerprint, and a
+    // flip of their state did not repaint the menu until the selection moved.
+    bool overridden = false;
     if (command_state_hook_) {
-      bool enabled = true;
-      std::optional<std::string> dyn;
-      command_state_hook_(command, &enabled, &checked, &radio, &dyn);
-    } else if (state_hook_) {
+      overridden = command_state_hook_(command, &enabled, &checked, &radio, &dyn);
+    }
+    if (!overridden && state_hook_) {
       checked = state_hook_(command, &radio);
     }
     mix_str(command);
+    mix_u64(enabled ? 1u : 0u);
     mix_u64(checked ? 1u : 0u);
     mix_u64(radio ? 1u : 0u);
+    if (dyn.has_value()) mix_str(*dyn);
   }
   return hash;
 }
