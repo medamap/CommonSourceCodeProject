@@ -821,17 +821,46 @@ Status MacMainHost::pump_events(const std::function<bool()>& stop) {
   MacHostState& state = impl_->state;
   NSApplication* application = [NSApplication sharedApplication];
   const NSTimeInterval idle_wait_sec = (stop == nullptr) ? 0.25 : 0.025;
+  // The mouse down of the chrome of the window that waits for the next mouse
+  // event of the system (see the loop below).  The local keeps the event
+  // alive while it waits: the event is dequeued from the queue of the
+  // application, so nothing else holds it.
+  NSEvent* held_mouse_down = nil;
   while (stop == nullptr || !stop()) {
     if (state.quit_requested) break;
     @autoreleasepool {
       if (application != nil) {
-        NSEvent* event =
-            [application nextEventMatchingMask:NSEventMaskAny
-                                     untilDate:[NSDate dateWithTimeIntervalSinceNow:idle_wait_sec]
-                                        inMode:NSDefaultRunLoopMode
-                                       dequeue:YES];
+        NSEvent* event = held_mouse_down != nil
+                             ? held_mouse_down
+                             : [application nextEventMatchingMask:NSEventMaskAny
+                                                      untilDate:[NSDate dateWithTimeIntervalSinceNow:idle_wait_sec]
+                                                         inMode:NSDefaultRunLoopMode
+                                                        dequeue:YES];
+        held_mouse_down = nil;
         bool handled_event = false;
         while (event != nil) {
+          // The mouse down of the chrome of the window (the resize border of
+          // the frame, the corners of the frame, the title bar) belongs to the
+          // window of the host: AppKit answers it with a hysteresis check that
+          // waits for the next mouse event of the system *inside* the delivery
+          // of the mouse down.  The wait ends at once when the next mouse
+          // event is already in the queue, so the mouse down is delivered only
+          // then.  Without the wait the delivery of the mouse down and the
+          // mouse up wait for each other when the mouse up is posted after
+          // the delivery has returned, and the event loop of the host hangs.
+          if (impl_->event_layer != nullptr &&
+              impl_->event_layer->chrome_mouse_down((__bridge void*)event)) {
+            NSEvent* pending = [application nextEventMatchingMask:NSEventMaskLeftMouseDragged |
+                                                                 NSEventMaskLeftMouseUp
+                                                      untilDate:[NSDate distantPast]
+                                                         inMode:NSDefaultRunLoopMode
+                                                        dequeue:NO];
+            if (pending == nil) {
+              held_mouse_down = event;
+              [NSThread sleepForTimeInterval:0.002];
+              break;
+            }
+          }
           handled_event = true;
           // Let the native key equivalent run before the emulator's local
           // event monitor consumes the key.

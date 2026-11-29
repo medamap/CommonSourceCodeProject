@@ -74,9 +74,38 @@ struct MacAppKitEventLayer::Impl {
   id monitor = nil;
   std::uint64_t native_events = 0;
   std::uint64_t pointer_id = 1;
+  // True while the pointer drives the window itself (the resize grip, the
+  // move of the window) instead of the canvas of the emulator.
+  bool chrome_gesture = false;
 };
 
 namespace {
+
+// True when the point of the event belongs to the canvas of the emulator.
+//
+// The window of the host has two regions: the canvas (the content view, where
+// the emulator draws and where the objects of the software window system
+// live) and the chrome of the window (the title bar and the resize grip, the
+// small triangle in the corner of the frame).  The hit test of the frame view
+// of the window tells the two apart: the frame view claims the points of the
+// chrome and the content view claims the points of the canvas.
+//
+// The events of the chrome must not be swallowed: AppKit needs the mouse down
+// of the resize grip to start the resize of the window, and a monitor that
+// consumes it stops the resize before it begins.
+bool is_canvas_point(NSView* view, NSEvent* event) {
+  if (view == nil || event == nil) return false;
+  NSView* frame_view = view.superview;
+  if (frame_view == nil) return false;
+  const NSPoint in_window = [event locationInWindow];
+  const NSPoint in_frame = [frame_view convertPoint:in_window fromView:nil];
+  NSView* hit = [frame_view hitTest:in_frame];
+  if (hit == nil) return false;
+  for (NSView* ancestor = hit; ancestor != nil; ancestor = ancestor.superview) {
+    if (ancestor == view) return true;
+  }
+  return false;
+}
 
 // Translates one native event and hands it to the router.
 Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
@@ -157,10 +186,36 @@ Status MacAppKitEventLayer::install(void* ns_view) {
   }
   uninstall();
   impl_->view = (__bridge NSView*)ns_view;
+  impl_->chrome_gesture = false;
   Impl* impl = impl_.get();
   impl_->monitor = [NSEvent addLocalMonitorForEventsMatchingMask:layer_mask()
                                                           handler:^NSEvent*(NSEvent* event) {
     if (event == nil) return nil;
+    // The window of the host has a canvas (the content view, where the
+    // emulator draws) and a chrome (the title bar and the resize grip of the
+    // window).  The events of the canvas belong to the software window system
+    // and are consumed, so they travel no further.  The events of the chrome
+    // belong to the window: AppKit needs the mouse down of the resize grip to
+    // start the resize, so they travel further and AppKit handles them.
+    if (event.type == NSEventTypeLeftMouseDown) {
+      // The gesture of the pointer keeps the region it began in: a drag that
+      // began on the resize grip stays the resize of the window even when the
+      // pointer leaves the grip, and a drag on the canvas stays the gesture of
+      // the emulator.
+      impl->chrome_gesture = !is_canvas_point(impl->view, event);
+    }
+    const bool chrome = impl->chrome_gesture;
+    if (event.type == NSEventTypeLeftMouseUp) {
+      impl->chrome_gesture = false;
+    }
+    if (chrome) {
+      return event;
+    }
+    if (event.type == NSEventTypeMouseMoved && !is_canvas_point(impl->view, event)) {
+      // The pointer is over the chrome of the window: the event belongs to the
+      // window, not to the canvas.
+      return event;
+    }
     dispatch_event(impl, event);
     // The window of the host uses no native control: the software window
     // system consumed the event, so it does not travel any further.
@@ -185,6 +240,13 @@ std::uint64_t MacAppKitEventLayer::native_events() const { return impl_->native_
 
 Status MacAppKitEventLayer::dispatch_native_event(void* ns_event) {
   return dispatch_event(impl_.get(), (__bridge NSEvent*)ns_event);
+}
+
+bool MacAppKitEventLayer::chrome_mouse_down(void* ns_event) const {
+  NSEvent* event = (__bridge NSEvent*)ns_event;
+  if (event == nil) return false;
+  if (event.type != NSEventTypeLeftMouseDown) return false;
+  return !is_canvas_point(impl_->view, event);
 }
 
 }  // namespace neo::mac

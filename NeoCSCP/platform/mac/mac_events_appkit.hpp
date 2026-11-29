@@ -45,6 +45,12 @@ class MacAppKitEventLayer {
   // fixture calls it with a synthesized event.
   Status dispatch_native_event(void* ns_event);
 
+  // True when the event is a mouse down of the chrome of the window: the
+  // resize border of the frame, the corners of the frame or the title bar.
+  // The events of the chrome belong to the window of the host, not to the
+  // canvas of the emulator.  The event is an NSEvent, as an opaque pointer.
+  bool chrome_mouse_down(void* ns_event) const;
+
   // The state of the layer.  It is defined in the AppKit layer.
   struct Impl;
 
