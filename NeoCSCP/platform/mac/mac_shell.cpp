@@ -748,6 +748,10 @@ std::uint64_t MacShell::visual_state_hash() const {
       mix_str(menu_->selected_id());
       mix_u64(static_cast<std::uint64_t>(menu_->scroll_offset()));
       mix_u64(static_cast<std::uint64_t>(menu_->open_path().size()));
+      // The states of the items of the menu: the menu is drawn in the same
+      // surface as the VM, so the flip of a check item has to be part of the
+      // fingerprint, or the frame that shows it would be skipped.
+      mix_u64(menu_->state_fingerprint());
     }
   }
   if (icons_wallpaper_ != nullptr) {
@@ -968,6 +972,32 @@ Status MacShell::initialize() {
       if (radio != nullptr) *radio = actions->engine().is_radio(command);
       return actions->checked(command);
     });
+    // The kind of the items of the menu: the state hook reports the state of
+    // an item (checked and radio), but it cannot tell an unchecked check item
+    // from a command, so the kind is asked to the engine of the semantics.
+    // The kinds follow the origin of the Windows reference: a radio group is
+    // a single selection and a check item is a multiple selection.
+    menu_->set_item_kind_hook(
+        [actions](const std::string& command, neo::mac::MacMenuItemKind* kind) {
+          if (kind == nullptr) return false;
+          const neo::MenuActionSpec* spec = actions->engine().find(command);
+          if (spec == nullptr) return false;
+          switch (spec->kind) {
+            case neo::MenuActionKind::kRadio:
+              *kind = neo::mac::MacMenuItemKind::kRadio;
+              return true;
+            case neo::MenuActionKind::kCheck:
+              *kind = (spec->rule == neo::MenuCheckRule::kCycle)
+                          ? neo::mac::MacMenuItemKind::kSelect
+                          : neo::mac::MacMenuItemKind::kCheck;
+              return true;
+            case neo::MenuActionKind::kCommand:
+            case neo::MenuActionKind::kUnsupported:
+              break;
+          }
+          *kind = neo::mac::MacMenuItemKind::kCommand;
+          return true;
+        });
     menu_->set_click_hook([this](const std::string& command) {
       (void)invoke_menu_command(command, nullptr);
     });

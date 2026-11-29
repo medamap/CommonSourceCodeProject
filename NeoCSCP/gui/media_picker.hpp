@@ -256,6 +256,13 @@ class MediaFilePicker {
   void move_selection(std::int32_t delta);
   void scroll_lines(std::int32_t delta_lines);
   Status navigate_directory(const std::string& directory);
+
+  // Moves the browser to the parent directory of the current one.
+  //
+  // It is the movement of the [..] Parent Directory row of the list, and it
+  // is the movement of the BackSpace key of the host.  It returns false when
+  // the current directory has no parent: the browser stays where it is.
+  bool go_to_parent();
   MediaPickerOutcome activate_selected();
   MediaPickerOutcome activate_row_id(const std::string& row_id);
 

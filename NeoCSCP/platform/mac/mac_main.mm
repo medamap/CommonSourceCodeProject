@@ -309,12 +309,9 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
         if (activate) {
           last_row_id_.clear();
           last_row_tap_ms_ = 0;
-          if (!menu_->open_popup(hit.row_id)) {
-            if (menu_->is_row_enabled(hit.row_id)) {
-              menu_->activate(hit.row_id);
-              menu_->cancel();
-            }
-          }
+          // The activation of an item that carries a state keeps the menu
+          // open, so that the new state is seen in place.
+          (void)menu_->activate_item(hit.row_id);
         } else {
           last_row_id_ = hit.row_id;
           last_row_tap_ms_ = now_ms;
@@ -344,11 +341,36 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
   bool key(const neo::mac::MacHostKeyEvent& event, const std::string& object_id) override {
     (void)object_id;
     if (menu_ == nullptr || !menu_->visible()) return false;
-    if (event.phase == neo::KeyPhase::Down &&
-        event.native_code == neo::mac::mac_key::kEscape) {
-      last_row_id_.clear();
-      last_row_tap_ms_ = 0;
-      menu_->go_back();
+    // The menu is modal: every key of the host is consumed while the menu is
+    // open, so that no key leaks to the VM.
+    if (event.phase != neo::KeyPhase::Down) return true;
+    switch (event.native_code) {
+      case neo::mac::mac_key::kUpArrow:
+        menu_->move_selection(-1);
+        break;
+      case neo::mac::mac_key::kDownArrow:
+        menu_->move_selection(1);
+        break;
+      case neo::mac::mac_key::kReturn:
+      case neo::mac::mac_key::kKeypadEnter:
+        // The activation of the selected item: a submenu opens, a command is
+        // performed and a state item changes its state and keeps the menu
+        // open.
+        (void)menu_->activate_selected();
+        break;
+      case neo::mac::mac_key::kDelete:
+        // BackSpace: one level up, or the menu is closed at the root.
+        last_row_id_.clear();
+        last_row_tap_ms_ = 0;
+        menu_->go_back();
+        break;
+      case neo::mac::mac_key::kEscape:
+        last_row_id_.clear();
+        last_row_tap_ms_ = 0;
+        menu_->go_back();
+        break;
+      default:
+        break;
     }
     return true;
   }

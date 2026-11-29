@@ -131,6 +131,8 @@ constexpr std::uint32_t kMacKeyEscape = 53u;
 constexpr std::uint32_t kMacKeyEnter = 76u;
 constexpr std::uint32_t kMacKeyDownArrow = 125u;
 constexpr std::uint32_t kMacKeyUpArrow = 126u;
+// The Delete key of the macOS domain is the BackSpace key of the keyboard.
+constexpr std::uint32_t kMacKeyBackSpace = 51u;
 
 } // namespace
 
@@ -594,6 +596,11 @@ bool MacMediaController::key(const MacHostKeyEvent& event,
     picker_.move_selection(1);
   } else if (event.native_code == kMacKeyReturn || event.native_code == kMacKeyEnter) {
     (void)apply_picker_outcome(picker_.activate_selected());
+  } else if (event.native_code == kMacKeyBackSpace) {
+    // BackSpace: the browser goes to the parent directory, like the
+    // [..] Parent Directory row of the list.  A directory without a parent
+    // changes nothing.
+    (void)picker_.go_to_parent();
   } else if (event.native_code == kMacKeyEscape) {
     gui::MediaPickerOutcome cancel;
     cancel.kind = gui::MediaPickerOutcomeKind::Cancelled;

@@ -251,6 +251,14 @@ Status MediaFilePicker::navigate_directory(const std::string& directory) {
   return refreshed;
 }
 
+bool MediaFilePicker::go_to_parent() {
+  if (!open_) return false;
+  const auto parent = fs_->parent_directory(current_dir_);
+  if (!parent.has_value()) return false;
+  const Status status = navigate_directory(*parent);
+  return status.ok();
+}
+
 Status MediaFilePicker::refresh_entries() {
   entries_.clear();
 

@@ -83,6 +83,25 @@ struct MacMenuColors {
   PackedRgba8 button = PackedRgba8{0x34344AFF};
 };
 
+// The kind of an item of the menu that carries a state.
+//
+// The kinds follow the origin of the Windows reference (src/win32/winmain.cpp):
+// a radio group is a single selection (CheckMenuRadioItem) and a check item is
+// a multiple selection (CheckMenuItem).  A select item is a check item whose
+// value cycles (the rule of the item is a cycle), so it shows the value it
+// selects instead of a plain tick.
+enum class MacMenuItemKind {
+  // The item is a command: it writes no state and the menu closes after it.
+  kCommand,
+  // The item is a check item: its state is flipped when it is activated.
+  kCheck,
+  // The item is a member of a radio group: the group selects one of its
+  // members.
+  kRadio,
+  // The item is a select item: its value cycles when it is activated.
+  kSelect,
+};
+
 // Hit-test result for a point against the visible menu panel.
 enum class MacMenuHitKind {
   None,
@@ -105,6 +124,10 @@ struct MacMenuRowInfo {
   bool enabled = true;
   std::uint32_t depth = 0;
   Rect rect{};
+  // The state of the item: the mark of the row is drawn from it.
+  bool checked = false;
+  bool radio = false;
+  MacMenuItemKind item_kind = MacMenuItemKind::kCommand;
 };
 
 // The controller of the menu of the Mac version.
@@ -160,6 +183,29 @@ class MacMenuController {
   // Selects an item.  An id that is not in the menu is ignored.
   void select(const std::string& id);
 
+  // Moves the selection of the menu by the given number of rows.
+  //
+  // The movement stops at the ends of the level that is open and skips the
+  // separators.  The scroll of the panel follows the selection: the drawing
+  // of the menu keeps the selected row inside the panel.
+  void move_selection(std::int32_t delta);
+
+  // The ids of the rows of the level that is open, in the display order.
+  //
+  // The level of the root is the list of the root items, and the level of a
+  // submenu is the list of the items of that submenu.
+  std::vector<std::string> current_level_ids() const;
+
+  // The kind of an item of the menu.
+  //
+  // An item that is not in the menu is a command.
+  MacMenuItemKind item_kind_of(const std::string& id) const;
+
+  // True when the item carries a state: a check item, a radio item or a
+  // select item.  The activation of such an item changes the state and the
+  // menu stays open.
+  bool item_is_stateful(const std::string& id) const;
+
   // Opens the submenu of an item.  It returns false when the item does not
   // open a submenu, and the state of the menu is then unchanged.
   bool open_popup(const std::string& id);
@@ -182,6 +228,27 @@ class MacMenuController {
   // the click.  The click of an item that opens a submenu is ignored here:
   // the open of the submenu is the work of open_popup.
   void activate(const std::string& id);
+
+  // Performs the activation of an item of the menu and reports whether the
+  // menu stays open.
+  //
+  // The rules of the activation are the rules of the reference:
+  //   * an item that opens a submenu opens it and the menu stays open;
+  //   * an item that carries a state (a check item, a radio item, a select
+  //     item) is performed, its state changes and the menu stays open;
+  //   * a command is performed and the menu is closed.
+  bool activate_item(const std::string& id);
+
+  // The activation of the item that is selected.
+  //
+  // It reports whether the menu stays open, like activate_item.
+  bool activate_selected();
+
+  // The fingerprint of the states of the items of the menu.
+  //
+  // The fingerprint changes when the state of an item changes, so the host
+  // knows that the menu has to be drawn again after an item was toggled.
+  std::uint64_t state_fingerprint() const;
 
   // The rows of the menu, in surface pixels, after the last draw.
   const std::vector<MacMenuRowInfo>& rows() const { return rows_; }
@@ -230,6 +297,19 @@ class MacMenuController {
   // Sets the hook that answers the state of the items of the menu.
   void set_state_hook(StateHook hook) { state_hook_ = std::move(hook); }
 
+  // The hook that answers the kind of the item of a command.
+  //
+  // The hook is called with the command key of an item of the menu.  It
+  // answers false when the menu has no item for the command.  The state hook
+  // reports the state of an item (checked and radio), but it cannot tell an
+  // unchecked check item from a command, so the kind of the item is asked to
+  // this hook.  When the hook is absent, the radio flag of the state hook is
+  // the only kind the menu knows.
+  using ItemKindHook = std::function<bool(const std::string& command, MacMenuItemKind* kind)>;
+
+  // Sets the hook that answers the kind of the items of the menu.
+  void set_item_kind_hook(ItemKindHook hook) { item_kind_hook_ = std::move(hook); }
+
   // Sets the optional full command-state override hook.
   void set_command_state_hook(CommandStateHook hook) {
     command_state_hook_ = std::move(hook);
@@ -260,6 +340,7 @@ class MacMenuController {
   std::vector<std::string> open_path_;
   StateHook state_hook_;
   CommandStateHook command_state_hook_;
+  ItemKindHook item_kind_hook_;
   ClickHook click_hook_;
   mutable std::int32_t scroll_offset_ = 0;
   mutable std::vector<MacMenuRowInfo> rows_;
