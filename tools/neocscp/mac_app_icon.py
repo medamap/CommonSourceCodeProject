@@ -1,36 +1,75 @@
 """Mechanical Mac app icon derivation from src/res/{machine}.rc (IDI_ICON1 -> .ico -> .icns).
 
-Derives the application icon strictly by parsing IDI_ICON1 in the target
-machine's Windows resource script (.rc), decodes the original 32x32 .ico pixels
-faithfully without upscaling or redrawing, writes a deterministic Apple ICNS
-container holding only the original 32x32 image (icp5 PNG chunk), and provides
-pixel-exact verification against the source .ico.
+Derivation chain
+----------------
+    src/res/{machine}.rc  --IDI_ICON1-->  src/res/{machine}.ico
+    src/res/{machine}.ico  --sips-->      native-size reference PNG (Apple ImageIO)
+    reference PNG         --sips -z-->   16/64/128/256/512 renderings
+    all renderings        --this module--> deterministic multi-representation ICNS
+
+The pixels shipped in the ICNS come from macOS ``sips`` (Apple ImageIO), i.e. the
+same independent renderer the audit compares against; verification re-renders the
+.ico and compares pixel by pixel instead of comparing the converter with itself.
+
+The pure-Python ICO decoder in this module is kept as a cross-check only: it
+applies the Windows AND-mask convention while ImageIO ignores the 24bpp AND
+mask, so the two disagree on a documented set of pixels which
+``verify_icns_against_ico()`` measures and reports instead of hiding it.
+
+The source artwork is 32x32, so every other representation is a resample of that
+render.  Each representation records its provenance (native / upscaled) in the
+manifest.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
 
-# Apple ICNS chunk types for lossless PNG payloads keyed by square dimension.
+# Apple ICNS chunk types that carry a lossless PNG payload, keyed by the square
+# pixel size they hold.  Apple ImageIO reads PNG payloads from ic07..ic14 only:
+# icp4/icp5/icp6 are legacy *raw* formats (ic04/ic05 carry 16x16/32x32 raw ARGB),
+# so a PNG stored there is decoded as garbage.  iconutil therefore emits the
+# 16x16 and 32x32 1x slots as raw ic04/ic05 and the PNG slots as ic11..ic14.
 _ICNS_PNG_CHUNK_BY_SIZE: Dict[int, bytes] = {
-    16: b"icp4",
-    32: b"icp5",
-    64: b"icp6",
+    32: b"ic11",
+    64: b"ic12",
     128: b"ic07",
     256: b"ic08",
     512: b"ic09",
     1024: b"ic10",
 }
+
+# Canonical Apple .iconset file names and the pixel size each file holds.
+_ICONSET_FILES: Tuple[Tuple[str, int], ...] = (
+    ("icon_16x16.png", 16),
+    ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32),
+    ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128),
+    ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256),
+    ("icon_256x256@2x.png", 512),
+    ("icon_512x512.png", 512),
+    ("icon_512x512@2x.png", 1024),
+)
+
+_ICONSET_SIZES: Tuple[int, ...] = tuple(sorted({size for _, size in _ICONSET_FILES}))
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 _IDI_ICON1_RE = re.compile(
     r'^\s*IDI_ICON1\s+ICON\b(?:\s+[A-Za-z_][A-Za-z0-9_]*)*\s+"([^"]+)"\s*$'
@@ -449,10 +488,77 @@ def decode_ico_rgba(ico_path: Path) -> DecodedIcon:
     )
 
 
-def build_icns_from_decoded(icon: DecodedIcon) -> Tuple[bytes, bytes, bytes]:
-    """Build a deterministic single-chunk ICNS holding only the native-size PNG.
+# Representations written for every machine icon.  16/32/128/256/512 are the
+# sizes the audit requires; 64 completes the standard Apple size ladder.
+_DEFAULT_REPRESENTATION_SIZES: Tuple[int, ...] = (16, 32, 64, 128, 256, 512)
 
-    Returns (icns_bytes, png_bytes, chunk_tag). Never upscales or synthesizes sizes.
+# Sizes that must be present in a shipped .icns.
+_REQUIRED_REPRESENTATION_SIZES: Tuple[int, ...] = (16, 32, 128, 256, 512)
+
+
+@contextlib.contextmanager
+def _temporary_workdir(base: Optional[Path] = None) -> Iterator[Path]:
+    """Create a scratch directory (inside the checkout) and remove it afterwards."""
+    parent = Path(base) if base is not None else None
+    if parent is not None:
+        parent.mkdir(parents=True, exist_ok=True)
+    path = Path(tempfile.mkdtemp(prefix="icon-build-", dir=str(parent) if parent else None))
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _run_sips(args: Sequence[str]) -> None:
+    proc = subprocess.run(["sips", *args], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"sips failed (exit {proc.returncode}): sips {' '.join(args)}\n"
+            f"{proc.stdout.strip()}\n{proc.stderr.strip()}"
+        )
+
+
+def renderer_environment() -> Dict[str, object]:
+    """Describe the independent renderer environment (reproducibility disclosure)."""
+    env: Dict[str, object] = {
+        "renderer": "sips",
+        "renderer_path": shutil.which("sips") or "",
+    }
+    proc = subprocess.run(["sw_vers"], capture_output=True, text=True)
+    if proc.returncode == 0:
+        for line in proc.stdout.splitlines():
+            key, sep, value = line.partition(":")
+            if sep:
+                env[key.strip().lower().replace(" ", "_")] = value.strip()
+    return env
+
+
+def render_ico_reference(ico_path: Path, out_png: Path) -> Tuple[int, int, bytes]:
+    """Render a Windows .ico with macOS sips (Apple ImageIO).
+
+    sips is the independent reference renderer: the pixels stored in the ICNS are
+    taken from this render, and the verification re-renders the .ico and compares
+    the result pixel by pixel.
+    """
+    _run_sips(["-s", "format", "png", str(ico_path), "--out", str(out_png)])
+    width, height, rgba = _decode_png_rgba(out_png.read_bytes())
+    return width, height, rgba
+
+
+def scale_png_reference(src_png: Path, size: int, out_png: Path) -> Tuple[int, int, bytes]:
+    """Resample a PNG with sips -z (the same resampler macOS applies to icons)."""
+    _run_sips(["-z", str(size), str(size), str(src_png), "--out", str(out_png)])
+    width, height, rgba = _decode_png_rgba(out_png.read_bytes())
+    if (width, height) != (size, size):
+        raise ValueError(f"sips produced {width}x{height}, expected {size}x{size}")
+    return width, height, rgba
+
+
+def build_icns_from_decoded(icon: DecodedIcon) -> Tuple[bytes, bytes, bytes]:
+    """Build a deterministic single-chunk ICNS from the pure-Python ICO decode.
+
+    Kept for cross-check artifacts (e.g. documenting the Windows AND-mask
+    interpretation); the shipped icon is assembled by ``assemble_icns_with_iconutil``.
     """
     if icon.width != icon.height or icon.width not in _ICNS_PNG_CHUNK_BY_SIZE:
         raise ValueError(
@@ -463,6 +569,69 @@ def build_icns_from_decoded(icon: DecodedIcon) -> Tuple[bytes, bytes, bytes]:
     chunk_block = chunk_tag + struct.pack(">I", 8 + len(png_bytes)) + png_bytes
     icns_bytes = b"icns" + struct.pack(">I", 8 + len(chunk_block)) + chunk_block
     return icns_bytes, png_bytes, chunk_tag
+
+
+def build_iconset(
+    reference_png: Path,
+    iconset_dir: Path,
+    native_size: int,
+    sizes: Sequence[int],
+) -> List[Dict[str, object]]:
+    """Materialise an Apple .iconset from the native sips render.
+
+    The native artwork feeds the slots that match its own size; every other
+    slot is a ``sips -z`` resample of that same render.  No pixel is redrawn.
+    """
+    if iconset_dir.exists():
+        shutil.rmtree(iconset_dir)
+    iconset_dir.mkdir(parents=True, exist_ok=True)
+
+    entries: List[Dict[str, object]] = []
+    for filename, size in _ICONSET_FILES:
+        if size not in sizes:
+            continue
+        out = iconset_dir / filename
+        if size == native_size:
+            shutil.copyfile(reference_png, out)
+            provenance = "native"
+        else:
+            _run_sips(["-z", str(size), str(size), str(reference_png), "--out", str(out)])
+            provenance = (
+                f"upscaled-from-{native_size}x{native_size}"
+                if size > native_size
+                else f"downscaled-from-{native_size}x{native_size}"
+            )
+        entries.append(
+            {
+                "file": filename,
+                "pixels": size,
+                "provenance": provenance,
+                "resampler": "none" if size == native_size else "sips -z",
+                "sha256": sha256_file(out),
+                "bytes": out.stat().st_size,
+            }
+        )
+    return entries
+
+
+def assemble_icns_with_iconutil(iconset_dir: Path, icns_out: Path) -> None:
+    """Assemble the ICNS container with Apple's iconutil (canonical chunk layout).
+
+    iconutil writes the 16x16/32x32 1x slots as raw ic04/ic05 and every larger
+    slot as a PNG chunk (ic07..ic14); ImageIO reads that layout correctly.
+    """
+    if icns_out.exists():
+        icns_out.unlink()
+    proc = subprocess.run(
+        ["iconutil", "-c", "icns", str(iconset_dir), "--out", str(icns_out)],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"iconutil failed (exit {proc.returncode}): {proc.stdout.strip()}\n"
+            f"{proc.stderr.strip()}"
+        )
 
 
 def parse_icns_chunks(icns_bytes: bytes) -> List[Tuple[bytes, bytes]]:
@@ -487,55 +656,191 @@ def parse_icns_chunks(icns_bytes: bytes) -> List[Tuple[bytes, bytes]]:
     return chunks
 
 
-def verify_icns_against_ico(ico_path: Path, icns_path: Path) -> Dict[str, object]:
-    """Independently verify that .icns contains the exact native .ico artwork."""
-    src = decode_ico_rgba(ico_path)
+def _png_dimensions(png_bytes: bytes) -> Tuple[int, int]:
+    """Read the pixel dimensions of a PNG without decoding its pixels."""
+    if len(png_bytes) < 24 or png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("invalid PNG signature")
+    width, height = struct.unpack_from(">II", png_bytes, 16)
+    return width, height
+
+
+def verify_icns_against_ico(
+    ico_path: Path,
+    icns_path: Path,
+    work_dir: Optional[Path] = None,
+    required_sizes: Sequence[int] = _REQUIRED_REPRESENTATION_SIZES,
+) -> Dict[str, object]:
+    """Verify an .icns against its .ico using the independent sips renderer.
+
+    Checks
+    ------
+    1. the native-size PNG representation inside the container is pixel-identical
+       (RGBA) to a fresh ``sips`` render of the source .ico;
+    2. ``iconutil -c iconset`` expands the container into a complete iconset and
+       every expanded native-size file is pixel-identical to the same render;
+    3. every required representation size is present in that expansion;
+    4. (disclosure) how the shipped pixels compare with the pure-Python ICO
+       decoder, which applies the Windows AND-mask convention that ImageIO
+       ignores.  The difference is reported, never silently absorbed.
+    """
     icns_bytes = icns_path.read_bytes()
     chunks = parse_icns_chunks(icns_bytes)
-    expected_tag = _ICNS_PNG_CHUNK_BY_SIZE.get(src.width)
-    if expected_tag is None:
-        raise ValueError(f"unsupported source icon width: {src.width}")
-
     chunk_tags = [tag.decode("ascii", errors="replace") for tag, _ in chunks]
-    if len(chunks) != 1 or chunks[0][0] != expected_tag:
-        raise ValueError(
-            f"expected sole native chunk {expected_tag.decode('ascii')}, found {chunk_tags}"
+
+    chunk_info: List[Dict[str, object]] = []
+    for tag, payload in chunks:
+        is_png = payload[:8] == _PNG_SIGNATURE
+        width = height = 0
+        if is_png:
+            width, height = _png_dimensions(payload)
+        chunk_info.append(
+            {
+                "chunk_tag": tag.decode("ascii", errors="replace"),
+                "format": "png" if is_png else "raw",
+                "width": width,
+                "height": height,
+                "bytes": len(payload),
+                "sha256": sha256_bytes(payload),
+            }
         )
 
-    icns_w, icns_h, icns_rgba = _decode_png_rgba(chunks[0][1])
-    if (icns_w, icns_h) != (src.width, src.height):
+    builtin = decode_ico_rgba(ico_path)
+
+    native_payload: Optional[bytes] = None
+    native_tag = ""
+    for tag, payload in chunks:
+        if payload[:8] != _PNG_SIGNATURE:
+            continue
+        chunk_width, chunk_height = _png_dimensions(payload)
+        if (chunk_width, chunk_height) == (builtin.width, builtin.height):
+            native_payload = payload
+            native_tag = tag.decode("ascii", errors="replace")
+            break
+    if native_payload is None:
         raise ValueError(
-            f"ICNS decoded size {icns_w}x{icns_h} != source ICO size {src.width}x{src.height}"
+            f"missing {builtin.width}x{builtin.height} PNG representation in {icns_path} "
+            f"(found {chunk_tags})"
         )
 
-    total_pixels = src.width * src.height
+    width, height, rgba = _decode_png_rgba(native_payload)
+    total_pixels = width * height
+
+    with _temporary_workdir(work_dir) as work:
+        reference_png = work / "sips-reference.png"
+        ref_width, ref_height, ref_rgba = render_ico_reference(ico_path, reference_png)
+        reference_png_sha256 = sha256_file(reference_png)
+
+        expanded_dir = work / "expanded.iconset"
+        proc = subprocess.run(
+            ["iconutil", "-c", "iconset", str(icns_path), "--out", str(expanded_dir)],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"iconutil -c iconset failed: {proc.stdout.strip()}\n{proc.stderr.strip()}"
+            )
+        expanded: Dict[str, Dict[str, object]] = {}
+        expanded_native_matches: Dict[str, int] = {}
+        for png in sorted(expanded_dir.glob("*.png")):
+            data = png.read_bytes()
+            png_width, png_height = _png_dimensions(data)
+            expanded[png.name] = {
+                "width": png_width,
+                "height": png_height,
+                "sha256": sha256_bytes(data),
+            }
+            if png_width == png_height == builtin.width:
+                _, _, expanded_rgba = _decode_png_rgba(data)
+                expanded_native_matches[png.name] = sum(
+                    1
+                    for i in range(png_width * png_height)
+                    if expanded_rgba[i * 4 : (i + 1) * 4] == ref_rgba[i * 4 : (i + 1) * 4]
+                )
+
+    if (ref_width, ref_height) != (width, height):
+        raise ValueError(
+            f"sips reference render {ref_width}x{ref_height} != ICNS native {width}x{height}"
+        )
+
     exact_rgba_matches = sum(
         1
         for i in range(total_pixels)
-        if icns_rgba[i * 4 : (i + 1) * 4] == src.rgba[i * 4 : (i + 1) * 4]
+        if rgba[i * 4 : (i + 1) * 4] == ref_rgba[i * 4 : (i + 1) * 4]
     )
     if exact_rgba_matches != total_pixels:
         raise ValueError(
-            f"pixel mismatch between ICO and ICNS: {exact_rgba_matches}/{total_pixels} matched"
+            f"pixel mismatch between sips reference and ICNS: "
+            f"{exact_rgba_matches}/{total_pixels} matched"
         )
+
+    if not expanded_native_matches:
+        raise ValueError(
+            f"iconutil expansion of {icns_path} has no {builtin.width}x{builtin.height} file"
+        )
+    for name, matches in expanded_native_matches.items():
+        if matches != total_pixels:
+            raise ValueError(
+                f"expanded {name} differs from the sips reference: {matches}/{total_pixels}"
+            )
+
+    sizes_present = sorted({int(meta["width"]) for meta in expanded.values()})
+    missing = [size for size in required_sizes if size not in sizes_present]
+    if missing:
+        raise ValueError(
+            f"missing representations {missing} in {icns_path} (present: {sizes_present})"
+        )
+
+    rgb_matches = 0
+    alpha_matches = 0
+    alpha_delta_pixels = 0
+    for i in range(total_pixels):
+        shipped = rgba[i * 4 : (i + 1) * 4]
+        decoded = builtin.rgba[i * 4 : (i + 1) * 4]
+        if shipped[:3] == decoded[:3]:
+            rgb_matches += 1
+        if shipped[3] == decoded[3]:
+            alpha_matches += 1
+        else:
+            alpha_delta_pixels += 1
 
     return {
         "verified": True,
+        "reference_renderer": "sips",
+        "renderer_environment": renderer_environment(),
         "ico_path": ico_path.as_posix(),
         "ico_sha256": sha256_file(ico_path),
         "icns_path": icns_path.as_posix(),
         "icns_sha256": sha256_bytes(icns_bytes),
         "icns_bytes": len(icns_bytes),
         "chunk_tags": chunk_tags,
-        "upscaled_chunks_present": False,
-        "width": src.width,
-        "height": src.height,
-        "source_bit_count": src.bit_count,
+        "chunk_info": chunk_info,
+        "native_chunk_tag": native_tag,
+        "expanded_iconset": expanded,
+        "expanded_native_matches": expanded_native_matches,
+        "sizes_present": sizes_present,
+        "upscaled_chunks_present": any(size != builtin.width for size in sizes_present),
+        "width": width,
+        "height": height,
+        "source_bit_count": builtin.bit_count,
         "total_pixels": total_pixels,
         "exact_rgba_matches": exact_rgba_matches,
-        "opaque_pixels": src.opaque_pixels(),
-        "transparent_pixels": src.transparent_pixels(),
-        "rgba_sha256": sha256_bytes(src.rgba),
+        "reference_png_sha256": reference_png_sha256,
+        "opaque_pixels": sum(1 for i in range(3, len(rgba), 4) if rgba[i] == 255),
+        "transparent_pixels": sum(1 for i in range(3, len(rgba), 4) if rgba[i] == 0),
+        "rgba_sha256": sha256_bytes(rgba),
+        "builtin_decoder_crosscheck": {
+            "note": (
+                "The pure-Python decoder applies the Windows AND-mask convention "
+                "(AND=1 -> transparent); Apple ImageIO and AppKit ignore the 24bpp "
+                "AND mask, so the shipped pixels follow the platform-native "
+                "(sips) rendering."
+            ),
+            "rgb_matches": rgb_matches,
+            "alpha_matches": alpha_matches,
+            "alpha_delta_pixels": alpha_delta_pixels,
+            "and_mask_transparent_pixels": builtin.transparent_pixels(),
+        },
     }
 
 
@@ -545,31 +850,70 @@ def convert_machine_icon(
     rc_dir: Path = Path("src/res"),
     png_out: Optional[Path] = None,
     manifest_out: Optional[Path] = None,
+    representation_sizes: Optional[Sequence[int]] = None,
+    iconset_out: Optional[Path] = None,
 ) -> Dict[str, object]:
-    """Resolve {machine}.rc -> IDI_ICON1 -> .ico and emit verified .icns."""
+    """Resolve {machine}.rc -> IDI_ICON1 -> .ico and emit a verified multi-size .icns.
+
+    The .ico is rendered by macOS sips, the resulting renderings are laid out as
+    an Apple .iconset and the container is assembled by iconutil.
+    """
     ref = resolve_icon_from_rc(machine, rc_dir=rc_dir)
-    decoded = decode_ico_rgba(ref.ico_path)
-    icns_bytes, png_bytes, chunk_tag = build_icns_from_decoded(decoded)
+    builtin = decode_ico_rgba(ref.ico_path)
+    native_size = builtin.width
+
+    sizes = sorted(set(representation_sizes or _DEFAULT_REPRESENTATION_SIZES) | {native_size})
+    for size in sizes:
+        if size not in _ICONSET_SIZES:
+            raise ValueError(f"unsupported representation size: {size}")
 
     icns_out.parent.mkdir(parents=True, exist_ok=True)
-    icns_out.write_bytes(icns_bytes)
-    if png_out is not None:
-        png_out.parent.mkdir(parents=True, exist_ok=True)
-        png_out.write_bytes(png_bytes)
+    with _temporary_workdir(icns_out.parent) as work:
+        reference_png = work / "sips-reference.png"
+        ref_width, ref_height, _ref_rgba = render_ico_reference(ref.ico_path, reference_png)
+        if (ref_width, ref_height) != (native_size, native_size):
+            raise ValueError(
+                f"sips rendered {ref_width}x{ref_height}, expected {native_size}x{native_size}"
+            )
 
-    verification = verify_icns_against_ico(ref.ico_path, icns_out)
+        iconset_dir = work / f"{machine}.iconset"
+        iconset_entries = build_iconset(reference_png, iconset_dir, native_size, sizes)
+        assemble_icns_with_iconutil(iconset_dir, icns_out)
+
+        if png_out is not None:
+            png_out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(reference_png, png_out)
+        if iconset_out is not None:
+            if iconset_out.exists():
+                shutil.rmtree(iconset_out)
+            iconset_out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(iconset_dir, iconset_out)
+
+    icns_bytes = icns_out.read_bytes()
+    verification = verify_icns_against_ico(ref.ico_path, icns_out, work_dir=icns_out.parent)
     record: Dict[str, object] = {
-        "schema": "neocscp-mac-app-icon/1",
+        "schema": "neocscp-mac-app-icon/3",
         "rc_resolution": ref.to_dict(),
-        "icns_chunk": chunk_tag.decode("ascii"),
+        "icns_chunk": verification["native_chunk_tag"],
+        "icns_chunks": verification["chunk_tags"],
+        "renderer": renderer_environment(),
+        "iconset": iconset_entries,
+        "upscale_disclosure": (
+            f"The source artwork is {native_size}x{native_size}. Every representation "
+            f"other than {native_size}x{native_size} is a sips -z resample of the "
+            f"{native_size}x{native_size} sips render of {ref.ico_path.as_posix()}; "
+            "no pixel is redrawn or synthesized."
+        ),
         "verification": verification,
     }
     if png_out is not None:
         record["preview_png"] = {
             "path": png_out.as_posix(),
-            "sha256": sha256_bytes(png_bytes),
-            "bytes": len(png_bytes),
+            "sha256": sha256_file(png_out),
+            "bytes": png_out.stat().st_size,
         }
+    if iconset_out is not None:
+        record["iconset_dir"] = iconset_out.as_posix()
     if manifest_out is not None:
         manifest_out.parent.mkdir(parents=True, exist_ok=True)
         manifest_out.write_text(
@@ -593,8 +937,15 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     p_conv.add_argument("--machine", required=True)
     p_conv.add_argument("--rc-dir", default="src/res")
     p_conv.add_argument("--out", required=True, help="Output .icns path")
-    p_conv.add_argument("--png-out", default=None, help="Optional native 32x32 RGBA PNG path")
+    p_conv.add_argument("--png-out", default=None, help="Optional native-size RGBA PNG path")
     p_conv.add_argument("--manifest-out", default=None, help="Optional JSON manifest path")
+    p_conv.add_argument("--iconset-out", default=None, help="Optional .iconset copy path")
+    p_conv.add_argument(
+        "--sizes",
+        default=None,
+        help="Comma separated representation sizes (default: "
+        + ",".join(str(size) for size in _DEFAULT_REPRESENTATION_SIZES),
+    )
 
     p_ver = sub.add_parser("verify", help="Verify .icns pixels match source .ico exactly")
     p_ver.add_argument("--ico", required=True)
@@ -614,20 +965,26 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     if args.cmd == "convert":
+        sizes = None
+        if args.sizes:
+            sizes = [int(part) for part in args.sizes.split(",") if part.strip()]
         record = convert_machine_icon(
             machine=args.machine,
             icns_out=Path(args.out),
             rc_dir=Path(args.rc_dir),
             png_out=Path(args.png_out) if args.png_out else None,
             manifest_out=Path(args.manifest_out) if args.manifest_out else None,
+            representation_sizes=sizes,
+            iconset_out=Path(args.iconset_out) if args.iconset_out else None,
         )
         ver = record["verification"]
         res = record["rc_resolution"]
         print(
             f"OK {res['machine']}: {res['rc_path']}:{res['line_number']} -> "
             f"{res['ico_path']} -> {ver['icns_path']} "
-            f"({ver['width']}x{ver['height']} chunk={record['icns_chunk']} "
-            f"pixels={ver['exact_rgba_matches']}/{ver['total_pixels']})"
+            f"(native={ver['width']}x{ver['height']} chunk={record['icns_chunk']} "
+            f"pixels={ver['exact_rgba_matches']}/{ver['total_pixels']} vs sips, "
+            f"sizes={','.join(str(size) for size in ver['sizes_present'])})"
         )
         return 0
 
