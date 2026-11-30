@@ -1,5 +1,7 @@
 #include "mac_shell.hpp"
 
+#include "mac_cp_observe.hpp"
+#include "mac_screenshot.hpp"
 #include "mac_state_grid.hpp"
 #include "mac_switch.hpp"
 #include "mac_toast.hpp"
@@ -10,6 +12,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -328,6 +333,22 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         if (shell_->set_color_vision_mode(next, false).ok()) {
           shell_->show_toast(std::string("Color Vision: ") +
                              color_vision_display_name(next));
+        }
+        break;
+      }
+      case gui::SystemIconKind::Screenshot: {
+        // This icon had no handler at all: pressing it did nothing
+        // (TEM-0154).  Capture the frame and report the outcome with
+        // a toast either way.
+        const auto shot = shell_->take_screenshot();
+        if (shot.status.ok() && shot.value.has_value()) {
+          const std::string& path = *shot.value;
+          const std::string::size_type slash = path.find_last_of('/');
+          shell_->show_toast("Screenshot saved: " +
+                             (slash == std::string::npos ? path
+                                                         : path.substr(slash + 1)));
+        } else {
+          shell_->show_toast("Screenshot failed");
         }
         break;
       }
@@ -1720,6 +1741,73 @@ void MacShell::set_progress(bool visible, std::uint32_t percent) {
 void MacShell::show_toast(const std::string& text) {
   if (gui_overlay_ == nullptr) return;
   gui_overlay_->toast.show(text, toast_now_ms());
+}
+
+Result<std::string> MacShell::take_screenshot() {
+  if (!initialized_ || vm_ == nullptr) {
+    return {invalid("the shell is not initialized"), std::nullopt};
+  }
+  if (state_ == nullptr) {
+    return {Status{Status::Unavailable, "state is not enabled"}, std::nullopt};
+  }
+  const IMacFrameProvider* provider = vm_.get();
+  const Result<FramePacket> packet = provider->frame();
+  if (!packet.status.ok() || !packet.value.has_value() ||
+      packet.value->vm_frame == nullptr || packet.value->vm_frame->storage == nullptr) {
+    return {packet.status.ok()
+                ? Status{Status::Unavailable, "no VM frame is available"}
+                : packet.status,
+            std::nullopt};
+  }
+  const FrameLease& lease = *packet.value->vm_frame;
+  if (lease.format != PixelFormat::Rgba8888 || lease.width == 0 || lease.height == 0) {
+    return {Status{Status::UnsupportedFormat, "the VM frame is not non-empty RGBA8888"},
+            std::nullopt};
+  }
+  const auto png = encode_png_rgba8888(
+      lease.width, lease.height, Bytes{lease.storage->data(), lease.storage->size()});
+  if (!png.status.ok() || !png.value.has_value()) {
+    return {png.status.ok() ? Status{Status::Unavailable, "PNG encoding produced no data"}
+                            : png.status,
+            std::nullopt};
+  }
+  const std::string dir = screenshot_directory_for_state_path(state_->state_path(0));
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  if (ec) {
+    return {Status{Status::Unavailable,
+                   "could not create the snapshot folder: " + dir},
+            std::nullopt};
+  }
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+  localtime_r(&now, &local);
+  const std::string base = screenshot_file_name(state_->config_name(), local);
+  std::string path;
+  for (int n = 1; n <= 100; ++n) {
+    const std::string candidate = dir + "/" + screenshot_numbered_name(base, n);
+    if (!std::filesystem::exists(candidate)) {
+      path = candidate;
+      break;
+    }
+  }
+  if (path.empty()) {
+    return {Status{Status::Unavailable, "no free screenshot file name in: " + dir},
+            std::nullopt};
+  }
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return {Status{Status::Unavailable, "could not open the screenshot file: " + path},
+            std::nullopt};
+  }
+  out.write(reinterpret_cast<const char*>(png.value->data()),
+            static_cast<std::streamsize>(png.value->size()));
+  out.flush();
+  if (!out) {
+    return {Status{Status::Unavailable, "writing the screenshot failed: " + path},
+            std::nullopt};
+  }
+  return {Status{}, path};
 }
 
 Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capabilities) {

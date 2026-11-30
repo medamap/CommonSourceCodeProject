@@ -279,6 +279,9 @@ class MacShell {
   // for operations that have no other visible reaction.  Draw-only:
   // the toast never takes input.
   void show_toast(const std::string& text);
+  // Captures the current VM frame as a PNG in the snapshot folder
+  // beside the state files and returns the saved path (TEM-0154).
+  Result<std::string> take_screenshot();
 
   MacScreen& screen() { return screen_; }
   const MacScreen& screen() const { return screen_; }
