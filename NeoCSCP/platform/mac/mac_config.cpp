@@ -93,6 +93,22 @@ bool normalize_mac_render_backend(const std::string& raw, std::string* canonical
   return false;
 }
 
+bool normalize_mac_ui_locale(const std::string& raw, std::string* canonical_out) {
+  std::string lower = trim(raw);
+  for (char& ch : lower) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  if (lower.empty() || lower == "system" || lower == "auto") {
+    if (canonical_out != nullptr) *canonical_out = "system";
+    return true;
+  }
+  if (lower == "ja" || lower == "en") {
+    if (canonical_out != nullptr) *canonical_out = lower;
+    return true;
+  }
+  return false;
+}
+
 bool normalize_mac_display_filter(const std::string& raw, std::string* canonical_out) {
   std::string lower;
   lower.reserve(raw.size());
@@ -204,6 +220,13 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
         return {Status::InvalidArgument, "render_backend is invalid"};
       }
       config->render_backend = std::move(canonical);
+    } else if (key == "ui_locale") {
+      std::string canonical;
+      if (!normalize_mac_ui_locale(value, &canonical)) {
+        if (error != nullptr) *error = "ui_locale is invalid: " + value;
+        return {Status::InvalidArgument, "ui_locale is invalid"};
+      }
+      config->ui_locale = std::move(canonical);
     } else if (key == "display_filter") {
       std::string canonical;
       if (!normalize_mac_display_filter(value, &canonical)) {
@@ -272,6 +295,9 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   out << "fullscreen = " << (config.fullscreen ? "true" : "false") << "\n";
   if (!config.render_backend.empty() && config.render_backend != "auto") {
     out << "render_backend = " << config.render_backend << "\n";
+  }
+  if (!config.ui_locale.empty() && config.ui_locale != "system") {
+    out << "ui_locale = " << config.ui_locale << "\n";
   }
   if (!config.display_filter.empty() && config.display_filter != "bilinear") {
     out << "display_filter = " << config.display_filter << "\n";

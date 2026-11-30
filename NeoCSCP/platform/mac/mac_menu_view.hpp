@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <functional>
 #include <utility>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -251,6 +252,12 @@ class MacMenuController {
   // The fingerprint changes when the state of an item changes, so the host
   // knows that the menu has to be drawn again after an item was toggled.
   std::uint64_t state_fingerprint() const;
+
+  // Replaces the labels of the menu from a map keyed by the current
+  // (base) label (TEM-0156, the UI locale switch).  Nodes whose base
+  // label is absent keep it.  The map is part of the state
+  // fingerprint, so a change repaints the menu.
+  void set_label_overrides(const std::map<std::string, std::string>& overrides);
 
   // The rows of the menu, in surface pixels, after the last draw.
   const std::vector<MacMenuRowInfo>& rows() const { return rows_; }

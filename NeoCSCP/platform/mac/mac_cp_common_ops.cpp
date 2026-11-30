@@ -122,6 +122,10 @@ const ParamSpec kParamSpecs[] = {
      "Draw method request of the platform menu (auto | metal | coregraphics | direct)"},
     {"draw_method_effective", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Active presentation backend in draw method terms (read-only)"},
+    {"ui_locale", "shell", ParamValueType::String, true, true, false, 0, 0,
+     "UI locale setting of the platform menu (system | ja | en)"},
+    {"ui_locale_effective", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Effective UI locale after system resolution (read-only)"},
     {"render_backend_requested", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Requested render backend (auto | metal | coregraphics | direct, read-only)"},
     {"render_backend_source", "shell", ParamValueType::String, false, false, false, 0, 0,
@@ -346,6 +350,16 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.found = true;
       return res;
     }
+    if (key == "ui_locale") {
+      res.value = shell_->ui_locale_setting();
+      res.found = true;
+      return res;
+    }
+    if (key == "ui_locale_effective") {
+      res.value = shell_->ui_locale();
+      res.found = true;
+      return res;
+    }
     if (key == "render_backend") {
       res.value = to_string(shell_->active_path());
       res.found = true;
@@ -436,6 +450,22 @@ class MacParameterPortAdapter final : public IParameterPort {
       }
       const Status applied = shell_->set_display_filter(
           canonical == "bilinear" ? Sampling::Bilinear : Sampling::Nearest);
+      if (!applied.ok()) {
+        res.status = applied;
+        return res;
+      }
+      res.applied = true;
+      res.persisted = true;
+      res.value = get_parameter(key).value;
+      return res;
+    }
+
+    if (key == "ui_locale") {
+      std::string lower = raw_value;
+      for (char& ch : lower) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      }
+      const Status applied = shell_->set_ui_locale_setting(lower);
       if (!applied.ok()) {
         res.status = applied;
         return res;

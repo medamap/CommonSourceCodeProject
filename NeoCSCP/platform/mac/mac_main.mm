@@ -23,6 +23,8 @@
 #include "mac_state_grid.hpp"
 #include "mac_home.hpp"
 #include "mac_home_appkit.hpp"
+#include "mac_strings.hpp"
+#include "mac_locale_appkit.hpp"
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
 
@@ -1404,9 +1406,14 @@ int main(int argc, char** argv) {
     std::string home;
     if (!neo::mac::mac_home_resolve(options.home_ini_path, &home)) {
       std::string wizard_error;
+      // The wizard runs before the shell exists, so its locale is
+      // resolved from the system language (TEM-0156).
+      const std::string wizard_locale = neo::mac::mac_resolve_ui_locale(
+          neo::mac::mac_system_preferred_language(), "system");
       if (!neo::mac::mac_home_run_wizard(options.home_ini_path, machine,
                                          neo::mac::mac_main_bundle_path(),
-                                         user_home, &home, &wizard_error)) {
+                                         user_home, wizard_locale, &home,
+                                         &wizard_error)) {
         std::fprintf(stderr, "mac_main: no home folder was chosen: %s\n",
                      wizard_error.c_str());
         return 0;

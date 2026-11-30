@@ -3,6 +3,8 @@
 #include "mac_cp_observe.hpp"
 #include "mac_screenshot.hpp"
 #include "mac_state_grid.hpp"
+#include "mac_locale_appkit.hpp"
+#include "mac_strings.hpp"
 #include "mac_switch.hpp"
 #include "present_chain.hpp"
 #include "mac_toast.hpp"
@@ -332,8 +334,15 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         // the way the Android build reports it).
         const MacColorVisionMode next = cycle_color_vision_mode(cur);
         if (shell_->set_color_vision_mode(next, false).ok()) {
-          shell_->show_toast(std::string("Color Vision: ") +
-                             color_vision_display_name(next));
+          std::string toast_text =
+              mac_ui_string("toast.color_vision", shell_->ui_locale());
+          const std::string mode_token = "{mode}";
+          if (const std::size_t at = toast_text.find(mode_token);
+              at != std::string::npos) {
+            toast_text.replace(at, mode_token.size(),
+                               color_vision_display_name(next));
+          }
+          shell_->show_toast(toast_text);
         }
         break;
       }
@@ -345,11 +354,19 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         if (shot.status.ok() && shot.value.has_value()) {
           const std::string& path = *shot.value;
           const std::string::size_type slash = path.find_last_of('/');
-          shell_->show_toast("Screenshot saved: " +
-                             (slash == std::string::npos ? path
-                                                         : path.substr(slash + 1)));
+          std::string toast_text =
+              mac_ui_string("toast.screenshot_saved", shell_->ui_locale());
+          const std::string file_token = "{file}";
+          const std::string file_name =
+              slash == std::string::npos ? path : path.substr(slash + 1);
+          if (const std::size_t at = toast_text.find(file_token);
+              at != std::string::npos) {
+            toast_text.replace(at, file_token.size(), file_name);
+          }
+          shell_->show_toast(toast_text);
         } else {
-          shell_->show_toast("Screenshot failed");
+          shell_->show_toast(
+              mac_ui_string("toast.screenshot_failed", shell_->ui_locale()));
         }
         break;
       }
@@ -1145,6 +1162,24 @@ Status MacShell::initialize() {
     render_backend_source_ = "auto";
   }
 
+  // The UI locale (TEM-0156): the setting comes from the options when
+  // overridden, else from the shell configuration; "system" resolves
+  // against the system language.
+  {
+    std::string setting = config_.ui_locale;
+    if (options_.ui_locale_overridden) {
+      std::string canonical;
+      if (normalize_mac_ui_locale(options_.ui_locale, &canonical)) {
+        setting = canonical;
+      }
+    }
+    ui_locale_setting_ = setting;
+    const std::string system_language = options_.system_language.empty()
+                                            ? mac_system_preferred_language()
+                                            : options_.system_language;
+    ui_locale_ = mac_resolve_ui_locale(system_language, ui_locale_setting_);
+  }
+
   // Resolve `{machine}.ini` before constructing the VM so that the M4-generated
   // `load_config()` runs before `new EMU()` boots the core machine.
   auto resolve_config_dir = [&]() -> std::string {
@@ -1258,7 +1293,10 @@ Status MacShell::initialize() {
     }
   }
   if (config_.menu_enabled) {
-    auto menu = MacMenuController::create(config_.menu_font_path, config_.menu_locale,
+    // The atlas locale is "ja" on purpose: its charset is a superset
+    // of the "en" one (TEM-0156), so switching the UI language at
+    // runtime never lacks the glyphs of the other language.
+    auto menu = MacMenuController::create(config_.menu_font_path, "ja",
                                           static_cast<std::int32_t>(config_.menu_pixel_size));
     if (menu.status.ok() && menu.value.has_value()) {
       menu_ = std::move(*menu.value);
@@ -1282,6 +1320,10 @@ Status MacShell::initialize() {
         if (radio != nullptr) *radio = hook_radio;
         return checked;
       }
+      if (query_ui_locale_state(command, &enabled, &checked, &hook_radio)) {
+        if (radio != nullptr) *radio = hook_radio;
+        return checked;
+      }
       if (radio != nullptr) *radio = actions->engine().is_radio(command);
       return actions->checked(command);
     });
@@ -1295,7 +1337,8 @@ Status MacShell::initialize() {
           if (kind == nullptr) return false;
           if (command == "display_filter_bilinear" ||
               command == "display_filter_nearest" ||
-              command.rfind("draw_method_", 0) == 0) {
+              command.rfind("draw_method_", 0) == 0 ||
+              command.rfind("ui_locale_", 0) == 0) {
             *kind = neo::mac::MacMenuItemKind::kRadio;
             return true;
           }
@@ -1796,6 +1839,44 @@ bool is_draw_method_command(const std::string& command, std::string* name) {
 
 }  // namespace
 
+Status MacShell::set_ui_locale_setting(const std::string& setting) {
+  std::string canonical;
+  if (!normalize_mac_ui_locale(setting, &canonical)) {
+    return Status{Status::InvalidArgument,
+                  "unknown UI locale setting: " + setting};
+  }
+  ui_locale_setting_ = canonical;
+  config_.ui_locale = canonical;
+  const Status saved = save_shell_config();
+  if (!saved.ok()) return saved;
+  const std::string system_language = options_.system_language.empty()
+                                          ? mac_system_preferred_language()
+                                          : options_.system_language;
+  ui_locale_ = mac_resolve_ui_locale(system_language, ui_locale_setting_);
+  if (menu_ != nullptr) {
+    menu_->set_label_overrides(mac_menu_label_overrides(ui_locale_));
+  }
+  return Status{};
+}
+
+bool MacShell::query_ui_locale_state(const std::string& command, bool* enabled,
+                                     bool* checked, bool* radio) const {
+  std::string want;
+  if (command == "ui_locale_system") {
+    want = "system";
+  } else if (command == "ui_locale_ja") {
+    want = "ja";
+  } else if (command == "ui_locale_en") {
+    want = "en";
+  } else {
+    return false;
+  }
+  if (enabled != nullptr) *enabled = true;
+  if (radio != nullptr) *radio = true;
+  if (checked != nullptr) *checked = ui_locale_setting_ == want;
+  return true;
+}
+
 std::string MacShell::draw_method_active() const {
   return draw_method_active_name(active_path());
 }
@@ -2120,6 +2201,12 @@ Status MacShell::invoke_menu_command(const std::string& command,
                                   : Sampling::Nearest);
   }
   {
+    std::string locale_name;
+    if (command.rfind("ui_locale_", 0) == 0 &&
+        query_ui_locale_state(command, nullptr, nullptr, nullptr)) {
+      // The Language radio group of the platform menu (TEM-0156).
+      return set_ui_locale_setting(command.substr(10));
+    }
     std::string draw_name;
     if (is_draw_method_command(command, &draw_name)) {
       // The Draw Method radio group of the platform menu (TEM-0158).
@@ -2218,6 +2305,11 @@ void MacShell::refresh_menu_hooks() {
                                                radio, dynamic_label)) {
           return true;
         }
+        if (raw_shell != nullptr &&
+            raw_shell->query_ui_locale_state(command, enabled, checked,
+                                             radio)) {
+          return true;
+        }
         if (raw_media != nullptr &&
             raw_media->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
           return true;
@@ -2239,6 +2331,7 @@ void MacShell::refresh_menu_hooks() {
         }
         return false;
       });
+  menu_->set_label_overrides(mac_menu_label_overrides(ui_locale_));
 }
 
 Status MacShell::enable_state(const MacStateOptions& options) {

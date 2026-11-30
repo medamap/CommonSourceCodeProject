@@ -23,9 +23,13 @@ std::string mac_main_bundle_path();
 // NEO_CSCP_HOME_CHOICE is set, no dialogs are shown and the
 // wizard follows it: "documents", "appsupport", "custom:<path>",
 // or "cancel".
+// The dialog texts come from the UI string table (TEM-0156) in the
+// given locale ("en" or "ja"); the wizard runs before the shell, so
+// the caller resolves the locale from the system language.
 bool mac_home_run_wizard(const std::string& ini_path, const std::string& machine,
                          const std::string& bundle_path, const std::string& user_home,
-                         std::string* home_out, std::string* error);
+                         const std::string& locale, std::string* home_out,
+                         std::string* error);
 
 // Opens a folder in Finder (NSWorkspace). Mac shell only; no
 // common-layer code knows about this.

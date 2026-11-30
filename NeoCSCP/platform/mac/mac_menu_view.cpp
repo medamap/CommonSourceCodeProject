@@ -127,6 +127,10 @@ struct MacMenuController::Impl {
   std::unordered_map<std::string, std::vector<std::string>> children;
   // The label of every node of the tree.
   std::unordered_map<std::string, std::string> labels;
+  // The base label of every node (as built), and the label overrides
+  // in force (TEM-0156), keyed by base label.
+  std::unordered_map<std::string, std::string> base_labels;
+  std::map<std::string, std::string> label_overrides;
   // The kind of every node of the tree.
   std::unordered_map<std::string, neo::gui::MenuNodeKind> kinds;
   // The command key of every node of the tree.
@@ -169,6 +173,7 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
     }
     controller->impl_->enabled[node.id] = node.enabled;
     controller->impl_->labels[node.id] = node.label;
+    controller->impl_->base_labels[node.id] = node.label;
     controller->impl_->kinds[node.id] = built[index].kind;
     controller->impl_->commands[node.id] = node.command;
   }
@@ -420,7 +425,27 @@ std::uint64_t MacMenuController::state_fingerprint() const {
     mix_u64(radio ? 1u : 0u);
     if (dyn.has_value()) mix_str(*dyn);
   }
+  for (const auto& pair : impl_->label_overrides) {
+    mix_str(pair.first);
+    mix_str(pair.second);
+  }
   return hash;
+}
+
+void MacMenuController::set_label_overrides(
+    const std::map<std::string, std::string>& overrides) {
+  impl_->label_overrides = overrides;
+  std::function<void(neo::gui::MenuNode&)> apply =
+      [&](neo::gui::MenuNode& node) {
+        const auto base = impl_->base_labels.find(node.id);
+        if (base != impl_->base_labels.end()) {
+          const auto hit = overrides.find(base->second);
+          node.label = hit != overrides.end() ? hit->second : base->second;
+          impl_->labels[node.id] = node.label;
+        }
+        for (auto& child : node.children) apply(child);
+      };
+  for (auto& root : impl_->tree.roots) apply(root);
 }
 
 void MacMenuController::open_root() {

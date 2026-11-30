@@ -344,6 +344,21 @@ const std::vector<MacMenuNodeData>& mac_menu_nodes() {
     all.push_back({"mac-menu-node:draw-method-direct", "Direct",
                    MacMenuNodeKind::Command, "draw_method_direct", draw_group,
                    5, true});
+    // Language (TEM-0156): the UI locale switch, directly under the
+    // platform root.  The Japanese row is labelled in kana (the menu
+    // font atlas of the ja locale has no kanji glyphs).
+    const std::int32_t language_group = static_cast<std::int32_t>(all.size());
+    all.push_back({"mac-menu-node:platform-language", "Language",
+                   MacMenuNodeKind::Popup, "", platform_root, 1, true});
+    all.push_back({"mac-menu-node:ui-locale-system", "System Default",
+                   MacMenuNodeKind::Command, "ui_locale_system",
+                   language_group, 0, true});
+    all.push_back({"mac-menu-node:ui-locale-ja", "にほんご",
+                   MacMenuNodeKind::Command, "ui_locale_ja", language_group,
+                   1, true});
+    all.push_back({"mac-menu-node:ui-locale-en", "English",
+                   MacMenuNodeKind::Command, "ui_locale_en", language_group,
+                   2, true});
     for (auto& node : all) {
       if (node.label == "{platform}") node.label = mac_platform_menu_name();
     }

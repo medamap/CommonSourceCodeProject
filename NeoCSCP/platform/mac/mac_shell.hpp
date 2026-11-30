@@ -72,6 +72,14 @@ struct MacShellOptions {
   std::string render_backend;
   // True when the command line explicitly specified --backend / --render-backend.
   bool render_backend_overridden = false;
+  // The UI locale setting of the shell (TEM-0156): "system", "ja" or
+  // "en", and whether it was explicitly specified.
+  std::string ui_locale;
+  bool ui_locale_overridden = false;
+  // The system language to resolve "system" against (a BCP-47 string
+  // such as "ja-JP").  Empty asks the system at startup.  The
+  // verification harness sets it to make the resolution measurable.
+  std::string system_language;
   // Optional. The geometry of the host window.
   const IMacHostGeometry* geometry = nullptr;
   // Optional. The clock of the step boundary. The clock of the system is
@@ -323,6 +331,14 @@ class MacShell {
   // through the render switch. The request is kept even when a switch
   // falls back; the radio check follows the active backend.
   std::string draw_method_request() const { return render_backend_requested_; }
+
+  // The UI locale of the shell (TEM-0156): the setting ("system" |
+  // "ja" | "en") and the effective locale ("ja" | "en").
+  const std::string& ui_locale_setting() const { return ui_locale_setting_; }
+  const std::string& ui_locale() const { return ui_locale_; }
+  Status set_ui_locale_setting(const std::string& setting);
+  bool query_ui_locale_state(const std::string& command, bool* enabled,
+                             bool* checked, bool* radio) const;
   std::string draw_method_active() const;
   bool draw_method_available(const std::string& name) const;
   Status set_draw_method(const std::string& name);
@@ -540,6 +556,8 @@ class MacShell {
   std::uint64_t step_count_ = 0;
   std::uint64_t shell_config_save_count_ = 0;
   std::string render_backend_requested_ = "auto";
+  std::string ui_locale_setting_ = "system";
+  std::string ui_locale_ = "en";
   std::string render_backend_source_ = "auto";
   bool window_geometry_dirty_ = false;
   bool initialized_ = false;
