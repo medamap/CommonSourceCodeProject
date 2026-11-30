@@ -1,8 +1,11 @@
 #include "mac_shell.hpp"
 
+#include "mac_state_grid.hpp"
 #include "mac_switch.hpp"
 #include "osd_screen.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -355,6 +358,89 @@ class MacShell::VmMediaActivityAdapter final : public IMediaActivitySource {
   const IMacVmMedia* vm_media_ = nullptr;
 };
 
+namespace {
+
+std::int32_t grid_scale_pixels(double pixels, double scale) {
+  return static_cast<std::int32_t>(std::lround(pixels * scale));
+}
+
+// The codepoints of a UTF-8 text (the same decoding the menu performs).
+std::vector<std::uint32_t> grid_decode_utf8(const std::string& text) {
+  std::vector<std::uint32_t> out;
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const auto lead = static_cast<unsigned char>(text[index]);
+    std::uint32_t codepoint = 0;
+    std::size_t length = 0;
+    if (lead < 0x80) {
+      codepoint = lead;
+      length = 1;
+    } else if ((lead & 0xE0) == 0xC0) {
+      codepoint = lead & 0x1Fu;
+      length = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+      codepoint = lead & 0x0Fu;
+      length = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+      codepoint = lead & 0x07u;
+      length = 4;
+    } else {
+      codepoint = lead;
+      length = 1;
+    }
+    if (index + length > text.size()) break;
+    for (std::size_t i = 1; i < length; ++i) {
+      codepoint = (codepoint << 6) |
+                  (static_cast<unsigned char>(text[index + i]) & 0x3Fu);
+    }
+    out.push_back(codepoint);
+    index += length;
+  }
+  return out;
+}
+
+// Appends one line of text to a draw list, centered in its box and
+// shrunk to fit when the text is wider than the box (the way the
+// fit-shrink run of the menu works).  Used for the save-timestamp
+// strips of the STATE LOAD thumbnail grid (TEM-0151).
+void append_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
+                      TextureKey atlas_key, const std::string& text,
+                      const Rect& box, PackedRgba8 tint) {
+  if (box.width <= 0 || box.height <= 0 || atlas_key.slot == 0) return;
+  const auto codepoints = grid_decode_utf8(text);
+  std::int32_t pen_total = 0;
+  for (const auto codepoint : codepoints) {
+    const MacFontGlyph& glyph = font_atlas.glyph(codepoint);
+    pen_total += glyph.advance > 0 ? glyph.advance : 8;
+  }
+  if (pen_total <= 0) return;
+  double scale = 1.0;
+  if (grid_scale_pixels(pen_total, scale) > box.width) {
+    scale = static_cast<double>(box.width) / grid_scale_pixels(pen_total, 1.0);
+  }
+  const auto scaled = [&](double pixels) { return grid_scale_pixels(pixels, scale); };
+  const std::int32_t line_height = scaled(font_atlas.line_height());
+  const std::int32_t x0 = box.x + (box.width - scaled(pen_total)) / 2;
+  const std::int32_t y0 = box.y + (box.height - line_height) / 2;
+  DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
+  std::int32_t pen = 0;
+  for (const auto codepoint : codepoints) {
+    const MacFontGlyph& glyph = font_atlas.glyph(codepoint);
+    if (glyph.source.width > 0 && glyph.source.height > 0) {
+      const std::int32_t left = pen + glyph.offset_left;
+      const std::int32_t top = font_atlas.ascent() - glyph.offset_up;
+      const Rect destination{x0 + scaled(left), y0 + scaled(top),
+                             std::max(1, scaled(left + glyph.source.width) - scaled(left)),
+                             std::max(1, scaled(top + glyph.source.height) - scaled(top))};
+      run.glyphs.push_back({atlas_key, glyph.source, destination, tint});
+    }
+    pen += glyph.advance > 0 ? glyph.advance : 8;
+  }
+  if (!run.glyphs.empty()) list.commands.push_back(std::move(run));
+}
+
+}  // namespace
+
 // Shared overlay state combining the software GUI menu (z=5), the optional
 // selected state-slot thumbnail preview card (z=5), and the portable
 // in-canvas media file picker (z=6) onto MacScreen's gui_provider.
@@ -374,6 +460,17 @@ struct MacShell::GuiOverlayState {
   std::uint32_t thumb_width = 0;
   std::uint32_t thumb_height = 0;
 
+  // Cached thumbnail textures of the STATE LOAD grid (TEM-0151), one
+  // entry per state slot, refreshed when the slot's file changes.
+  struct GridThumb {
+    TextureKey texture{};
+    Generation generation = 0;
+    std::int64_t mtime = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+  };
+  GridThumb grid_thumbs[kStateSlotCount];
+
   void reset_thumbnail_cache() {
     thumb_texture = TextureKey{};
     thumb_generation = 0;
@@ -381,6 +478,109 @@ struct MacShell::GuiOverlayState {
     thumb_mtime = 0;
     thumb_width = 0;
     thumb_height = 0;
+    for (GridThumb& entry : grid_thumbs) entry = GridThumb{};
+  }
+
+  // Appends the STATE LOAD thumbnail grid (TEM-0151) to a draw list:
+  // every state slot as a cell beside the menu panel, its recorded
+  // thumbnail (or a placeholder for an empty slot) and its save
+  // timestamp in white on a translucent black strip, with a frame on
+  // the selected slot.  Returns false when the space beside the panel
+  // is too small for a grid, so the caller can fall back to the
+  // single-slot preview.
+  bool append_state_grid(DrawList& combined, Generation generation,
+                         const Rect& viewport, int selected_slot, bool has_atlas) {
+    const Rect panel = MacMenuController::panel_rect(menu->metrics(), viewport);
+    const StateGridLayout grid = layout_state_grid(viewport, panel);
+    if (grid.empty()) return false;
+    const std::vector<StateSlotInfo> infos = state->query_all_slots();
+    if (infos.size() != static_cast<std::size_t>(kStateSlotCount)) return false;
+    const MacFontAtlas& font_atlas = menu->atlas();
+    for (const StateGridCell& cell : grid.cells) {
+      const StateSlotInfo& info = infos[cell.slot];
+      combined.commands.push_back({DrawKind::FillRect, cell.cell, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x2A2A3CFF}, {}});
+      const Rect image_area{cell.image.x + 2, cell.image.y + 2,
+                            cell.image.width - 4, cell.image.height - 2};
+      bool image_drawn = false;
+      if (info.has_thumbnail && image_area.width > 0 && image_area.height > 0) {
+        GridThumb& cache = grid_thumbs[cell.slot];
+        const bool need_upload = (cache.generation != generation ||
+                                  cache.mtime != info.mtime_epoch_sec ||
+                                  cache.texture.slot == 0);
+        if (need_upload) {
+          const auto decoded = state->load_slot_thumbnail(cell.slot);
+          if (decoded.status.ok() && decoded.value.has_value()) {
+            ImageView thumb_img{
+                PixelFormat::Rgba8888, decoded.value->width, decoded.value->height,
+                static_cast<std::uint32_t>(decoded.value->width) * 4u,
+                Bytes{decoded.value->rgba8888.data(), decoded.value->rgba8888.size()}};
+            const auto uploaded = screen->upload_texture(thumb_img);
+            if (uploaded.status.ok() && uploaded.value.has_value()) {
+              cache.texture = *uploaded.value;
+              cache.generation = generation;
+              cache.mtime = info.mtime_epoch_sec;
+              cache.width = decoded.value->width;
+              cache.height = decoded.value->height;
+            }
+          }
+        }
+        if (cache.texture.slot != 0 && cache.generation == generation &&
+            cache.width > 0 && cache.height > 0) {
+          std::int32_t draw_w = image_area.width;
+          std::int32_t draw_h = static_cast<std::int32_t>(
+              static_cast<std::int64_t>(draw_w) * cache.height / cache.width);
+          if (draw_h > image_area.height) {
+            draw_h = image_area.height;
+            draw_w = static_cast<std::int32_t>(
+                static_cast<std::int64_t>(draw_h) * cache.width / cache.height);
+          }
+          if (draw_w > 0 && draw_h > 0) {
+            const Rect dst{image_area.x + (image_area.width - draw_w) / 2,
+                           image_area.y + (image_area.height - draw_h) / 2,
+                           draw_w, draw_h};
+            const Rect src{0, 0, static_cast<std::int32_t>(cache.width),
+                           static_cast<std::int32_t>(cache.height)};
+            combined.commands.push_back({DrawKind::Image, dst, src, cache.texture,
+                                         Sampling::Nearest, PackedRgba8{0xFFFFFFFF}, {}});
+            image_drawn = true;
+          }
+        }
+      }
+      if (!image_drawn) {
+        combined.commands.push_back({DrawKind::FillRect, image_area, {}, {},
+                                     Sampling::Nearest, PackedRgba8{0x1B1B26FF}, {}});
+      }
+      // The save timestamp: white text on a translucent black strip,
+      // the reading the boss chose for the grid.
+      const Rect label_area{cell.label.x + 2, cell.label.y, cell.label.width - 4,
+                            cell.label.height - 2};
+      combined.commands.push_back({DrawKind::FillRect, label_area, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x000000A6}, {}});
+      if (has_atlas) {
+        append_grid_text(combined, font_atlas, atlas, info.menu_label, label_area,
+                         info.exists ? PackedRgba8{0xFFFFFFFF}
+                                     : PackedRgba8{0x9A9AA6FF});
+      }
+      if (cell.slot == selected_slot) {
+        const std::int32_t border = 2;
+        const PackedRgba8 frame{0xFFD600FF};
+        const Rect& c = cell.cell;
+        combined.commands.push_back(
+            {DrawKind::FillRect, Rect{c.x, c.y, c.width, border}, {}, {},
+             Sampling::Nearest, frame, {}});
+        combined.commands.push_back(
+            {DrawKind::FillRect, Rect{c.x, c.y + c.height - border, c.width, border},
+             {}, {}, Sampling::Nearest, frame, {}});
+        combined.commands.push_back(
+            {DrawKind::FillRect, Rect{c.x, c.y, border, c.height}, {}, {},
+             Sampling::Nearest, frame, {}});
+        combined.commands.push_back(
+            {DrawKind::FillRect, Rect{c.x + c.width - border, c.y, border, c.height},
+             {}, {}, Sampling::Nearest, frame, {}});
+      }
+    }
+    return true;
   }
 
   Result<std::shared_ptr<const DrawList>> draw(Generation generation) {
@@ -429,12 +629,20 @@ struct MacShell::GuiOverlayState {
         combined->commands.push_back(cmd);
       }
 
-      // Render the selected state slot's .scr<slot> thumbnail beside the menu
-      // panel when a Save State / Load State item with a thumbnail is selected.
+      // While a Load State item is selected, render the thumbnail grid
+      // of all state slots beside the menu panel (TEM-0151).  Otherwise,
+      // render the selected state slot's .scr<slot> thumbnail beside the
+      // menu panel when a Save State / Load State item with a thumbnail
+      // is selected.
       if (state != nullptr) {
         const std::string selected_cmd = menu->command_of(menu->selected_id());
         const auto parsed = parse_state_menu_command(selected_cmd);
-        if (parsed.has_value()) {
+        bool grid_drawn = false;
+        if (parsed.has_value() && parsed->action == MacStateMenuAction::Load) {
+          grid_drawn = append_state_grid(*combined, generation, viewport,
+                                         parsed->slot, has_atlas);
+        }
+        if (!grid_drawn && parsed.has_value()) {
           const StateSlotInfo info = state->query_slot(parsed->slot);
           if (info.has_thumbnail) {
             const bool need_upload = (thumb_generation != generation ||

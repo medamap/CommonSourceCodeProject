@@ -19,6 +19,8 @@
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
 #include "mac_menu_view.hpp"
+#include "mac_state.hpp"
+#include "mac_state_grid.hpp"
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
 
@@ -283,6 +285,38 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     // Menu is visible (modal: consume pointer events so clicks do not leak underneath).
     if (event.phase != neo::mac::MacPointerPhase::Down) return true;
 
+    // TEM-0151: the STATE LOAD thumbnail grid sits beside the panel
+    // while a Load State row is selected.  A tap on a cell follows the
+    // grammar of a tap on a row: the first tap selects the slot, a
+    // second tap within the timeout (or a native double-click) loads
+    // it.  A cell of an empty slot only selects, like its disabled row.
+    if (const int slot = state_grid_slot_at(event.x, event.y); slot >= 0) {
+      const std::string wanted = "ID_LOAD_STATE" + std::to_string(slot);
+      for (const neo::mac::MacMenuRowInfo& row : menu_->rows()) {
+        if (menu_->command_of(row.id) != wanted) continue;
+        const std::uint64_t now_ms = event_time_ms(event);
+        const bool native_double_click =
+            last_grid_click_count_ == 1 && event.native_click_count == 2;
+        const bool timed_double_tap = now_ms >= last_grid_tap_ms_ &&
+                                      now_ms - last_grid_tap_ms_ <= kDoubleTapTimeoutMs;
+        const bool activate = last_grid_slot_ == slot &&
+                              (native_double_click || timed_double_tap);
+        menu_->select(row.id);
+        last_row_id_.clear();
+        last_row_tap_ms_ = 0;
+        if (activate) {
+          last_grid_slot_ = -1;
+          last_grid_tap_ms_ = 0;
+          if (menu_->is_row_enabled(row.id)) (void)menu_->activate_item(row.id);
+        } else {
+          last_grid_slot_ = slot;
+          last_grid_tap_ms_ = now_ms;
+          last_grid_click_count_ = event.native_click_count;
+        }
+        return true;
+      }
+    }
+
     const MacMenuHitResult hit = menu_->hit_test(event.x, event.y);
     switch (hit.kind) {
       case MacMenuHitKind::BackButton:
@@ -296,6 +330,8 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
         menu_->cancel();
         return true;
       case MacMenuHitKind::Row: {
+        last_grid_slot_ = -1;
+        last_grid_tap_ms_ = 0;
         const std::uint64_t now_ms = event_time_ms(event);
         // AppKit has already applied the system's double-click speed and
         // movement tolerance. Keep the 500 ms rule for the tap sequence.
@@ -401,6 +437,24 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
         std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
   }
 
+  // The slot of the STATE LOAD thumbnail grid under a point, or -1
+  // when the grid is not up or the point is outside every cell.  The
+  // grid is up while a Load State row is selected; its geometry is the
+  // one the overlay draws (mac_state_grid.hpp), laid out from the
+  // panel of the menu's last draw.
+  int state_grid_slot_at(std::int32_t x, std::int32_t y) const {
+    const auto parsed = neo::mac::parse_state_menu_command(
+        menu_->command_of(menu_->selected_id()));
+    if (!parsed.has_value() || parsed->action != neo::mac::MacStateMenuAction::Load) {
+      return -1;
+    }
+    const neo::Rect panel = menu_->last_panel_rect();
+    if (panel.width <= 0 || panel.height <= 0) return -1;
+    const neo::mac::StateGridLayout grid =
+        neo::mac::layout_state_grid(neo::mac::viewport_for_panel(panel), panel);
+    return neo::mac::state_grid_hit(grid, x, y);
+  }
+
   neo::mac::MacMenuController* menu_ = nullptr;
   bool swallow_release_ = false;
   std::uint32_t swallow_release_code_ = 0;
@@ -409,6 +463,9 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
   std::string last_row_id_;
   std::uint64_t last_row_tap_ms_ = 0;
   std::uint64_t last_row_click_count_ = 0;
+  int last_grid_slot_ = -1;
+  std::uint64_t last_grid_tap_ms_ = 0;
+  std::uint64_t last_grid_click_count_ = 0;
 };
 
 // Routes physical keyboard events from MacEventRouter into the active VM via
