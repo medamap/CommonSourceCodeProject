@@ -10,6 +10,8 @@
 
 #include "mac_events_appkit.hpp"
 
+#include "mac_key_aggregate.hpp"
+
 #include <cmath>
 
 namespace neo::mac {
@@ -21,7 +23,7 @@ namespace {
 NSEventMask layer_mask() {
   return NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp |
          NSEventMaskMouseMoved | NSEventMaskScrollWheel | NSEventMaskKeyDown |
-         NSEventMaskKeyUp;
+         NSEventMaskKeyUp | NSEventMaskFlagsChanged;
 }
 
 // The buttons of the native event in the bit order of the core's mouse
@@ -145,6 +147,23 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       const auto delta_x = static_cast<std::int32_t>(std::llround(event.scrollingDeltaX));
       const auto delta_y = static_cast<std::int32_t>(std::llround(event.scrollingDeltaY));
       return impl->router->wheel(delta_x, delta_y, event.hasPreciseScrollingDeltas);
+    }
+    case NSEventTypeFlagsChanged: {
+      // A modifier key never produces keyDown/keyUp on macOS; its
+      // change arrives here (TEM-0152). The phase is the state of the
+      // device dependent flag bit of the key that changed.
+      const std::uint32_t mask =
+          neo::mac::modifier_device_mask(static_cast<std::uint32_t>(event.keyCode));
+      if (mask == 0) return Status{};
+      MacHostKeyEvent key;
+      key.native_code = static_cast<std::uint32_t>(event.keyCode);
+      key.phase = (static_cast<std::uint32_t>(event.modifierFlags) & mask) != 0
+                      ? neo::KeyPhase::Down
+                      : neo::KeyPhase::Up;
+      key.repeat = false;
+      key.modifiers = static_cast<std::uint32_t>(event.modifierFlags);
+      key.source_id = event.keyCode;
+      return impl->router->key(key);
     }
     case NSEventTypeKeyDown:
     case NSEventTypeKeyUp: {

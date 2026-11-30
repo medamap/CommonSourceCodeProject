@@ -44,6 +44,12 @@ struct KeyBinding {
 // The native codes are the macOS virtual key codes. The legacy codes are the
 // Win32 compatible codes the frozen core speaks. The names are the M4
 // legacy vocabulary of datastore/m4/TEM-0026/virtual-key-candidates.json.
+//
+// The symbol keys follow the JIS layout of the core's key matrix
+// (src/vm/x1/keyboard.cpp), the layout the Win32 original assumes on a
+// Japanese host: the legacy code of a symbol key is the code whose key
+// the matrix prints at that physical position (TEM-0152). The letter
+// and digit codes are layout independent.
 constexpr KeyBinding kBindings[] = {
     {mac_key::kA, legacy::kA, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_A"},
     {mac_key::kS, legacy::kS, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_S"},
@@ -72,20 +78,36 @@ constexpr KeyBinding kBindings[] = {
     {mac_key::kDigit8, legacy::kDigit8, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_8"},
     {mac_key::kDigit9, legacy::kDigit9, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_9"},
     {mac_key::kDigit0, legacy::kDigit0, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_0"},
-    {mac_key::kEqual, legacy::kOemPlus, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_PLUS"},
+    {mac_key::kEqual, legacy::kOemQuotes, neo::KeyLocation::Standard,
+     "Keyboard.Legacy.VK_OEM_7"},
     {mac_key::kMinus, legacy::kOemMinus, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_MINUS"},
-    {mac_key::kRightBracket, legacy::kOemCloseBrackets, neo::KeyLocation::Standard,
-     "Keyboard.Legacy.VK_OEM_6"},
-    {mac_key::kLeftBracket, legacy::kOemOpenBrackets, neo::KeyLocation::Standard,
+    {mac_key::kRightBracket, legacy::kOemOpenBrackets, neo::KeyLocation::Standard,
      "Keyboard.Legacy.VK_OEM_4"},
-    {mac_key::kQuote, legacy::kOemQuotes, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_7"},
-    {mac_key::kSemicolon, legacy::kOemSemicolon, neo::KeyLocation::Standard,
+    {mac_key::kLeftBracket, legacy::kOemtilde, neo::KeyLocation::Standard,
+     "Keyboard.Legacy.VK_OEM_3"},
+    {mac_key::kQuote, legacy::kOemSemicolon, neo::KeyLocation::Standard,
      "Keyboard.Legacy.VK_OEM_1"},
-    {mac_key::kBackslash, legacy::kOemPipe, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_5"},
+    {mac_key::kSemicolon, legacy::kOemPlus, neo::KeyLocation::Standard,
+     "Keyboard.Legacy.VK_OEM_PLUS"},
+    {mac_key::kBackslash, legacy::kOemCloseBrackets, neo::KeyLocation::Standard,
+     "Keyboard.Legacy.VK_OEM_6"},
     {mac_key::kComma, legacy::kOemComma, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_COMMA"},
     {mac_key::kSlash, legacy::kOemQuestion, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_2"},
     {mac_key::kPeriod, legacy::kOemPeriod, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_PERIOD"},
-    {mac_key::kGrave, legacy::kOemtilde, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_OEM_3"},
+    {mac_key::kGrave, legacy::kKanji, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_KANJI"},
+    {mac_key::kO, legacy::kO, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_O"},
+    {mac_key::kU, legacy::kU, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_U"},
+    {mac_key::kI, legacy::kI, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_I"},
+    {mac_key::kP, legacy::kP, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_P"},
+    {mac_key::kL, legacy::kL, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_L"},
+    {mac_key::kJ, legacy::kJ, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_J"},
+    {mac_key::kK, legacy::kK, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_K"},
+    {mac_key::kN, legacy::kN, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_N"},
+    {mac_key::kM, legacy::kM, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_M"},
+    {mac_key::kJisYen, legacy::kOemPipe, neo::KeyLocation::Standard,
+     "Keyboard.Legacy.VK_OEM_5"},
+    {mac_key::kJisUnderscore, legacy::kOem102, neo::KeyLocation::Standard,
+     "Keyboard.Legacy.VK_OEM_102"},
     {mac_key::kReturn, legacy::kReturn, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_RETURN"},
     {mac_key::kTab, legacy::kTab, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_TAB"},
     {mac_key::kSpace, legacy::kSpace, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_SPACE"},

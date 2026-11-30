@@ -1,5 +1,7 @@
 #include "mac_vm_x1.hpp"
 
+#include "mac_key_aggregate.hpp"
+
 #include "mac_core_bridge.hpp"
 #include "mac_vm_device_catalog.hpp"
 
@@ -653,6 +655,9 @@ struct MacX1Vm::Impl {
   std::uint64_t reset_count = 0;
   VmTemplateDeviceCatalog device_catalog{};
   std::unique_ptr<MacX1MediaPort> media_port;
+  // The aggregate modifier keys (VK_SHIFT and friends) of the core,
+  // kept in step with the left/right keys at the VM entry (TEM-0152).
+  MacKeyAggregator key_aggregator;
   std::unique_ptr<MacX1SoundSource> sound_source;
   // The core FDC, found in the device chain at creation (TEM-0144).  The
   // lamp rule reads the medium class and the access pulse from it.
@@ -868,8 +873,14 @@ Status MacX1Vm::vm_key_down(int legacy_code, bool repeat) {
     return invalid("legacy key code out of range");
   }
   // Match Win32 OSD semantics: update core key buffer and notify VM key handler.
-  impl_->emu->key_down(legacy_code, false, repeat);
-  impl_->emu->get_vm()->key_down(legacy_code, repeat);
+  // The aggregate modifier codes ride along with the left/right keys,
+  // as in the Win32 OSD, because the core's key matrix reads them.
+  MacKeyAggregator::Emission emissions[2];
+  const int count = impl_->key_aggregator.feed(legacy_code, true, repeat, emissions);
+  for (int i = 0; i < count; ++i) {
+    impl_->emu->key_down(emissions[i].code, false, emissions[i].repeat);
+    impl_->emu->get_vm()->key_down(emissions[i].code, emissions[i].repeat);
+  }
   return Status{};
 }
 
@@ -880,8 +891,12 @@ Status MacX1Vm::vm_key_up(int legacy_code) {
   if (legacy_code <= 0 || legacy_code >= 256) {
     return invalid("legacy key code out of range");
   }
-  impl_->emu->key_up(legacy_code, false);
-  impl_->emu->get_vm()->key_up(legacy_code);
+  MacKeyAggregator::Emission emissions[2];
+  const int count = impl_->key_aggregator.feed(legacy_code, false, false, emissions);
+  for (int i = 0; i < count; ++i) {
+    impl_->emu->key_up(emissions[i].code, false);
+    impl_->emu->get_vm()->key_up(emissions[i].code);
+  }
   return Status{};
 }
 
@@ -890,6 +905,7 @@ Status MacX1Vm::vm_reset() {
     return invalid("the core X1 VM is not built");
   }
   impl_->emu->reset();
+  impl_->key_aggregator.reset();
   impl_->osd = impl_->emu->get_osd();
   if (impl_->emu->get_vm() != nullptr) {
     impl_->device = impl_->emu->get_vm()->device_name();
