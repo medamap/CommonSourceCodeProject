@@ -157,8 +157,8 @@ class MacMenuController {
 
   // The rectangle of the panel of the menu on a surface of the given size.
   //
-  // The panel is on the left of the surface: the frame of the machine stays
-  // visible on the right of it.
+  // The panel is centered on the surface: the frame of the machine stays
+  // visible on both sides of it.
   static Rect panel_rect(const MacMenuMetrics& metrics, const Rect& viewport);
 
   // The dimensions from the last visible draw, and the menu colours.

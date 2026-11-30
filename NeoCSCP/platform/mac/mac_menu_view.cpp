@@ -109,7 +109,13 @@ Rect MacMenuController::panel_rect(const MacMenuMetrics& metrics, const Rect& vi
                                metrics.panel_width_numerator /
                                std::max(metrics.panel_width_denominator, 1);
   const auto width = std::clamp<std::int64_t>(preferred_width, 1, viewport.width);
-  return Rect{viewport.x, viewport.y, static_cast<std::int32_t>(width), viewport.height};
+  const std::int32_t panel_width = static_cast<std::int32_t>(width);
+  // The panel is centered in the viewport, in the same way as the panel of
+  // the media picker: the frame of the machine stays visible on both sides
+  // of it.  The height of the panel is the height of the viewport, so the
+  // panel starts at the top of the viewport.
+  const std::int32_t x = viewport.x + (viewport.width - panel_width) / 2;
+  return Rect{x, viewport.y, panel_width, viewport.height};
 }
 
 // The state of the menu that the builder of the GUI needs.
@@ -531,12 +537,12 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
   const std::int32_t width = panel.width;
   const std::int32_t footer_h = metrics_.footer_height;
   const std::int32_t hint_h = metrics_.footer_hint_height;
-  const Rect crumb{viewport.x, viewport.y, width, metrics_.breadcrumb_height};
-  const Rect footer{viewport.x, viewport.y + viewport.height - footer_h - hint_h, width,
+  const Rect crumb{panel.x, panel.y, width, metrics_.breadcrumb_height};
+  const Rect footer{panel.x, panel.y + panel.height - footer_h - hint_h, width,
                     footer_h};
-  const Rect hint{viewport.x, footer.y + footer_h, width, hint_h};
-  const Rect items{viewport.x, viewport.y + metrics_.breadcrumb_height, width,
-                   viewport.height - metrics_.breadcrumb_height - footer_h - hint_h};
+  const Rect hint{panel.x, footer.y + footer_h, width, hint_h};
+  const Rect items{panel.x, panel.y + metrics_.breadcrumb_height, width,
+                   panel.height - metrics_.breadcrumb_height - footer_h - hint_h};
   if (items.height <= 0) {
     return Result<std::shared_ptr<const DrawList>>{
         invalid("the panel of the menu has no room for the items"), std::nullopt};
