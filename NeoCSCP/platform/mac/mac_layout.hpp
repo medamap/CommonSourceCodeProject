@@ -186,6 +186,10 @@ enum class MacColorVisionMode : std::int32_t {
 };
 
 const char* to_string(MacColorVisionMode mode);
+// The human-readable name of a mode, for messages such as the toast
+// that reports a filter change (TEM-0153): "Normal", "Protanopia",
+// "Protanomaly", "Deuteranopia", "Deuteranomaly".
+const char* color_vision_display_name(MacColorVisionMode mode);
 Result<MacColorVisionMode> parse_color_vision_mode(const std::string& name);
 MacColorVisionMode cycle_color_vision_mode(MacColorVisionMode mode);
 

@@ -275,6 +275,10 @@ class MacShell {
   Status set_filter_settings(const FilterSettings& settings);
   Status set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui = false);
   void set_progress(bool visible, std::uint32_t percent);
+  // Shows a short message over the canvas for a few seconds (TEM-0153),
+  // for operations that have no other visible reaction.  Draw-only:
+  // the toast never takes input.
+  void show_toast(const std::string& text);
 
   MacScreen& screen() { return screen_; }
   const MacScreen& screen() const { return screen_; }

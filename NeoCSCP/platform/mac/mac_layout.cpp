@@ -882,6 +882,17 @@ const char* to_string(MacColorVisionMode mode) {
   return "C";
 }
 
+const char* color_vision_display_name(MacColorVisionMode mode) {
+  switch (mode) {
+    case MacColorVisionMode::C: return "Normal";
+    case MacColorVisionMode::P: return "Protanopia";
+    case MacColorVisionMode::PA: return "Protanomaly";
+    case MacColorVisionMode::D: return "Deuteranopia";
+    case MacColorVisionMode::DA: return "Deuteranomaly";
+  }
+  return "Normal";
+}
+
 Result<MacColorVisionMode> parse_color_vision_mode(const std::string& name) {
   const std::string lower = to_lower_ascii(name);
   if (lower.empty() || lower == "c" || lower == "normal" || lower == "none" || lower == "0") {

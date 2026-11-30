@@ -2,9 +2,12 @@
 
 #include "mac_state_grid.hpp"
 #include "mac_switch.hpp"
+#include "mac_toast.hpp"
+#include "mac_ui_scale.hpp"
 #include "osd_screen.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -318,7 +321,14 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         if (parsed.status.ok() && parsed.value.has_value()) {
           cur = *parsed.value;
         }
-        (void)shell_->set_color_vision_mode(cycle_color_vision_mode(cur), false);
+        // The filter change has no visible reaction of its own, so a
+        // successful cycle raises a toast naming the new mode (TEM-0153,
+        // the way the Android build reports it).
+        const MacColorVisionMode next = cycle_color_vision_mode(cur);
+        if (shell_->set_color_vision_mode(next, false).ok()) {
+          shell_->show_toast(std::string("Color Vision: ") +
+                             color_vision_display_name(next));
+        }
         break;
       }
       case gui::SystemIconKind::Sound: {
@@ -399,13 +409,32 @@ std::vector<std::uint32_t> grid_decode_utf8(const std::string& text) {
   return out;
 }
 
+// The width of a text at a glyph scale, in pixels.
+std::int32_t grid_text_width(const MacFontAtlas& font_atlas, const std::string& text,
+                             double scale) {
+  std::int32_t pen_total = 0;
+  for (const auto codepoint : grid_decode_utf8(text)) {
+    const MacFontGlyph& glyph = font_atlas.glyph(codepoint);
+    pen_total += glyph.advance > 0 ? glyph.advance : 8;
+  }
+  return grid_scale_pixels(pen_total, scale);
+}
+
+// The current time of the steady clock, in milliseconds (the clock of
+// the toast, TEM-0153).
+std::int64_t toast_now_ms() {
+  const auto now = std::chrono::steady_clock::now().time_since_epoch();
+  return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+}
+
 // Appends one line of text to a draw list, centered in its box and
 // shrunk to fit when the text is wider than the box (the way the
 // fit-shrink run of the menu works).  Used for the save-timestamp
-// strips of the STATE LOAD thumbnail grid (TEM-0151).
+// strips of the STATE LOAD thumbnail grid (TEM-0151) and for the
+// toast (TEM-0153).  The glyph scale starts at `max_scale`.
 void append_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
                       TextureKey atlas_key, const std::string& text,
-                      const Rect& box, PackedRgba8 tint) {
+                      const Rect& box, PackedRgba8 tint, double max_scale) {
   if (box.width <= 0 || box.height <= 0 || atlas_key.slot == 0) return;
   const auto codepoints = grid_decode_utf8(text);
   std::int32_t pen_total = 0;
@@ -414,9 +443,10 @@ void append_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
     pen_total += glyph.advance > 0 ? glyph.advance : 8;
   }
   if (pen_total <= 0) return;
-  double scale = 1.0;
+  double scale = max_scale;
   if (grid_scale_pixels(pen_total, scale) > box.width) {
-    scale = static_cast<double>(box.width) / grid_scale_pixels(pen_total, 1.0);
+    scale = max_scale * static_cast<double>(box.width) /
+            grid_scale_pixels(pen_total, max_scale);
   }
   const auto scaled = [&](double pixels) { return grid_scale_pixels(pixels, scale); };
   const std::int32_t line_height = scaled(font_atlas.line_height());
@@ -451,6 +481,9 @@ struct MacShell::GuiOverlayState {
   MacScreen* screen = nullptr;
   TextureKey atlas{};
   Generation atlas_generation = 0;
+  // The toast (TEM-0153): drawn on top of everything while active,
+  // even when the menu and the picker are both closed.
+  MacToast toast;
 
   // Cached state-slot thumbnail texture for the currently selected menu row.
   TextureKey thumb_texture{};
@@ -560,7 +593,8 @@ struct MacShell::GuiOverlayState {
       if (has_atlas) {
         append_grid_text(combined, font_atlas, atlas, info.menu_label, label_area,
                          info.exists ? PackedRgba8{0xFFFFFFFF}
-                                     : PackedRgba8{0x9A9AA6FF});
+                                     : PackedRgba8{0x9A9AA6FF},
+                         1.0);
       }
       if (cell.slot == selected_slot) {
         const std::int32_t border = 2;
@@ -583,10 +617,31 @@ struct MacShell::GuiOverlayState {
     return true;
   }
 
+  // Appends the toast card (TEM-0153): a translucent dark card at the
+  // bottom center of the viewport with the message in white at the
+  // menu's glyph scale.  Draw-only; it never takes input.
+  void append_toast(DrawList& combined, const Rect& viewport, bool has_atlas) {
+    if (!has_atlas || menu == nullptr) return;
+    const MacFontAtlas& font_atlas = menu->atlas();
+    const double scale = mac_ui_scale_for_viewport(viewport);
+    const std::int32_t text_w = grid_text_width(font_atlas, toast.text(), scale);
+    const std::int32_t line_h = grid_scale_pixels(font_atlas.line_height(), scale);
+    const std::int32_t card_w = std::min(text_w + 32, std::max(0, viewport.width - 32));
+    const std::int32_t card_h = line_h + 16;
+    if (card_w <= 0 || card_h <= 0) return;
+    const Rect card{viewport.x + (viewport.width - card_w) / 2,
+                    viewport.y + viewport.height - card_h - 24, card_w, card_h};
+    combined.commands.push_back({DrawKind::FillRect, card, {}, {},
+                                 Sampling::Nearest, PackedRgba8{0x000000C0}, {}});
+    append_grid_text(combined, font_atlas, atlas, toast.text(), card,
+                     PackedRgba8{0xFFFFFFFF}, scale);
+  }
+
   Result<std::shared_ptr<const DrawList>> draw(Generation generation) {
     const bool draw_menu = (menu != nullptr && menu->visible());
     const bool draw_picker = (media != nullptr && media->picker_open());
-    if (screen == nullptr || (!draw_menu && !draw_picker)) {
+    const bool draw_toast = toast.visible(toast_now_ms());
+    if (screen == nullptr || (!draw_menu && !draw_picker && !draw_toast)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -717,6 +772,9 @@ struct MacShell::GuiOverlayState {
           combined->commands.push_back(cmd);
         }
       }
+    }
+    if (draw_toast) {
+      append_toast(*combined, viewport, has_atlas);
     }
     if (combined->commands.empty()) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
@@ -1657,6 +1715,11 @@ void MacShell::set_progress(bool visible, std::uint32_t percent) {
   if (icons_wallpaper_ != nullptr) {
     icons_wallpaper_->set_progress(visible, percent);
   }
+}
+
+void MacShell::show_toast(const std::string& text) {
+  if (gui_overlay_ == nullptr) return;
+  gui_overlay_->toast.show(text, toast_now_ms());
 }
 
 Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capabilities) {
