@@ -10,10 +10,11 @@
 //
 // The base multiplier is the single place where the size of the letters of
 // the reference surface is written down: the atlas of the font of the menu is
-// 16 pixels, so the letters of the reference surface are 32 pixels
+// 16 pixels, so the letters of the reference surface are 24 pixels
 // (16 * kMacBaseGlyphScale) with the multiplier of this header.  TEM-0140
-// raised it from 1.5 to 2.0; a later change of the size of the letters is
-// this one line.
+// raised it from 1.5 to 2.0, and TEM-0163 returned it to 1.5 (0.75x) after
+// the boss found the letters too large on the real machine; a later change
+// of the size of the letters is this one line.
 //
 // The reference surface itself (960x640) is the constant of the shared header
 // `neo/scale.hpp`, so that the menu and the media picker of the port agree
@@ -32,7 +33,7 @@ namespace neo::mac {
 // This is the only place where the multiplier is written down: the rows, the
 // glyphs and the rectangles of the hit test of the menu all derive from the
 // scale this multiplier produces.
-inline constexpr double kMacBaseGlyphScale = 2.0;
+inline constexpr double kMacBaseGlyphScale = 1.5;
 
 // The scale of the interface of the Mac port for a viewport.
 //
