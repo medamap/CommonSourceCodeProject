@@ -45,6 +45,8 @@ struct MacMenuMetrics {
   std::int32_t breadcrumb_height = 24;
   // The height of the fixed [BACK] / [CANCEL] footer bar at the bottom.
   std::int32_t footer_height = 32;
+  // The height of the key-hint line under the footer bar (TEM-0160).
+  std::int32_t footer_hint_height = 24;
   // The width of the mark column (the check mark and the radio mark).
   std::int32_t mark_width = 16;
   // The width of the scroll bar.

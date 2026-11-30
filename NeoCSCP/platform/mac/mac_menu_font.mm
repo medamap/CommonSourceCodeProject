@@ -55,6 +55,10 @@ std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale) {
   for (std::uint32_t codepoint = 0x20; codepoint <= 0x7E; ++codepoint) {
     charset.push_back(codepoint);
   }
+  // The arrows of the key-hint line of the menu footer (TEM-0160): the text
+  // is fixed for every locale, so the glyphs are in every locale too.
+  charset.push_back(0x2191);  // upwards arrow
+  charset.push_back(0x2193);  // downwards arrow
   // The Japanese locale adds the CJK punctuation and the kana.
   if (locale == "ja" || locale == "ja_JP" || locale == "ja-JP") {
     for (std::uint32_t codepoint = 0x3000; codepoint <= 0x30FF; ++codepoint) {

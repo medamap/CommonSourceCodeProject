@@ -49,6 +49,7 @@ MacMenuMetrics menu_metrics(const Rect& viewport) {
   metrics.row_height = dimension(metrics.row_height);
   metrics.breadcrumb_height = dimension(metrics.breadcrumb_height);
   metrics.footer_height = dimension(metrics.footer_height);
+  metrics.footer_hint_height = dimension(metrics.footer_hint_height);
   metrics.mark_width = dimension(metrics.mark_width);
   metrics.scrollbar_width = dimension(metrics.scrollbar_width);
   metrics.footer_padding = dimension(metrics.footer_padding);
@@ -529,10 +530,13 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
   const Rect panel = panel_rect(metrics_, viewport);
   const std::int32_t width = panel.width;
   const std::int32_t footer_h = metrics_.footer_height;
+  const std::int32_t hint_h = metrics_.footer_hint_height;
   const Rect crumb{viewport.x, viewport.y, width, metrics_.breadcrumb_height};
-  const Rect footer{viewport.x, viewport.y + viewport.height - footer_h, width, footer_h};
+  const Rect footer{viewport.x, viewport.y + viewport.height - footer_h - hint_h, width,
+                    footer_h};
+  const Rect hint{viewport.x, footer.y + footer_h, width, hint_h};
   const Rect items{viewport.x, viewport.y + metrics_.breadcrumb_height, width,
-                   viewport.height - metrics_.breadcrumb_height - footer_h};
+                   viewport.height - metrics_.breadcrumb_height - footer_h - hint_h};
   if (items.height <= 0) {
     return Result<std::shared_ptr<const DrawList>>{
         invalid("the panel of the menu has no room for the items"), std::nullopt};
@@ -689,6 +693,44 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
     list->commands.push_back(std::move(run));
   };
 
+  // A text run that shrinks to fit its box when the text is wider than the
+  // box (the key-hint line of the footer is longer than the panel at the
+  // menu's glyph scale).  The shrink factor is derived from the measured
+  // advances, so the line stays whole at any glyph scale.
+  const auto text_run_fit = [&](const std::string& text, const Rect& box, std::int32_t inset,
+                                PackedRgba8 tint) {
+    const auto codepoints = decode(text);
+    std::int32_t pen_total = 0;
+    for (const auto codepoint : codepoints) {
+      const MacFontGlyph& glyph = atlas_->glyph(codepoint);
+      pen_total += glyph.advance > 0 ? glyph.advance : 8;
+    }
+    const std::int32_t available = box.width - inset;
+    double fit_scale = metrics_.glyph_scale;
+    if (pen_total > 0 && available > 0 && scaled(pen_total) > available) {
+      fit_scale = metrics_.glyph_scale * static_cast<double>(available) / scaled(pen_total);
+    }
+    const auto scaled_fit = [&](double pixels) { return scale_pixels(pixels, fit_scale); };
+    const std::int32_t fit_line_height = scaled_fit(atlas_->line_height());
+    DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
+    const std::int32_t x = box.x + inset;
+    const std::int32_t y = box.y + (box.height - fit_line_height) / 2;
+    std::int32_t pen = 0;
+    for (const auto codepoint : codepoints) {
+      const MacFontGlyph& glyph = atlas_->glyph(codepoint);
+      if (glyph.source.width > 0 && glyph.source.height > 0) {
+        const std::int32_t left = pen + glyph.offset_left;
+        const std::int32_t top = atlas_->ascent() - glyph.offset_up;
+        const Rect destination{x + scaled_fit(left), y + scaled_fit(top),
+                               std::max(1, scaled_fit(left + glyph.source.width) - scaled_fit(left)),
+                               std::max(1, scaled_fit(top + glyph.source.height) - scaled_fit(top))};
+        run.glyphs.push_back({atlas, glyph.source, destination, tint});
+      }
+      pen += glyph.advance > 0 ? glyph.advance : 8;
+    }
+    list->commands.push_back(std::move(run));
+  };
+
   // The breadcrumb: the path that is open, in the colour of the hierarchy.
   text_run(breadcrumb(), crumb, metrics_.mark_width, colors_.hierarchy);
 
@@ -817,6 +859,15 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
   const PackedRgba8 back_tint = open_path_.empty() ? colors_.foreground : colors_.hierarchy;
   text_run("[BACK]", back_button_rect_, metrics_.button_text_inset, back_tint);
   text_run("[CANCEL]", cancel_button_rect_, metrics_.button_text_inset, colors_.foreground);
+
+  // The key-hint line under the buttons (TEM-0160, the text is the one the
+  // boss wrote).  The fixed footer strings live here in the drawing; when
+  // the locale string table of TEM-0156 arrives, this line moves there with
+  // [BACK] / [CANCEL].
+  list->commands.push_back(
+      {DrawKind::FillRect, hint, {}, {}, Sampling::Nearest, colors_.footer, {}});
+  text_run_fit("[\u2191] UP [\u2193] DOWN [Enter] SELECT [BS] BACK", hint,
+               metrics_.button_text_inset, colors_.disabled);
 
   list->commands.push_back({DrawKind::PopClip, {}, {}, {}, Sampling::Nearest, {}, {}});
   return Result<std::shared_ptr<const DrawList>>{Status{}, list};
