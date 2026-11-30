@@ -825,6 +825,12 @@ Status parse_mac_shell_options(int argc, const char* const* argv,
         return invalid("--config needs a path");
       }
       options->config_path = argv[++index];
+    } else if (argument == "--home-ini") {
+      if (!has_value) {
+        if (error != nullptr) *error = "--home-ini needs a path";
+        return invalid("--home-ini needs a path");
+      }
+      options->home_ini_path = argv[++index];
     } else if (argument == "--machine") {
       if (!has_value) {
         if (error != nullptr) *error = "--machine needs a name";
@@ -1085,6 +1091,10 @@ std::uint64_t MacShell::visual_state_hash() const {
 }
 
 Status MacShell::initialize() {
+  if (const char* env_home = std::getenv("NEO_CSCP_X1_ROM_HOME");
+      env_home != nullptr && env_home[0] != '\0') {
+    home_folder_ = env_home;
+  }
   init_trace_.clear();
   step_count_ = 0;
   last_error_.clear();
@@ -1920,6 +1930,19 @@ Status MacShell::invoke_menu_command(const std::string& command,
     if (auto state_res = state_->handle_menu_command(command); state_res.has_value()) {
       return *state_res;
     }
+  }
+  if (command == "open_home_folder") {
+    // Mac-only shell command (TEM-0155): open the home folder in
+    // Finder. The concept stays in the Mac shell; the handler is
+    // wired by the host to NSWorkspace.
+    if (home_folder_.empty()) {
+      return Status{Status::Unavailable, "no home folder is resolved"};
+    }
+    if (open_folder_handler_ == nullptr) {
+      return Status{Status::Unavailable, "open-in-Finder is not wired"};
+    }
+    open_folder_handler_(home_folder_);
+    return Status{};
   }
   if (menu_actions_ == nullptr) {
     return Status{Status::Unavailable, "menu actions are not initialized"};

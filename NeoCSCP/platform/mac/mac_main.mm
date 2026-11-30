@@ -21,6 +21,8 @@
 #include "mac_menu_view.hpp"
 #include "mac_state.hpp"
 #include "mac_state_grid.hpp"
+#include "mac_home.hpp"
+#include "mac_home_appkit.hpp"
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
 
@@ -28,6 +30,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 
 @class MacHostDelegate;
@@ -565,6 +568,8 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
   auto host = std::unique_ptr<MacMainHost>(new MacMainHost());
   host->impl_->state.options = options;
   host->impl_->state.shell = std::move(*shell.value);
+  host->impl_->state.shell->set_open_folder_handler(
+      [](const std::string& path) { mac_open_folder_in_finder(path); });
   // The software window system of the host: the root object covers the
   // surface and the router captures and consumes the events of the machine.
   host->impl_->event_root = std::unique_ptr<neo::mac::WsObject>(new neo::mac::WsObject(
@@ -620,8 +625,20 @@ Status MacMainHost::initialize() {
   if (impl_->state.shell->media() == nullptr) {
     IMacVmMedia* vm_media = impl_->state.shell->vm_media();
     if (vm_media != nullptr && vm_media->media_port() != nullptr) {
+      MacMediaOptions media_options;
+      const std::string& home = impl_->state.shell->home_folder();
+      if (!home.empty()) {
+        // The floppy picker opens on the home's DISK folder
+        // (TEM-0155); the user can navigate elsewhere from there.
+        const std::string disk =
+            (home.back() == '/' ? home.substr(0, home.size() - 1) : home) + "/DISK";
+        std::error_code ec;
+        if (std::filesystem::is_directory(disk, ec)) {
+          media_options.initial_directory = disk;
+        }
+      }
       const Status media_ok = impl_->state.shell->enable_media(
-          vm_media->media_profile(), vm_media->media_port());
+          vm_media->media_profile(), vm_media->media_port(), media_options);
       if (!media_ok.ok()) return media_ok;
     } else if (impl_->state.shell->icons_wallpaper() == nullptr) {
       const Status icons_ok =
@@ -1366,6 +1383,36 @@ int main(int argc, char** argv) {
   if (!parsed.ok()) {
     std::fprintf(stderr, "mac_main: %s\n", error.c_str());
     return 2;
+  }
+  // Home folder resolution (TEM-0155). The launcher passes
+  // --home-ini; when the ini records a home that still exists it
+  // is used as-is, otherwise the first-run wizard asks. Until a
+  // home is chosen nothing else starts (the screen stays dark);
+  // cancelling the wizard quits.
+  if (!options.home_ini_path.empty()) {
+    std::string machine = options.machine;
+    if (machine.empty()) {
+      const std::string& ini = options.home_ini_path;
+      const std::size_t slash = ini.find_last_of('/');
+      std::string leaf = slash == std::string::npos ? ini : ini.substr(slash + 1);
+      if (leaf.size() > 4 && leaf.substr(leaf.size() - 4) == ".ini") {
+        leaf = leaf.substr(0, leaf.size() - 4);
+      }
+      machine = leaf;
+    }
+    const std::string user_home = neo::mac::mac_user_home_directory();
+    std::string home;
+    if (!neo::mac::mac_home_resolve(options.home_ini_path, &home)) {
+      std::string wizard_error;
+      if (!neo::mac::mac_home_run_wizard(options.home_ini_path, machine,
+                                         neo::mac::mac_main_bundle_path(),
+                                         user_home, &home, &wizard_error)) {
+        std::fprintf(stderr, "mac_main: no home folder was chosen: %s\n",
+                     wizard_error.c_str());
+        return 0;
+      }
+    }
+    setenv("NEO_CSCP_X1_ROM_HOME", home.c_str(), 1);
   }
   auto host = neo::mac::MacMainHost::create(options, &error);
   if (!host.status.ok() || !host.value.has_value()) {

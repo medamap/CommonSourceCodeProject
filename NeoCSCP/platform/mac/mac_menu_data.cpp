@@ -290,8 +290,16 @@ const int kMenuRootIndices[] = {
 } // namespace
 
 const std::vector<MacMenuNodeData>& mac_menu_nodes() {
-  static const std::vector<MacMenuNodeData> nodes(
-      std::begin(kMenuNodes), std::end(kMenuNodes));
+  static const std::vector<MacMenuNodeData> nodes = [] {
+    std::vector<MacMenuNodeData> all(std::begin(kMenuNodes), std::end(kMenuNodes));
+    // Mac-only shell command (TEM-0155): "Open Home Folder" at the
+    // bottom of the Control popup (node index 0). It is not part
+    // of the Android-derived table above; the shell handles the
+    // command itself.
+    all.push_back({"mac-menu-node:open-home-folder", "Open Home Folder",
+                   MacMenuNodeKind::Command, "open_home_folder", 0, 999, true});
+    return all;
+  }();
   return nodes;
 }
 

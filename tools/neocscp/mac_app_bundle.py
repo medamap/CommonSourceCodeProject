@@ -112,6 +112,8 @@ MAC_NEO_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/osd_screen.cpp",
     "NeoCSCP/platform/mac/software_surface.cpp",
     "NeoCSCP/platform/mac/mac_config.cpp",
+    "NeoCSCP/platform/mac/mac_home.cpp",
+    "NeoCSCP/platform/mac/mac_home_appkit.mm",
     "NeoCSCP/platform/mac/mac_vm.cpp",
     "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
     "NeoCSCP/platform/mac/mac_vm_x1.cpp",
@@ -369,6 +371,12 @@ def package_mac_app(
 
     # 2. Construct fresh .app bundle directory layout without disturbing bare binary.
     bundle_dir = out_dir / f"{app_base}.app"
+    # Guard (boss approved 2026-11-30): never let packaging recreate the
+    # standing app. With --out-dir <checkout>/NeoCSCP the rmtree below would
+    # delete the deployed bundle (measured in TEM-0139). Abort first.
+    standing_app = (root / "NeoCSCP" / bundle_dir.name).resolve()
+    if bundle_dir.resolve() == standing_app:
+        raise SystemExit(f"ABORT: package target is the standing app: {bundle_dir}")
     contents_dir = bundle_dir / "Contents"
     macos_dir = contents_dir / "MacOS"
     resources_dir = contents_dir / "Resources"

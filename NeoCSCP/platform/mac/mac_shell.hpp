@@ -50,6 +50,9 @@ struct MacShellOptions {
   std::string machine_config_dir;
   // Optional explicit `{machine}.ini` path overriding directory + machine name.
   std::string machine_config_path;
+  // Path of the home-resolution ini (TEM-0155), passed by the
+  // launcher. Empty disables home resolution (development runs).
+  std::string home_ini_path;
   // The machine the shell runs. Empty means the machine of the configuration.
   std::string machine;
   // The size of the window in pixels when the configuration names none and
@@ -190,6 +193,19 @@ class MacShell {
 
   // True when the initialization path ran to its end.
   bool initialized() const { return initialized_; }
+
+  // The resolved home folder of this launch (from the
+  // NEO_CSCP_X1_ROM_HOME environment the launcher / wizard set).
+  // Empty when no home was resolved.
+  const std::string& home_folder() const { return home_folder_; }
+
+  // Handler for the Mac-only "open the home folder in Finder"
+  // menu command. The host wires it to NSWorkspace; without a
+  // handler the command reports Unavailable.
+  using OpenFolderHandler = std::function<void(const std::string&)>;
+  void set_open_folder_handler(OpenFolderHandler handler) {
+    open_folder_handler_ = std::move(handler);
+  }
 
   // The steps of the initialization path that ran, in order.
   const std::vector<MacInitStep>& init_trace() const { return init_trace_; }
@@ -465,6 +481,8 @@ class MacShell {
   std::unique_ptr<MacMenuActionTarget> default_menu_target_;
   std::unique_ptr<IMacIconActionTarget> default_icon_target_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
+  std::string home_folder_;
+  OpenFolderHandler open_folder_handler_;
   std::unique_ptr<MacMediaController> media_;
   std::unique_ptr<MacStateController> state_;
   std::shared_ptr<GuiOverlayState> gui_overlay_;
