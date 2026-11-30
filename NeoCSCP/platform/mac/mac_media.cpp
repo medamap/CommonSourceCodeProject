@@ -594,6 +594,38 @@ bool MacMediaController::scroll(const MacScrollIntent& intent,
   return true;
 }
 
+void MacMediaController::follow_selection_scroll() {
+  if (!picker_.is_open()) return;
+  Rect vp = viewport_;
+  if (vp.width <= 0 || vp.height <= 0) {
+    vp = Rect{0, 0, 960, 640};
+  }
+  // Lay out with the current viewport first, so the scroll offset and the
+  // visible rows read below are the ones actually on screen (the layout
+  // clamps the scroll offset to the scrollable range).
+  picker_.layout_for_viewport(vp);
+  const std::vector<gui::MediaPickerRow>& entries = picker_.entries();
+  const std::size_t sel = picker_.selected_index();
+  if (sel >= entries.size()) return;
+  // The cancel row is pinned under the list and always visible: it never
+  // needs follow scrolling.
+  if (entries[sel].kind == gui::MediaPickerRowKind::Cancel) return;
+  // The number of scrollable rows on screen: visible_rows() also carries
+  // the pinned cancel row, so count every row except that one.
+  std::int32_t visible = 0;
+  for (const auto& row : picker_.visible_rows()) {
+    if (row.kind != gui::MediaPickerRowKind::Cancel) ++visible;
+  }
+  if (visible <= 0) return;
+  const std::int32_t offset = picker_.scroll_offset();
+  const std::int64_t target = static_cast<std::int64_t>(sel);
+  if (target < offset) {
+    picker_.scroll_lines(static_cast<std::int32_t>(target - offset));
+  } else if (target > offset + visible - 1) {
+    picker_.scroll_lines(static_cast<std::int32_t>(target - (offset + visible - 1)));
+  }
+}
+
 bool MacMediaController::key(const MacHostKeyEvent& event,
                              const std::string& object_id) {
   (void)object_id;
@@ -601,8 +633,10 @@ bool MacMediaController::key(const MacHostKeyEvent& event,
   if (event.phase != KeyPhase::Down) return true;
   if (event.native_code == kMacKeyUpArrow) {
     picker_.move_selection(-1);
+    follow_selection_scroll();
   } else if (event.native_code == kMacKeyDownArrow) {
     picker_.move_selection(1);
+    follow_selection_scroll();
   } else if (event.native_code == kMacKeyReturn || event.native_code == kMacKeyEnter) {
     (void)apply_picker_outcome(picker_.activate_selected());
   } else if (event.native_code == kMacKeyBackSpace) {

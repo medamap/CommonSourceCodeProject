@@ -220,6 +220,10 @@ class MacMediaController final : public IMacIconActionTarget,
                      std::shared_ptr<const gui::IFileSystemPort> fs,
                      const MacMediaOptions& options);
 
+  // Scrolls the picker list so the selected row stays visible after a
+  // keyboard selection move (TEM-0150).
+  void follow_selection_scroll();
+
   void record_event(MacMediaEvent::Kind event_kind,
                     media::MediaKind media_kind,
                     std::uint32_t slot,
