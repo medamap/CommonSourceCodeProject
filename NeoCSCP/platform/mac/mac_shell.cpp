@@ -1230,7 +1230,7 @@ Status MacShell::initialize() {
   surface_policy_.retina_scale = options_.backing_scale > 0 ? options_.backing_scale : 1u;
   filter_settings_ = FilterSettings{};
   filter_settings_.color_vision = to_string(MacColorVisionMode::C);
-  filter_settings_.sampling = Sampling::Nearest;
+  filter_settings_.sampling = display_filter();
   screen_config.apply_layout = true;
   screen_config.layout_policy = layout_policy_;
   screen_config.surface_policy = surface_policy_;
@@ -1268,7 +1268,14 @@ Status MacShell::initialize() {
   default_menu_target_.reset(new DefaultMenuActionTarget(this));
   if (menu_ != nullptr && menu_actions_ != nullptr) {
     MacMenuActions* actions = menu_actions_.get();
-    menu_->set_state_hook([actions](const std::string& command, bool* radio) {
+    menu_->set_state_hook([actions, this](const std::string& command, bool* radio) {
+      bool enabled = true;
+      bool checked = false;
+      bool hook_radio = false;
+      if (query_display_filter_state(command, &enabled, &checked, &hook_radio)) {
+        if (radio != nullptr) *radio = hook_radio;
+        return checked;
+      }
       if (radio != nullptr) *radio = actions->engine().is_radio(command);
       return actions->checked(command);
     });
@@ -1280,6 +1287,11 @@ Status MacShell::initialize() {
     menu_->set_item_kind_hook(
         [actions](const std::string& command, neo::mac::MacMenuItemKind* kind) {
           if (kind == nullptr) return false;
+          if (command == "display_filter_bilinear" ||
+              command == "display_filter_nearest") {
+            *kind = neo::mac::MacMenuItemKind::kRadio;
+            return true;
+          }
           const neo::MenuActionSpec* spec = actions->engine().find(command);
           if (spec == nullptr) return false;
           switch (spec->kind) {
@@ -1733,6 +1745,39 @@ Status MacShell::set_filter_settings(const FilterSettings& settings) {
   return Status{};
 }
 
+Status MacShell::set_display_filter(Sampling sampling) {
+  if (!initialized_) return invalid("the shell is not initialized");
+  FilterSettings next = filter_settings_;
+  next.sampling = sampling;
+  const Status applied = set_filter_settings(next);
+  if (!applied.ok()) return applied;
+  config_.display_filter =
+      sampling == Sampling::Bilinear ? "bilinear" : "nearest";
+  return save_shell_config();
+}
+
+bool MacShell::query_display_filter_state(const std::string& command,
+                                          bool* enabled, bool* checked,
+                                          bool* radio) const {
+  if (command == "display_filter_bilinear") {
+    if (enabled != nullptr) *enabled = display_filter_bilinear_supported();
+    if (checked != nullptr) {
+      *checked = effective_display_filter() == Sampling::Bilinear;
+    }
+    if (radio != nullptr) *radio = true;
+    return true;
+  }
+  if (command == "display_filter_nearest") {
+    if (enabled != nullptr) *enabled = true;
+    if (checked != nullptr) {
+      *checked = effective_display_filter() == Sampling::Nearest;
+    }
+    if (radio != nullptr) *radio = true;
+    return true;
+  }
+  return false;
+}
+
 Status MacShell::set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui) {
   if (!initialized_) return invalid("the shell is not initialized");
   FilterSettings next = filter_settings_;
@@ -1944,6 +1989,16 @@ Status MacShell::invoke_menu_command(const std::string& command,
     open_folder_handler_(home_folder_);
     return Status{};
   }
+  if (command == "display_filter_bilinear" ||
+      command == "display_filter_nearest") {
+    // The Filter radio group of the platform menu (TEM-0161). The
+    // shell owns the setting; the negotiation in the screen layer
+    // keeps the effective sampling at Nearest on a backend without
+    // the bilinear capability.
+    return set_display_filter(command == "display_filter_bilinear"
+                                  ? Sampling::Bilinear
+                                  : Sampling::Nearest);
+  }
   if (menu_actions_ == nullptr) {
     return Status{Status::Unavailable, "menu actions are not initialized"};
   }
@@ -2019,10 +2074,16 @@ void MacShell::refresh_menu_hooks() {
   MacStateController* raw_state = state_.get();
   MacMenuActions* raw_actions = menu_actions_.get();
   IMacVmConfig* raw_vm_config = vm_config_;
+  const MacShell* raw_shell = this;
   menu_->set_command_state_hook(
-      [raw_media, raw_state, raw_actions, raw_vm_config](
+      [raw_media, raw_state, raw_actions, raw_vm_config, raw_shell](
           const std::string& command, bool* enabled, bool* checked,
           bool* radio, std::optional<std::string>* dynamic_label) {
+        if (raw_shell != nullptr &&
+            raw_shell->query_display_filter_state(command, enabled, checked,
+                                                  radio)) {
+          return true;
+        }
         if (raw_media != nullptr &&
             raw_media->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
           return true;

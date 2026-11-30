@@ -301,16 +301,21 @@ bool MacMenuController::open_popup(const std::string& id) {
   if (kind == impl_->kinds.end()) return false;
   if (kind->second != neo::gui::MenuNodeKind::Popup) return false;
   // The path of the open submenus is a chain: the new submenu is opened
-  // under the one that is open.
-  std::vector<std::string> path;
-  for (const auto& open : open_path_) {
-    const auto children = impl_->children.find(open);
+  // under the one that is open, that is, under the deepest open popup.
+  // (The chain was once required to contain the new submenu under every
+  // open popup at once, which made any third level unopenable: a submenu
+  // is a child of its own parent only.  TEM-0161 corrects this so the
+  // platform menu's Display > Filter level, and the existing third
+  // levels such as Host > Screen > icon sizes, can open.)
+  if (!open_path_.empty()) {
+    const auto children = impl_->children.find(open_path_.back());
     if (children == impl_->children.end()) return false;
-    if (std::find(children->second.begin(), children->second.end(), id) == children->second.end()) {
+    if (std::find(children->second.begin(), children->second.end(), id) ==
+        children->second.end()) {
       return false;
     }
-    path.push_back(open);
   }
+  std::vector<std::string> path = open_path_;
   path.push_back(id);
   open_path_ = path;
   scroll_offset_ = 0;

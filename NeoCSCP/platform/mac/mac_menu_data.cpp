@@ -289,9 +289,39 @@ const int kMenuRootIndices[] = {
 
 } // namespace
 
+const char* mac_platform_menu_name() {
+#if defined(NEO_OLDMAC_BUILD)
+  return "OldMac";
+#else
+  return "Mac";
+#endif
+}
+
 const std::vector<MacMenuNodeData>& mac_menu_nodes() {
   static const std::vector<MacMenuNodeData> nodes = [] {
     std::vector<MacMenuNodeData> all(std::begin(kMenuNodes), std::end(kMenuNodes));
+    // The platform top level (TEM-0161): the data holds the placeholder
+    // "{platform}" and the display name is resolved by the platform build
+    // through mac_platform_menu_name().  The root sits last in the bar,
+    // after the machine and host groups.  Display > Filter is the first
+    // group; TEM-0158 adds Draw Method under the same Display group.
+    const std::int32_t platform_root = static_cast<std::int32_t>(all.size());
+    all.push_back({"mac-menu-node:platform-root", "{platform}",
+                   MacMenuNodeKind::Popup, "", -1, 12, true});
+    all.push_back({"mac-menu-node:platform-display", "Display",
+                   MacMenuNodeKind::Popup, "", platform_root, 0, true});
+    const std::int32_t filter_group = static_cast<std::int32_t>(all.size());
+    all.push_back({"mac-menu-node:platform-display-filter", "Filter",
+                   MacMenuNodeKind::Popup, "", platform_root + 1, 0, true});
+    all.push_back({"mac-menu-node:display-filter-bilinear", "Bilinear",
+                   MacMenuNodeKind::Command, "display_filter_bilinear",
+                   filter_group, 0, true});
+    all.push_back({"mac-menu-node:display-filter-nearest", "Nearest",
+                   MacMenuNodeKind::Command, "display_filter_nearest",
+                   filter_group, 1, true});
+    for (auto& node : all) {
+      if (node.label == "{platform}") node.label = mac_platform_menu_name();
+    }
     // Mac-only shell command (TEM-0155): "Open Home Folder" at the
     // bottom of the Control popup (node index 0). It is not part
     // of the Android-derived table above; the shell handles the
@@ -304,8 +334,13 @@ const std::vector<MacMenuNodeData>& mac_menu_nodes() {
 }
 
 const std::vector<int>& mac_menu_root_indices() {
-  static const std::vector<int> roots(
-      std::begin(kMenuRootIndices), std::end(kMenuRootIndices));
+  static const std::vector<int> roots = [] {
+    std::vector<int> all(std::begin(kMenuRootIndices), std::end(kMenuRootIndices));
+    // The platform root is the first node mac_menu_nodes() appends after
+    // the generated table (TEM-0161); it is the last root of the bar.
+    all.push_back(static_cast<int>(std::size(kMenuNodes)));
+    return all;
+  }();
   return roots;
 }
 

@@ -289,6 +289,33 @@ class MacShell {
   Status apply_menu_layout_config();
   Status set_surface_policy(const MacSurfacePolicy& policy);
   Status set_filter_settings(const FilterSettings& settings);
+  // The display filter of the platform menu (Mac > Display > Filter,
+  // TEM-0161): the requested sampling, its effective form after the
+  // negotiation with the backend capabilities, and whether the active
+  // backend can sample bilinear at all.  The request is persisted in
+  // the shell configuration; the menu and the mailbox share these.
+  Sampling display_filter() const {
+    return config_.display_filter == "nearest" ? Sampling::Nearest
+                                               : Sampling::Bilinear;
+  }
+  Sampling effective_display_filter() const {
+    return effective_filters().effective.sampling;
+  }
+  bool display_filter_bilinear_supported() const {
+    return screen_.backend_capabilities().bilinear;
+  }
+  std::string display_filter_name() const {
+    return display_filter() == Sampling::Bilinear ? "bilinear" : "nearest";
+  }
+  std::string display_filter_effective_name() const {
+    return effective_display_filter() == Sampling::Bilinear ? "bilinear"
+                                                            : "nearest";
+  }
+  Status set_display_filter(Sampling sampling);
+  // Answers the menu state (enabled / checked / radio) of the display
+  // filter commands; false for any other command.
+  bool query_display_filter_state(const std::string& command, bool* enabled,
+                                  bool* checked, bool* radio) const;
   Status set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui = false);
   void set_progress(bool visible, std::uint32_t percent);
   // Shows a short message over the canvas for a few seconds (TEM-0153),

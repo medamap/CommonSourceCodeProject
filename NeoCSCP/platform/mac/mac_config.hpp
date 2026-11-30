@@ -29,6 +29,11 @@ struct MacShellConfig {
   bool fullscreen = false;
   // Requested presentation backend ("auto", "metal", "coregraphics", "direct").
   std::string render_backend = "auto";
+  // The sampling of the display filter of the platform menu (Mac > Display
+  // > Filter): "bilinear" (the default) or "nearest".  The effective
+  // sampling falls back to nearest on a backend without the bilinear
+  // capability; the request itself is what is persisted here.
+  std::string display_filter = "bilinear";
   // True when the menu of the emulator is drawn on the surface.
   bool menu_enabled = true;
   // The path of the font file of the menu.  DotGothic16 is the font of the
@@ -45,6 +50,10 @@ struct MacShellConfig {
 // Accepts "auto", "metal", "coregraphics" (aliases: "cg", "quartz"),
 // and "direct" (aliases: "software", "cpu"), case-insensitively.
 bool normalize_mac_render_backend(const std::string& raw, std::string* canonical_out);
+
+// Normalizes and validates a display filter name.
+// Accepts "bilinear" and "nearest", case-insensitively.
+bool normalize_mac_display_filter(const std::string& raw, std::string* canonical_out);
 
 // Reads the configuration of the shell from `path`.
 //

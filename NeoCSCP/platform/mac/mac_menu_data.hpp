@@ -39,4 +39,10 @@ const std::vector<MacMenuNodeData>& mac_menu_nodes();
 // The indices of the roots of the menu: the display starts at them.
 const std::vector<int>& mac_menu_root_indices();
 
+// The display name of the platform top level of the menu.  The menu data
+// holds the placeholder "{platform}" for the root; the name is resolved
+// here, by the platform build: "Mac" for this build, "OldMac" for the
+// separate OldMac build (M15), so the data itself never embeds a name.
+const char* mac_platform_menu_name();
+
 } // namespace neo::mac

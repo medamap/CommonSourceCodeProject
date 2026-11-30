@@ -93,6 +93,19 @@ bool normalize_mac_render_backend(const std::string& raw, std::string* canonical
   return false;
 }
 
+bool normalize_mac_display_filter(const std::string& raw, std::string* canonical_out) {
+  std::string lower;
+  lower.reserve(raw.size());
+  for (const char c : raw) {
+    lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  }
+  if (lower == "bilinear" || lower == "nearest") {
+    if (canonical_out != nullptr) *canonical_out = lower;
+    return true;
+  }
+  return false;
+}
+
 Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
                               std::string* error) {
   if (config == nullptr) {
@@ -191,6 +204,13 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
         return {Status::InvalidArgument, "render_backend is invalid"};
       }
       config->render_backend = std::move(canonical);
+    } else if (key == "display_filter") {
+      std::string canonical;
+      if (!normalize_mac_display_filter(value, &canonical)) {
+        if (error != nullptr) *error = "display_filter is invalid: " + value;
+        return {Status::InvalidArgument, "display_filter is invalid"};
+      }
+      config->display_filter = std::move(canonical);
     }
     // The other keys belong to other parts of the port and are ignored here.
   }
@@ -252,6 +272,9 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   out << "fullscreen = " << (config.fullscreen ? "true" : "false") << "\n";
   if (!config.render_backend.empty() && config.render_backend != "auto") {
     out << "render_backend = " << config.render_backend << "\n";
+  }
+  if (!config.display_filter.empty() && config.display_filter != "bilinear") {
+    out << "display_filter = " << config.display_filter << "\n";
   }
   out << "menu_enabled = " << (config.menu_enabled ? "true" : "false") << "\n";
   if (!config.menu_font_path.empty()) {

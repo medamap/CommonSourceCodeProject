@@ -102,6 +102,8 @@ const ParamSpec kParamSpecs[] = {
      "Host audio output enable"},
     {"speed_mode", "shell", ParamValueType::String, true, false, false, 0, 0,
      "Stepper speed mode (real_time | full_speed)"},
+    {"display_filter", "shell", ParamValueType::String, true, true, false, 0, 0,
+     "Display filter sampling of the platform menu (bilinear | nearest)"},
 
     // Read-only identity / runtime metadata (explicitly denied on param.set)
     {"machine_id", "shell", ParamValueType::String, false, false, false, 0, 0,
@@ -114,6 +116,8 @@ const ParamSpec kParamSpecs[] = {
      "Total stepped VM frames (read-only)"},
     {"render_backend", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Active render presentation backend (Metal | CoreGraphics | Direct, read-only)"},
+    {"display_filter_effective", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Effective display filter sampling after backend negotiation (read-only)"},
     {"render_backend_requested", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Requested render backend (auto | metal | coregraphics | direct, read-only)"},
     {"render_backend_source", "shell", ParamValueType::String, false, false, false, 0, 0,
@@ -318,6 +322,16 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.found = true;
       return res;
     }
+    if (key == "display_filter") {
+      res.value = shell_->display_filter_name();
+      res.found = true;
+      return res;
+    }
+    if (key == "display_filter_effective") {
+      res.value = shell_->display_filter_effective_name();
+      res.found = true;
+      return res;
+    }
     if (key == "render_backend") {
       res.value = to_string(shell_->active_path());
       res.found = true;
@@ -396,6 +410,25 @@ class MacParameterPortAdapter final : public IParameterPort {
     }
     if (shell_ == nullptr) {
       res.status = Status{Status::Unavailable, "shell is not attached"};
+      return res;
+    }
+
+    if (key == "display_filter") {
+      std::string canonical;
+      if (!normalize_mac_display_filter(raw_value, &canonical)) {
+        res.status = Status{Status::InvalidArgument,
+                            "invalid display_filter (expected bilinear or nearest): " + raw_value};
+        return res;
+      }
+      const Status applied = shell_->set_display_filter(
+          canonical == "bilinear" ? Sampling::Bilinear : Sampling::Nearest);
+      if (!applied.ok()) {
+        res.status = applied;
+        return res;
+      }
+      res.applied = true;
+      res.persisted = true;
+      res.value = get_parameter(key).value;
       return res;
     }
 
