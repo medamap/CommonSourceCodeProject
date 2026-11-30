@@ -131,8 +131,9 @@ class IMediaFilePickerPort {
 struct MediaPickerMetrics {
   // The dimensions of the picker on the reference surface (960x640).  The
   // dimensions of another surface are these scaled by the scale of the
-  // viewport (see MediaFilePicker::scaled_metrics), so that the letters of
-  // the picker have the same size as the letters of the hierarchical menu.
+  // viewport (see MediaFilePicker::scaled_metrics).  The picker applies
+  // its own 0.75 factor on top of that scale (TEM-0164), independently of
+  // the letters of the hierarchical menu.
   std::int32_t header_height = 28;
   std::int32_t row_height = 24;
   std::int32_t footer_height = 28;

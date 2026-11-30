@@ -15,6 +15,12 @@ namespace {
 
 namespace stdfs = std::filesystem;
 
+// TEM-0164: the boss found the letters of the picker too large on the
+// real machine, so the picker scales its own derivation by 0.75.  The
+// factor lives here only: the menu keeps its own base multiplier
+// (TEM-0163) and the two do not follow each other.
+constexpr double kPickerScaleFactor = 0.75;
+
 // The clock of the double tap window (used when the host does not stamp the
 // pointer event).
 std::uint64_t steady_now_ms() {
@@ -158,7 +164,7 @@ Rect MediaFilePicker::panel_rect(const MediaPickerMetrics& metrics, const Rect& 
 }
 
 double MediaFilePicker::scale_for_viewport(const Rect& viewport) {
-  return neo::ui_scale_for_viewport(viewport);
+  return kPickerScaleFactor * neo::ui_scale_for_viewport(viewport);
 }
 
 MediaPickerMetrics MediaFilePicker::scaled_metrics(const MediaPickerMetrics& base,
