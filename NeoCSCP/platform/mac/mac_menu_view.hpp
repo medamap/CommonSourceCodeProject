@@ -344,6 +344,8 @@ class MacMenuController {
   CommandStateHook command_state_hook_;
   ItemKindHook item_kind_hook_;
   ClickHook click_hook_;
+  // Offset is in surface pixels; manual scrolling suspends selection follow.
+  bool follow_selection_ = true;
   mutable std::int32_t scroll_offset_ = 0;
   mutable std::vector<MacMenuRowInfo> rows_;
   mutable Rect panel_rect_{};

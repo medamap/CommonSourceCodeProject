@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -208,6 +209,7 @@ void MacMenuController::select(const std::string& id) {
   if (id.empty()) return;
   if (impl_->labels.find(id) == impl_->labels.end()) return;
   selected_id_ = id;
+  follow_selection_ = true;
 }
 
 std::vector<std::string> MacMenuController::current_level_ids() const {
@@ -259,6 +261,7 @@ void MacMenuController::move_selection(std::int32_t delta) {
   for (std::size_t step = 0; step < count; ++step) {
     if (!is_separator(level[index])) {
       selected_id_ = level[index];
+      follow_selection_ = true;
       return;
     }
     if (upwards) {
@@ -308,6 +311,7 @@ bool MacMenuController::open_popup(const std::string& id) {
   path.push_back(id);
   open_path_ = path;
   scroll_offset_ = 0;
+  follow_selection_ = true;
   return true;
 }
 
@@ -416,6 +420,7 @@ void MacMenuController::open_root() {
   open_path_.clear();
   selected_id_.clear();
   scroll_offset_ = 0;
+  follow_selection_ = true;
   visible_ = true;
 }
 
@@ -432,6 +437,7 @@ void MacMenuController::cancel() {
   open_path_.clear();
   selected_id_.clear();
   scroll_offset_ = 0;
+  follow_selection_ = true;
   visible_ = false;
 }
 
@@ -439,11 +445,20 @@ void MacMenuController::close_popup() {
   if (open_path_.empty()) return;
   open_path_.pop_back();
   scroll_offset_ = 0;
+  follow_selection_ = true;
 }
 
 void MacMenuController::scroll(std::int32_t lines) {
-  scroll_offset_ += lines;
-  if (scroll_offset_ < 0) scroll_offset_ = 0;
+  if (lines == 0) return;
+  // Scroll intents are in rows, whereas the menu's drawing offset is in
+  // surface pixels. Use the current scaled row height, like the picker
+  // when it lays out an offset expressed in rows.
+  const std::int64_t next = static_cast<std::int64_t>(scroll_offset_) +
+                            static_cast<std::int64_t>(lines) * metrics_.row_height;
+  scroll_offset_ = static_cast<std::int32_t>(std::clamp<std::int64_t>(
+      next, 0, std::numeric_limits<std::int32_t>::max()));
+  // Manual scrolling must not be pulled back to the selected row.
+  follow_selection_ = false;
 }
 
 std::string MacMenuController::breadcrumb() const {
@@ -642,9 +657,8 @@ Result<std::shared_ptr<const DrawList>> MacMenuController::draw(Generation gener
       static_cast<std::int64_t>(scroll_offset_) * metrics_.row_height / previous_row_height;
   std::int32_t offset =
       static_cast<std::int32_t>(std::min<std::int64_t>(resized_offset, max_offset));
-  // The scroll follows the selection: the selected row stays inside the
-  // panel, so the highlight of the keyboard is always seen.
-  if (!selected_id_.empty()) {
+  // A new selection resumes following after the user scrolls away from it.
+  if (follow_selection_ && !selected_id_.empty()) {
     for (std::size_t index = 0; index < level.size(); ++index) {
       if (level[index]->id != selected_id_) continue;
       const std::int64_t top = static_cast<std::int64_t>(index) * metrics_.row_height;
