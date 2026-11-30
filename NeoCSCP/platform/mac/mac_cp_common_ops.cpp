@@ -118,6 +118,10 @@ const ParamSpec kParamSpecs[] = {
      "Active render presentation backend (Metal | CoreGraphics | Direct, read-only)"},
     {"display_filter_effective", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Effective display filter sampling after backend negotiation (read-only)"},
+    {"draw_method", "shell", ParamValueType::String, true, true, false, 0, 0,
+     "Draw method request of the platform menu (auto | metal | coregraphics | direct)"},
+    {"draw_method_effective", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Active presentation backend in draw method terms (read-only)"},
     {"render_backend_requested", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Requested render backend (auto | metal | coregraphics | direct, read-only)"},
     {"render_backend_source", "shell", ParamValueType::String, false, false, false, 0, 0,
@@ -332,6 +336,16 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.found = true;
       return res;
     }
+    if (key == "draw_method") {
+      res.value = shell_->draw_method_request();
+      res.found = true;
+      return res;
+    }
+    if (key == "draw_method_effective") {
+      res.value = shell_->draw_method_active();
+      res.found = true;
+      return res;
+    }
     if (key == "render_backend") {
       res.value = to_string(shell_->active_path());
       res.found = true;
@@ -422,6 +436,22 @@ class MacParameterPortAdapter final : public IParameterPort {
       }
       const Status applied = shell_->set_display_filter(
           canonical == "bilinear" ? Sampling::Bilinear : Sampling::Nearest);
+      if (!applied.ok()) {
+        res.status = applied;
+        return res;
+      }
+      res.applied = true;
+      res.persisted = true;
+      res.value = get_parameter(key).value;
+      return res;
+    }
+
+    if (key == "draw_method") {
+      std::string lower = raw_value;
+      for (char& ch : lower) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      }
+      const Status applied = shell_->set_draw_method(lower);
       if (!applied.ok()) {
         res.status = applied;
         return res;

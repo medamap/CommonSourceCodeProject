@@ -4,6 +4,7 @@
 #include "mac_screenshot.hpp"
 #include "mac_state_grid.hpp"
 #include "mac_switch.hpp"
+#include "present_chain.hpp"
 #include "mac_toast.hpp"
 #include "mac_ui_scale.hpp"
 #include "osd_screen.hpp"
@@ -1276,6 +1277,11 @@ Status MacShell::initialize() {
         if (radio != nullptr) *radio = hook_radio;
         return checked;
       }
+      if (query_draw_method_state(command, &enabled, &checked, &hook_radio,
+                                  nullptr)) {
+        if (radio != nullptr) *radio = hook_radio;
+        return checked;
+      }
       if (radio != nullptr) *radio = actions->engine().is_radio(command);
       return actions->checked(command);
     });
@@ -1288,7 +1294,8 @@ Status MacShell::initialize() {
         [actions](const std::string& command, neo::mac::MacMenuItemKind* kind) {
           if (kind == nullptr) return false;
           if (command == "display_filter_bilinear" ||
-              command == "display_filter_nearest") {
+              command == "display_filter_nearest" ||
+              command.rfind("draw_method_", 0) == 0) {
             *kind = neo::mac::MacMenuItemKind::kRadio;
             return true;
           }
@@ -1745,6 +1752,119 @@ Status MacShell::set_filter_settings(const FilterSettings& settings) {
   return Status{};
 }
 
+namespace {
+
+// Menu terms of the Draw Method group (TEM-0158).
+bool draw_method_backend_of(const std::string& name, BackendId* id) {
+  if (name == "metal") { *id = BackendId::Metal; return true; }
+  if (name == "coregraphics") { *id = BackendId::CoreGraphicsQuartz; return true; }
+  if (name == "direct") { *id = BackendId::Direct; return true; }
+  if (name == "opengles30") { *id = BackendId::GLES31; return true; }
+  if (name == "opengles20") { *id = BackendId::GLES20; return true; }
+  return false;
+}
+
+std::string draw_method_active_label(PresentationPath path) {
+  switch (path) {
+    case PresentationPath::Metal: return "Metal";
+    case PresentationPath::CoreGraphics: return "CoreGraphics";
+    case PresentationPath::Direct: return "Direct";
+    default: return "Direct";
+  }
+}
+
+std::string draw_method_active_name(PresentationPath path) {
+  switch (path) {
+    case PresentationPath::Metal: return "metal";
+    case PresentationPath::CoreGraphics: return "coregraphics";
+    case PresentationPath::Direct: return "direct";
+    default: return "direct";
+  }
+}
+
+bool is_draw_method_command(const std::string& command, std::string* name) {
+  static const char* kNames[] = {"auto", "metal", "opengles30", "opengles20",
+                                 "coregraphics", "direct"};
+  for (const char* n : kNames) {
+    if (command == std::string("draw_method_") + n) {
+      if (name != nullptr) *name = n;
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+std::string MacShell::draw_method_active() const {
+  return draw_method_active_name(active_path());
+}
+
+bool MacShell::draw_method_available(const std::string& name) const {
+  if (name == "auto" || name == "direct") return true;
+  BackendId id;
+  if (!draw_method_backend_of(name, &id)) return false;
+  MacProbeProvider provider;
+  SurfaceMetrics metrics{};
+  metrics.width_px = window_width();
+  metrics.height_px = window_height();
+  const backend::BackendProbeReport report = provider.probe(id, metrics);
+  return report.compiled_in && report.runtime_api_available &&
+         report.surface_supported && !report.device_lost;
+}
+
+Status MacShell::set_draw_method(const std::string& name) {
+  std::string item;
+  if (!is_draw_method_command("draw_method_" + name, &item)) {
+    return Status{Status::InvalidArgument, "unknown draw method: " + name};
+  }
+  if (!initialized_ || chain_ == nullptr) {
+    return Status{Status::Unavailable, "the render chain is not initialized"};
+  }
+  Status switched;
+  if (name == "auto") {
+    switched = chain_->switch_auto();
+  } else {
+    if (!draw_method_available(name)) {
+      return Status{Status::Unsupported,
+                    "the draw method is not available on this machine: " + name};
+    }
+    BackendId id;
+    draw_method_backend_of(name, &id);
+    switched = chain_->switch_to(id);
+  }
+  if (!switched.ok()) return switched;
+  render_backend_requested_ = name;
+  render_backend_source_ = "menu";
+  config_.render_backend = name;
+  return save_shell_config();
+}
+
+bool MacShell::query_draw_method_state(
+    const std::string& command, bool* enabled, bool* checked, bool* radio,
+    std::optional<std::string>* dynamic_label) const {
+  std::string item;
+  if (!is_draw_method_command(command, &item)) return false;
+  if (enabled != nullptr) *enabled = draw_method_available(item);
+  if (radio != nullptr) *radio = true;
+  if (checked != nullptr) {
+    if (render_backend_requested_ == "auto") {
+      *checked = item == "auto";
+    } else {
+      *checked = item == draw_method_active();
+    }
+  }
+  if (dynamic_label != nullptr && item == "auto") {
+    if (render_backend_requested_ == "auto") {
+      *dynamic_label =
+          "Auto (" + draw_method_active_label(active_path()) + ")";
+    } else {
+      dynamic_label->reset();
+    }
+  }
+  return true;
+}
+
 Status MacShell::set_display_filter(Sampling sampling) {
   if (!initialized_) return invalid("the shell is not initialized");
   FilterSettings next = filter_settings_;
@@ -1999,6 +2119,15 @@ Status MacShell::invoke_menu_command(const std::string& command,
                                   ? Sampling::Bilinear
                                   : Sampling::Nearest);
   }
+  {
+    std::string draw_name;
+    if (is_draw_method_command(command, &draw_name)) {
+      // The Draw Method radio group of the platform menu (TEM-0158).
+      // The switch runs through the render switch, so the emulation
+      // continues on the new backend without a restart.
+      return set_draw_method(draw_name);
+    }
+  }
   if (menu_actions_ == nullptr) {
     return Status{Status::Unavailable, "menu actions are not initialized"};
   }
@@ -2082,6 +2211,11 @@ void MacShell::refresh_menu_hooks() {
         if (raw_shell != nullptr &&
             raw_shell->query_display_filter_state(command, enabled, checked,
                                                   radio)) {
+          return true;
+        }
+        if (raw_shell != nullptr &&
+            raw_shell->query_draw_method_state(command, enabled, checked,
+                                               radio, dynamic_label)) {
           return true;
         }
         if (raw_media != nullptr &&

@@ -319,6 +319,31 @@ const std::vector<MacMenuNodeData>& mac_menu_nodes() {
     all.push_back({"mac-menu-node:display-filter-nearest", "Nearest",
                    MacMenuNodeKind::Command, "display_filter_nearest",
                    filter_group, 1, true});
+    // Draw Method (TEM-0158): the second group under Display, a radio
+    // group over the presentation backends. While Auto is the request,
+    // the Auto row's label gains the active backend in parentheses
+    // through the dynamic label of the command state hook.
+    const std::int32_t draw_group = static_cast<std::int32_t>(all.size());
+    all.push_back({"mac-menu-node:platform-display-draw-method", "Draw Method",
+                   MacMenuNodeKind::Popup, "", platform_root + 1, 1, true});
+    all.push_back({"mac-menu-node:draw-method-auto", "Auto",
+                   MacMenuNodeKind::Command, "draw_method_auto", draw_group, 0,
+                   true});
+    all.push_back({"mac-menu-node:draw-method-metal", "Metal",
+                   MacMenuNodeKind::Command, "draw_method_metal", draw_group, 1,
+                   true});
+    all.push_back({"mac-menu-node:draw-method-opengles30", "OpenGLES30",
+                   MacMenuNodeKind::Command, "draw_method_opengles30",
+                   draw_group, 2, true});
+    all.push_back({"mac-menu-node:draw-method-opengles20", "OpenGLES20",
+                   MacMenuNodeKind::Command, "draw_method_opengles20",
+                   draw_group, 3, true});
+    all.push_back({"mac-menu-node:draw-method-coregraphics", "CoreGraphics",
+                   MacMenuNodeKind::Command, "draw_method_coregraphics",
+                   draw_group, 4, true});
+    all.push_back({"mac-menu-node:draw-method-direct", "Direct",
+                   MacMenuNodeKind::Command, "draw_method_direct", draw_group,
+                   5, true});
     for (auto& node : all) {
       if (node.label == "{platform}") node.label = mac_platform_menu_name();
     }

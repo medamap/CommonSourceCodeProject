@@ -316,6 +316,19 @@ class MacShell {
   // filter commands; false for any other command.
   bool query_display_filter_state(const std::string& command, bool* enabled,
                                   bool* checked, bool* radio) const;
+
+  // Draw Method of the platform menu (TEM-0158): the request in menu
+  // terms (auto | metal | opengles30 | opengles20 | coregraphics |
+  // direct), the active backend in config terms, and runtime switching
+  // through the render switch. The request is kept even when a switch
+  // falls back; the radio check follows the active backend.
+  std::string draw_method_request() const { return render_backend_requested_; }
+  std::string draw_method_active() const;
+  bool draw_method_available(const std::string& name) const;
+  Status set_draw_method(const std::string& name);
+  bool query_draw_method_state(const std::string& command, bool* enabled,
+                               bool* checked, bool* radio,
+                               std::optional<std::string>* dynamic_label) const;
   Status set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui = false);
   void set_progress(bool visible, std::uint32_t percent);
   // Shows a short message over the canvas for a few seconds (TEM-0153),
