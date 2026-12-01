@@ -614,7 +614,9 @@ def build_iconset(
     return entries
 
 
-def assemble_icns_with_iconutil(iconset_dir: Path, icns_out: Path) -> None:
+def assemble_icns_with_iconutil(
+    iconset_dir: Path, icns_out: Path, native_size: Optional[int] = None
+) -> None:
     """Assemble the ICNS container with Apple's iconutil (canonical chunk layout).
 
     iconutil writes the 16x16/32x32 1x slots as raw ic04/ic05 and every larger
@@ -632,6 +634,71 @@ def assemble_icns_with_iconutil(iconset_dir: Path, icns_out: Path) -> None:
             f"iconutil failed (exit {proc.returncode}): {proc.stdout.strip()}\n"
             f"{proc.stderr.strip()}"
         )
+    _repair_iconutil_raw_chunk_tail(iconset_dir, icns_out, native_size)
+
+
+_RAW_ARGB_SLOT_BY_TAG = {b"ic04": "icon_16x16.png", b"ic05": "icon_32x32.png"}
+
+
+def _expanded_slot_mismatches(
+    iconset_dir: Path, icns_out: Path, slots: Sequence[str]
+) -> List[str]:
+    """Expand icns_out with iconutil and list slots that differ from the iconset input."""
+    with tempfile.TemporaryDirectory(prefix="icns-expand-", dir=icns_out.parent) as tmp:
+        expanded = Path(tmp) / "expanded.iconset"
+        proc = subprocess.run(
+            ["iconutil", "-c", "iconset", str(icns_out), "--out", str(expanded)],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"iconutil -c iconset failed: {proc.stdout.strip()}\n{proc.stderr.strip()}"
+            )
+        bad: List[str] = []
+        for slot in slots:
+            src = iconset_dir / slot
+            dst = expanded / slot
+            if not src.exists() or not dst.exists():
+                continue
+            if _decode_png_rgba(src.read_bytes()) != _decode_png_rgba(dst.read_bytes()):
+                bad.append(slot)
+        return bad
+
+
+def _repair_iconutil_raw_chunk_tail(
+    iconset_dir: Path, icns_out: Path, native_size: Optional[int] = None
+) -> None:
+    """Work around iconutil's own ARGB decoder dropping the last byte of a raw chunk.
+
+    The raw ic04/ic05 payload iconutil writes is a valid ARGB/RLE stream (an
+    independent decoder and ImageIO reproduce every pixel), but ``iconutil -c
+    iconset`` consumes one byte too few, so the last pixel(s) of the B plane
+    expand as 0 when the stream ends exactly at the last data byte.  One
+    trailing pad byte on the affected chunk (ignored by ImageIO) removes it.
+    Only chunks whose expansion actually differs are touched; the result is
+    re-checked and a persisting mismatch is an error.
+    """
+    slots = [
+        slot
+        for slot in sorted(_RAW_ARGB_SLOT_BY_TAG.values())
+        if native_size is None or slot == f"icon_{native_size}x{native_size}.png"
+    ]
+    if not slots:
+        return
+    bad = _expanded_slot_mismatches(iconset_dir, icns_out, slots)
+    if not bad:
+        return
+    chunks = parse_icns_chunks(icns_out.read_bytes())
+    body = b""
+    for tag, payload in chunks:
+        if _RAW_ARGB_SLOT_BY_TAG.get(tag) in bad and payload[:4] == b"ARGB":
+            payload = payload + b"\x00"
+        body += tag + struct.pack(">I", 8 + len(payload)) + payload
+    icns_out.write_bytes(b"icns" + struct.pack(">I", 8 + len(body)) + body)
+    still = _expanded_slot_mismatches(iconset_dir, icns_out, slots)
+    if still:
+        raise RuntimeError(f"iconutil expansion still differs after tail repair: {still}")
 
 
 def parse_icns_chunks(icns_bytes: bytes) -> List[Tuple[bytes, bytes]]:
@@ -878,7 +945,7 @@ def convert_machine_icon(
 
         iconset_dir = work / f"{machine}.iconset"
         iconset_entries = build_iconset(reference_png, iconset_dir, native_size, sizes)
-        assemble_icns_with_iconutil(iconset_dir, icns_out)
+        assemble_icns_with_iconutil(iconset_dir, icns_out, native_size)
 
         if png_out is not None:
             png_out.parent.mkdir(parents=True, exist_ok=True)
