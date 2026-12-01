@@ -378,6 +378,25 @@ neo::Status write_mac_menu_config_filtered(const std::string& path,
     written.push_back(entry);
   }
 
+  // Explicit marker keys: written unconditionally with the same
+  // replace-or-add flow as the field loop.
+  const std::vector<Entry> markers{
+    { "Screen", "ScreenTopMarginSet", config.screen_top_margin_set ? "1" : "0" },
+    { "Screen", "ScreenBottomMarginSet", config.screen_bottom_margin_set ? "1" : "0" },
+  };
+  for (const Entry& marker : markers) {
+    bool replaced = false;
+    for (Entry& existing : entries) {
+      if (existing.section != marker.section) continue;
+      if (existing.key != marker.key) continue;
+      existing.value = marker.value;
+      replaced = true;
+      break;
+    }
+    if (replaced) continue;
+    written.push_back(marker);
+  }
+
   std::ofstream file(path, std::ios::trunc);
   if (!file.is_open()) {
     return neo::Status{neo::Status::Unavailable, "the configuration file cannot be written: " + path};
