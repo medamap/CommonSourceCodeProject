@@ -284,6 +284,30 @@ neo::Status read_mac_menu_config_filtered(const std::string& path,
   const std::vector<Entry> entries = read_entries(path, &exists);
   if (!exists) return neo::Status{};
   MacMenuConfigPort port(config);
+  port.set_loading(true);
+  bool top_set = false;
+  bool bottom_set = false;
+  for (const Entry& entry : entries) {
+    if (entry.section != "Screen") continue;
+    if (entry.key != "ScreenTopMarginSet" && entry.key != "ScreenBottomMarginSet") continue;
+    std::int32_t marker = 0;
+    try {
+      std::size_t parsed = 0;
+      const long number = std::stol(entry.value, &parsed);
+      if (parsed != entry.value.size()) {
+        if (entry.key == "ScreenTopMarginSet") top_set = false;
+        else bottom_set = false;
+        continue;
+      }
+      marker = static_cast<std::int32_t>(number);
+    } catch (const std::exception&) {
+      if (entry.key == "ScreenTopMarginSet") top_set = false;
+      else bottom_set = false;
+      continue;
+    }
+    if (entry.key == "ScreenTopMarginSet") top_set = marker != 0;
+    else bottom_set = marker != 0;
+  }
   for (const Entry& entry : entries) {
     const FieldEntry* field = field_of_key(entry.section, entry.key);
     if (field == nullptr) continue;
@@ -305,6 +329,17 @@ neo::Status read_mac_menu_config_filtered(const std::string& path,
       return neo::Status{neo::Status::InvalidArgument,
                          "the configuration has no such field: " + std::string(field->field)};
     }
+  }
+  const MacMenuConfig defaults;
+  config->screen_top_margin_set = top_set;
+  if (!top_set) {
+    if (config->screen_top_margin == 0) config->screen_top_margin = defaults.screen_top_margin;
+    else config->screen_top_margin_set = true;
+  }
+  config->screen_bottom_margin_set = bottom_set;
+  if (!bottom_set) {
+    if (config->screen_bottom_margin == 0) config->screen_bottom_margin = defaults.screen_bottom_margin;
+    else config->screen_bottom_margin_set = true;
   }
   return neo::Status{};
 }
