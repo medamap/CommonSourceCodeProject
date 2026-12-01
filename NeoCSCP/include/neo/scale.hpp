@@ -8,16 +8,19 @@
 // the media picker, the letters of both) by the ratio of the surface to the
 // reference.
 //
-// The formula and the constants live here so that every part of the port
-// derives its dimensions from one source.  The menu (TEM-0136) and the media
-// picker (TEM-0142) share this source, so the letters of the picker have the
-// same size as the letters of the hierarchical menu.
+// This header is the single source of the ratio of a surface to the reference
+// surface, and of the derivation for the media picker (TEM-0142), which still
+// reads this header.
 //
-// The base multiplier raises the letters of the reference surface above the
-// size of the font atlas (the atlas of DotGothic16 is 16 pixels, so the
-// letters of the reference surface are 24 pixels).  The multiplier is a
-// constant of this header: TEM-0140 raises it from 1.5 to 2.0, and both the
-// menu and the picker follow it because both read it here.
+// The shared base multiplier below stays at 1.5 (the atlas of DotGothic16 is
+// 16 pixels, so the letters derived from this header on the reference surface
+// are 24 pixels).  TEM-0140 did not raise this shared multiplier.
+//
+// The letters of the Mac menu do not use this shared base multiplier: the Mac
+// port applies its own base multiplier, kMacBaseGlyphScale in
+// platform/mac/mac_ui_scale.hpp (introduced in TEM-0140 and revised in
+// TEM-0163).  That constant is authoritative for the Mac menu letters, so its
+// numeric value is deliberately not duplicated here.
 
 #include "types.hpp"
 
