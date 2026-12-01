@@ -291,13 +291,18 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     // Menu is visible (modal: consume pointer events so clicks do not leak underneath).
     if (event.phase != neo::mac::MacPointerPhase::Down) return true;
 
-    // TEM-0151: the STATE LOAD thumbnail grid sits beside the panel
-    // while a Load State row is selected.  A tap on a cell follows the
-    // grammar of a tap on a row: the first tap selects the slot, a
-    // second tap within the timeout (or a native double-click) loads
-    // it.  A cell of an empty slot only selects, like its disabled row.
-    if (const int slot = state_grid_slot_at(event.x, event.y); slot >= 0) {
-      const std::string wanted = "ID_LOAD_STATE" + std::to_string(slot);
+    // TEM-0184: the STATE thumbnail grid sits beside the panel while
+    // a Save State / Load State page is open.  A tap on a cell follows
+    // the grammar of a tap on a row: the first tap selects the slot, a
+    // second tap within the timeout (or a native double-click) activates
+    // it.  A cell of an empty slot only selects (LOAD) or selects and
+    // can activate like its enabled row (SAVE), like its row.
+    MacStateMenuAction page_action = MacStateMenuAction::Save;
+    const int slot = state_grid_slot_at(event.x, event.y, &page_action);
+    if (slot >= 0) {
+      const std::string wanted =
+          (page_action == MacStateMenuAction::Load ? "ID_LOAD_STATE" : "ID_SAVE_STATE") +
+          std::to_string(slot);
       for (const neo::mac::MacMenuRowInfo& row : menu_->rows()) {
         if (menu_->command_of(row.id) != wanted) continue;
         const std::uint64_t now_ms = event_time_ms(event);
@@ -443,17 +448,27 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
         std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
   }
 
-  // The slot of the STATE LOAD thumbnail grid under a point, or -1
+  // The slot of the STATE thumbnail grid under a point, or -1
   // when the grid is not up or the point is outside every cell.  The
-  // grid is up while a Load State row is selected; its geometry is the
-  // one the overlay draws (mac_state_grid.hpp), laid out from the
-  // panel of the menu's last draw.
-  int state_grid_slot_at(std::int32_t x, std::int32_t y) const {
-    const auto parsed = neo::mac::parse_state_menu_command(
-        menu_->command_of(menu_->selected_id()));
-    if (!parsed.has_value() || parsed->action != neo::mac::MacStateMenuAction::Load) {
-      return -1;
+  // grid is up while a Save State / Load State page is open; the page
+  // action is the action of the first command in the current level
+  // that parses as a state menu command, matching the draw side.  The
+  // geometry is the one the overlay draws (mac_state_grid.hpp), laid
+  // out from the panel of the menu's last draw.
+  int state_grid_slot_at(std::int32_t x, std::int32_t y,
+                         MacStateMenuAction* out_action) const {
+    MacStateMenuAction page_action = MacStateMenuAction::Save;
+    bool found = false;
+    for (const auto& id : menu_->current_level_ids()) {
+      const auto parsed = neo::mac::parse_state_menu_command(menu_->command_of(id));
+      if (parsed.has_value()) {
+        page_action = parsed->action;
+        found = true;
+        break;
+      }
     }
+    if (!found) return -1;
+    if (out_action != nullptr) *out_action = page_action;
     const neo::Rect panel = menu_->last_panel_rect();
     if (panel.width <= 0 || panel.height <= 0) return -1;
     const neo::mac::StateGridLayout grid =
