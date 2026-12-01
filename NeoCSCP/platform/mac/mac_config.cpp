@@ -1,6 +1,7 @@
 #include "mac_config.hpp"
 
 #include <cctype>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -122,19 +123,24 @@ bool normalize_mac_display_filter(const std::string& raw, std::string* canonical
   return false;
 }
 
-Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
-                              std::string* error) {
-  if (config == nullptr) {
-    return {Status::InvalidArgument, "the shell configuration is missing"};
-  }
-  if (path.empty()) return Status{};
+// The path of the legacy shell configuration file (mac_shell.ini) that sits
+// next to `path`.  The shell settings used to live in that file of their own;
+// they now live in the [mac] section of the machine ini (boss decision
+// 2026-12-01: every setting belongs in {machine}.ini).  Returns an empty
+// string when `path` itself names the legacy file.
+std::string legacy_shell_config_path(const std::string& path) {
+  const std::size_t slash = path.find_last_of('/');
+  const std::string leaf =
+      slash == std::string::npos ? path : path.substr(slash + 1);
+  if (leaf == "mac_shell.ini") return std::string();
+  if (slash == std::string::npos) return "mac_shell.ini";
+  return path.substr(0, slash + 1) + "mac_shell.ini";
+}
 
-  std::ifstream file(path);
-  if (!file.is_open()) {
-    if (error != nullptr) *error = "the configuration file cannot be read: " + path;
-    return {Status::InvalidArgument, "the configuration file cannot be read"};
-  }
-
+// Parses the [mac] section of an ini stream into `config`.  *saw_shell_key is
+// set when at least one key of the section was present in the stream.
+Status parse_shell_config(std::istream& file, MacShellConfig* config,
+                          std::string* error, bool* saw_shell_key) {
   std::string section;
   std::string line;
   std::size_t line_number = 0;
@@ -170,6 +176,7 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
     }
     const std::string key = trim(text.substr(0, separator));
     const std::string value = trim(text.substr(separator + 1));
+    if (saw_shell_key != nullptr) *saw_shell_key = true;
     if (key == "machine") {
       config->machine = value;
     } else if (key == "window_width") {
@@ -238,6 +245,45 @@ Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
     // The other keys belong to other parts of the port and are ignored here.
   }
   config->has_window_position = (seen_x && seen_y);
+  return Status{};
+}
+
+Status load_mac_shell_config(const std::string& path, MacShellConfig* config,
+                              std::string* error) {
+  if (config == nullptr) {
+    return {Status::InvalidArgument, "the shell configuration is missing"};
+  }
+  if (path.empty()) return Status{};
+
+  bool saw_shell_key = false;
+  bool target_read = false;
+  {
+    std::ifstream file(path);
+    if (file.is_open()) {
+      target_read = true;
+      const Status parsed = parse_shell_config(file, config, error, &saw_shell_key);
+      if (!parsed.ok()) return parsed;
+    }
+  }
+  if (!saw_shell_key) {
+    // Migration: the target file (the machine ini) holds no shell settings
+    // yet, so fall back to the legacy mac_shell.ini next to it, if any.
+    const std::string legacy = legacy_shell_config_path(path);
+    if (!legacy.empty()) {
+      std::ifstream file(legacy);
+      if (file.is_open()) {
+        bool legacy_saw = false;
+        const Status parsed =
+            parse_shell_config(file, config, error, &legacy_saw);
+        if (!parsed.ok()) return parsed;
+        return Status{};
+      }
+    }
+  }
+  if (!target_read) {
+    if (error != nullptr) *error = "the configuration file cannot be read: " + path;
+    return {Status::InvalidArgument, "the configuration file cannot be read"};
+  }
   return Status{};
 }
 
@@ -318,6 +364,11 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
     if (error != nullptr) *error = "failed writing configuration file: " + path;
     return {Status::InvalidArgument, "failed writing configuration file"};
   }
+  out.close();
+  // The settings now live in the target file (the machine ini): remove the
+  // legacy mac_shell.ini so the two files cannot drift apart again.
+  const std::string legacy = legacy_shell_config_path(path);
+  if (!legacy.empty()) std::remove(legacy.c_str());
   return Status{};
 }
 

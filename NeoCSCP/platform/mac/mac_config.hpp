@@ -13,8 +13,14 @@ namespace neo::mac {
 // runs and the size of the window it opens. The configuration of the
 // emulator is loaded by the config module of the core and is not read here.
 //
-// The file is an ini file: "[section]" lines and "key = value" lines. The
-// keys of the section "mac" are read, the other sections are ignored.
+// The settings live in the [mac] section of the machine ini
+// (config/{machine}.ini), alongside the configuration of the emulator
+// (boss decision 2026-12-01: every setting changed from the menu belongs
+// in {machine}.ini). The file is an ini file: "[section]" lines and
+// "key = value" lines. The keys of the section "mac" are read, the other
+// sections are ignored. A legacy mac_shell.ini next to the machine ini is
+// still read when the machine ini holds no [mac] keys yet, and is removed
+// on the first save into the machine ini.
 struct MacShellConfig {
   // The machine the shell runs.
   std::string machine;
