@@ -3,6 +3,14 @@
 Keeps the bare executable build path intact for fixtures and tests while
 producing a proper macOS .app bundle whose CFBundleIconFile and .icns resource
 are mechanically derived from src/res/{machine}.rc (IDI_ICON1 -> .ico).
+
+The production shape of the x1turbo app is Universal 2 (TEM-0169): one
+distribution artifact that carries both an x86_64 slice (minimum macOS 10.15)
+and an arm64 slice (minimum macOS 11.0).  The build procedure is
+build_x1turbo_universal2(): per-slice compile with the slice's own
+MACOSX_DEPLOYMENT_TARGET -> lipo -create -> codesign -> mechanical slice
+verification (lipo -info for the fat header, otool LC_BUILD_VERSION /
+LC_VERSION_MIN_MACOSX for the per-slice minimum OS).
 """
 
 from __future__ import annotations
@@ -10,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -18,7 +27,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path, PureWindowsPath
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -166,11 +175,24 @@ MAC_FRAMEWORKS: Sequence[str] = (
     "-framework", "AudioToolbox",
 )
 
+# Universal 2 slices of the x1turbo app (TEM-0169, boss decision 2026-12-01:
+# one distribution artifact, x86_64 minimum macOS 10.15, arm64 minimum 11.0).
+# The x86_64 floor is std::filesystem (introduced in macOS 10.15); 10.14 does
+# not compile (measured in TEM-0157).
+UNIVERSAL2_SLICES: Sequence[tuple] = (
+    ("x86_64", "10.15"),
+    ("arm64", "11.0"),
+)
 
-def _run_checked(cmd: Sequence[str], log_lines: Optional[List[str]] = None) -> None:
+
+def _run_checked(
+    cmd: Sequence[str],
+    log_lines: Optional[List[str]] = None,
+    env: Optional[Dict[str, str]] = None,
+) -> None:
     if log_lines is not None:
         log_lines.append("+ " + " ".join(cmd))
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if log_lines is not None:
         if proc.stdout:
             log_lines.append(proc.stdout.rstrip())
@@ -181,6 +203,24 @@ def _run_checked(cmd: Sequence[str], log_lines: Optional[List[str]] = None) -> N
             f"command failed (rc={proc.returncode}): {' '.join(cmd)}\n"
             f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
         )
+
+
+def _target_flags(arch: Optional[str], min_macos: Optional[str]) -> List[str]:
+    """Compile flags and environment for one Universal 2 slice."""
+    flags: List[str] = []
+    if arch:
+        flags += ["-arch", arch]
+    if min_macos:
+        flags += [f"-mmacosx-version-min={min_macos}"]
+    return flags
+
+
+def _target_env(min_macos: Optional[str]) -> Optional[Dict[str, str]]:
+    if not min_macos:
+        return None
+    env = dict(os.environ)
+    env["MACOSX_DEPLOYMENT_TARGET"] = min_macos
+    return env
 
 
 def resolve_device_name(machine: str, root: Path) -> str:
@@ -235,12 +275,22 @@ def compile_x1turbo_bare(
     bare_out: Path,
     log_out: Optional[Path] = None,
     reuse_objects: bool = False,
+    arch: Optional[str] = None,
+    min_macos: Optional[str] = None,
 ) -> Dict[str, object]:
-    """Compile production x1turbo bare executable (no test seams, generated config)."""
+    """Compile production x1turbo bare executable (no test seams, generated config).
+
+    ``arch``/``min_macos`` select one Universal 2 slice: the slice's own
+    ``MACOSX_DEPLOYMENT_TARGET`` is applied to every compile and link step
+    (TEM-0169).
+    """
     obj_dir.mkdir(parents=True, exist_ok=True)
     bare_out.parent.mkdir(parents=True, exist_ok=True)
 
-    cxxflags = ["-std=c++17", "-Wall", "-Wextra", "-Werror"]
+    target_flags = _target_flags(arch, min_macos)
+    env = _target_env(min_macos)
+
+    cxxflags = ["-std=c++17", "-Wall", "-Wextra", "-Werror", *target_flags]
     objcxxflags = cxxflags + ["-fobjc-arc", "-fobjc-exceptions"]
     neo_includes = [
         "-INeoCSCP/include",
@@ -251,6 +301,7 @@ def compile_x1turbo_bare(
     core_common = [
         "-std=c++17",
         "-Wno-register",
+        *target_flags,
         "-D_X1TURBO=1",
         "-D_ftprintf=fprintf",
         "-DNEO_MAC_GENERATED_CONFIG=1",
@@ -270,6 +321,7 @@ def compile_x1turbo_bare(
         "NeoCSCP/platform/mac/compat/include/neo_mac_core_config.h",
     ]
     core_bridge_extra = [
+        *target_flags,
         "-D_X1TURBO=1",
         "-DNEO_MAC_GENERATED_CONFIG=1",
         "-INeoCSCP/src/wasm/x1turbo/src",
@@ -284,7 +336,7 @@ def compile_x1turbo_bare(
         if reuse_objects and out_obj.is_file():
             log_lines.append(f"# reuse {out_obj.as_posix()}")
         else:
-            _run_checked(cmd + ["-o", str(out_obj)], log_lines)
+            _run_checked(cmd + ["-o", str(out_obj)], log_lines, env=env)
         link_objs.append(str(out_obj))
 
     gen_cfg_obj = obj_dir / "generated_config.o"
@@ -321,6 +373,7 @@ def compile_x1turbo_bare(
                         str(no_entry_obj),
                     ],
                     log_lines,
+                    env=env,
                 )
             entry_obj = obj_dir / "mac_main_entry.o"
             compile_one(["clang++", *objcxxflags, *neo_includes, "-c", src], entry_obj)
@@ -331,6 +384,7 @@ def compile_x1turbo_bare(
     _run_checked(
         ["clang++", *objcxxflags, *link_objs, *MAC_FRAMEWORKS, "-o", str(bare_out)],
         log_lines,
+        env=env,
     )
 
     if log_out is not None:
@@ -342,6 +396,8 @@ def compile_x1turbo_bare(
         "bare_binary_sha256": sha256_file(bare_out),
         "obj_dir": obj_dir.as_posix(),
         "object_count": len(link_objs),
+        "arch": arch,
+        "min_macos": min_macos,
     }
 
 
@@ -357,8 +413,16 @@ def package_mac_app(
     build_version: str = "1",
     png_out: Optional[Path] = None,
     manifest_out: Optional[Path] = None,
+    launcher_binary: Optional[Path] = None,
 ) -> Dict[str, object]:
-    """Create a macOS .app bundle from an existing bare executable and {machine}.rc icon."""
+    """Create a macOS .app bundle from an existing bare executable and {machine}.rc icon.
+
+    ``launcher_binary`` installs the resident-app launcher (compiled from
+    ``datastore/neocscp_launcher.c``) as the bundle's main executable and keeps
+    the app binary next to it as ``{exec_name}-real``: LaunchServices refuses to
+    start a bundle whose main executable is not a Mach-O, and the launcher is
+    what passes ``--machine`` / ``--config`` / ``--home-ini`` to the app.
+    """
     if not binary.is_file():
         raise FileNotFoundError(f"bare executable not found: {binary}")
 
@@ -391,8 +455,21 @@ def package_mac_app(
     resources_dir.mkdir(parents=True, exist_ok=True)
 
     # 3. Copy bare executable into Contents/MacOS/{exec_name} (keep bare binary intact).
+    #    With a launcher, the launcher becomes the bundle's main executable
+    #    (LaunchServices needs a Mach-O there) and the app binary is installed
+    #    next to it as {exec_name}-real, which is what the launcher execs.
     bundle_exec = macos_dir / exec_name
-    shutil.copy2(binary, bundle_exec)
+    app_exec = bundle_exec
+    if launcher_binary is not None:
+        if not launcher_binary.is_file():
+            raise FileNotFoundError(f"launcher binary not found: {launcher_binary}")
+        app_exec = macos_dir / f"{exec_name}-real"
+        shutil.copy2(binary, app_exec)
+        mode = app_exec.stat().st_mode
+        app_exec.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        shutil.copy2(launcher_binary, bundle_exec)
+    else:
+        shutil.copy2(binary, bundle_exec)
     mode = bundle_exec.stat().st_mode
     bundle_exec.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
@@ -452,7 +529,8 @@ def package_mac_app(
 
     bare_sha = sha256_file(binary)
     bundle_exec_sha = sha256_file(bundle_exec)
-    if bare_sha != bundle_exec_sha:
+    app_exec_sha = sha256_file(app_exec)
+    if launcher_binary is None and bare_sha != bundle_exec_sha:
         raise RuntimeError("bundle executable SHA-256 differs from bare executable")
 
     manifest: Dict[str, object] = {
@@ -467,6 +545,9 @@ def package_mac_app(
             "path": bundle_dir.as_posix(),
             "executable_path": bundle_exec.as_posix(),
             "executable_sha256": bundle_exec_sha,
+            "app_executable_path": app_exec.as_posix(),
+            "app_executable_sha256": app_exec_sha,
+            "launcher_binary": launcher_binary.as_posix() if launcher_binary else None,
             "info_plist_path": info_plist_path.as_posix(),
             "info_plist_sha256": sha256_file(info_plist_path),
             "pkginfo_path": pkginfo_path.as_posix(),
@@ -488,6 +569,441 @@ def package_mac_app(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
     return manifest
+
+
+def _lipo_info(path: Path) -> Dict[str, object]:
+    """Return the fat-header arch list of a Mach-O file."""
+    proc = subprocess.run(
+        ["lipo", "-info", str(path)], capture_output=True, text=True
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"lipo -info failed for {path}: {proc.stdout.strip()} {proc.stderr.strip()}"
+        )
+    text = proc.stdout.strip()
+    archs: List[str] = []
+    if "Architectures in the fat file" in text:
+        archs = text.split("are:")[-1].split()
+    elif "Non-fat file" in text:
+        archs = [text.split("is architecture:")[-1].strip()]
+    return {"output": text, "architectures": archs}
+
+
+def _otool_min_versions(path: Path, archs: Sequence[str]) -> Dict[str, Dict[str, object]]:
+    """Read the minimum OS of every slice of a (fat) Mach-O via otool.
+
+    LC_BUILD_VERSION carries ``minos``; older toolchains emit
+    LC_VERSION_MIN_MACOSX with ``version`` instead.
+    """
+    result: Dict[str, Dict[str, object]] = {}
+    for arch in archs:
+        proc = subprocess.run(
+            ["otool", "-arch", arch, "-l", str(path)],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"otool -arch {arch} -l failed for {path}: "
+                f"{proc.stdout.strip()} {proc.stderr.strip()}"
+            )
+        entry: Dict[str, object] = {"load_command": None, "min_version": None, "sdk": None}
+        lines = proc.stdout.splitlines()
+        for index, line in enumerate(lines):
+            if "LC_BUILD_VERSION" in line:
+                entry["load_command"] = "LC_BUILD_VERSION"
+                for follow in lines[index + 1 : index + 6]:
+                    stripped = follow.strip()
+                    if stripped.startswith("minos "):
+                        entry["min_version"] = stripped.split()[1]
+                    elif stripped.startswith("sdk "):
+                        entry["sdk"] = stripped.split()[1]
+                break
+            if "LC_VERSION_MIN_MACOSX" in line:
+                entry["load_command"] = "LC_VERSION_MIN_MACOSX"
+                for follow in lines[index + 1 : index + 4]:
+                    stripped = follow.strip()
+                    if stripped.startswith("version "):
+                        entry["min_version"] = stripped.split()[1]
+                break
+        result[arch] = entry
+    return result
+
+
+def verify_universal2_binary(
+    path: Path,
+    expected: Sequence[tuple] = UNIVERSAL2_SLICES,
+    work_dir: Optional[Path] = None,
+) -> Dict[str, object]:
+    """Mechanically verify that a Mach-O is a fat binary with the expected slices.
+
+    Checks (TEM-0169):
+      1. ``lipo -info`` reports a fat file carrying every expected architecture;
+      2. per slice, ``otool`` reports the expected minimum macOS version
+         (LC_BUILD_VERSION ``minos`` or LC_VERSION_MIN_MACOSX ``version``).
+    """
+    if not path.is_file():
+        raise FileNotFoundError(f"binary not found: {path}")
+    info = _lipo_info(path)
+    archs: List[str] = list(info["architectures"])
+    expected_archs = [arch for arch, _ in expected]
+    missing = [arch for arch in expected_archs if arch not in archs]
+    if missing:
+        raise RuntimeError(
+            f"{path}: not a Universal 2 binary, missing architectures {missing} "
+            f"(lipo -info: {info['output']})"
+        )
+    if len(archs) < 2:
+        raise RuntimeError(f"{path}: expected a fat binary, got {info['output']}")
+    min_versions = _otool_min_versions(path, expected_archs)
+    mismatches: List[str] = []
+    slices: Dict[str, Dict[str, object]] = {}
+    for arch, expected_min in expected:
+        entry = min_versions[arch]
+        slices[arch] = {
+            "expected_min_macos": expected_min,
+            "observed_min_macos": entry["min_version"],
+            "load_command": entry["load_command"],
+            "sdk": entry["sdk"],
+        }
+        observed = entry["min_version"]
+        if observed is None:
+            mismatches.append(f"{arch}: no minimum OS version found")
+        elif _version_key(str(observed)) != _version_key(expected_min):
+            mismatches.append(f"{arch}: min OS {observed} != expected {expected_min}")
+    if mismatches:
+        raise RuntimeError(f"{path}: slice verification failed: {mismatches}")
+    return {
+        "binary": path.as_posix(),
+        "sha256": sha256_file(path),
+        "fat": True,
+        "lipo_info": info["output"],
+        "architectures": archs,
+        "slices": slices,
+        "verified": True,
+    }
+
+
+def _version_key(version: str) -> tuple:
+    parts = []
+    for chunk in version.split("."):
+        try:
+            parts.append(int(chunk))
+        except ValueError:
+            parts.append(0)
+    while len(parts) < 2:
+        parts.append(0)
+    return tuple(parts)
+
+
+def codesign_app_bundle(
+    bundle_dir: Path,
+    identity: Optional[str] = None,
+    entitlements: Optional[Path] = None,
+) -> Dict[str, object]:
+    """Sign a .app bundle (ad-hoc by default) and report the resulting signature.
+
+    Ad-hoc signing (``-s -``) keeps the bundle runnable on the build machine
+    without a Developer ID; the standing app was already ad-hoc signed.
+    Nested Mach-O files (the app binary next to the launcher) are signed first
+    so the bundle seal records their code directory.
+    """
+    if not bundle_dir.is_dir():
+        raise FileNotFoundError(f"bundle not found: {bundle_dir}")
+    sign_id = identity or "-"
+    contents_dir = bundle_dir / "Contents"
+    macos_dir = contents_dir / "MacOS"
+    main_executable = ""
+    info_plist_path = contents_dir / "Info.plist"
+    if info_plist_path.is_file():
+        with info_plist_path.open("rb") as fp:
+            main_executable = str(plistlib.load(fp).get("CFBundleExecutable", ""))
+    nested_signed: List[str] = []
+    if macos_dir.is_dir():
+        for candidate in sorted(macos_dir.iterdir()):
+            if not candidate.is_file() or candidate.name == main_executable:
+                continue
+            if candidate.read_bytes()[:4] not in (
+                b"\xcf\xfa\xed\xfe",
+                b"\xce\xfa\xed\xfe",
+                b"\xca\xfe\xba\xbe",
+            ):
+                continue
+            nested = subprocess.run(
+                ["codesign", "--force", "--sign", sign_id, "--timestamp=none", str(candidate)],
+                capture_output=True,
+                text=True,
+            )
+            if nested.returncode != 0:
+                raise RuntimeError(
+                    f"codesign failed for {candidate}: "
+                    f"{nested.stdout.strip()} {nested.stderr.strip()}"
+                )
+            nested_signed.append(candidate.name)
+    sign_args = ["codesign", "--force", "--sign", sign_id]
+    if entitlements is not None:
+        sign_args += ["--entitlements", str(entitlements)]
+    sign_args += ["--timestamp=none", str(bundle_dir)]
+    proc = subprocess.run(sign_args, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"codesign failed for {bundle_dir}: {proc.stdout.strip()} {proc.stderr.strip()}"
+        )
+    verify = subprocess.run(
+        ["codesign", "--verify", "--deep", "--strict", str(bundle_dir)],
+        capture_output=True,
+        text=True,
+    )
+    if verify.returncode != 0:
+        raise RuntimeError(
+            f"codesign --verify failed for {bundle_dir}: "
+            f"{verify.stdout.strip()} {verify.stderr.strip()}"
+        )
+    detail = subprocess.run(
+        ["codesign", "-dv", "--verbose=2", str(bundle_dir)],
+        capture_output=True,
+        text=True,
+    )
+    return {
+        "bundle": bundle_dir.as_posix(),
+        "identity": sign_id,
+        "nested_signed": nested_signed,
+        "verified": True,
+        "detail": detail.stderr.strip(),
+    }
+
+
+def build_x1turbo_universal2(
+    out_dir: Path,
+    obj_dir: Optional[Path] = None,
+    rc_dir: Path = Path("src/res"),
+    app_name: str = "x1turbo",
+    executable_name: str = "x1turbo",
+    bundle_id: str = "jp.neocscp.mac.x1turbo",
+    log_dir: Optional[Path] = None,
+    manifest_out: Optional[Path] = None,
+    png_out: Optional[Path] = None,
+    launcher_source: Optional[Path] = None,
+    sign: bool = True,
+    reuse_objects: bool = False,
+) -> Dict[str, object]:
+    """Build the x1turbo app as Universal 2 and verify every slice.
+
+    Steps (TEM-0169):
+      1. compile+link each slice on its own (x86_64 -> min macOS 10.15,
+         arm64 -> min macOS 11.0);
+      2. ``lipo -create`` the two slice binaries into one fat executable;
+      3. package the .app bundle;
+      4. sign it;
+      5. mechanically verify the fat header and the per-slice minimum OS.
+    """
+    out_dir = Path(out_dir)
+    obj_dir = Path(obj_dir) if obj_dir is not None else (out_dir / "obj")
+    log_dir = Path(log_dir) if log_dir is not None else (out_dir / "logs")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    slice_records: List[Dict[str, object]] = []
+    slice_binaries: List[Path] = []
+    for arch, min_macos in UNIVERSAL2_SLICES:
+        slice_out = out_dir / "slices" / f"{executable_name}-{arch}"
+        info = compile_x1turbo_bare(
+            obj_dir=obj_dir / arch,
+            bare_out=slice_out,
+            log_out=log_dir / f"compile-{arch}.log",
+            reuse_objects=reuse_objects,
+            arch=arch,
+            min_macos=min_macos,
+        )
+        slice_binaries.append(slice_out)
+        slice_records.append(
+            {
+                "arch": arch,
+                "min_macos": min_macos,
+                "path": slice_out.as_posix(),
+                "sha256": info["bare_binary_sha256"],
+            }
+        )
+
+    fat_binary = out_dir / "bin" / executable_name
+    fat_binary.parent.mkdir(parents=True, exist_ok=True)
+    _run_checked(
+        [
+            "lipo",
+            "-create",
+            *[str(path) for path in slice_binaries],
+            "-output",
+            str(fat_binary),
+        ]
+    )
+    fat_info = _lipo_info(fat_binary)
+
+    launcher_binary: Optional[Path] = None
+    launcher_slices: List[Dict[str, object]] = []
+    if launcher_source is not None:
+        launcher_source = Path(launcher_source)
+        if not launcher_source.is_file():
+            raise FileNotFoundError(f"launcher source not found: {launcher_source}")
+        launcher_slice_bins: List[Path] = []
+        for arch, min_macos in UNIVERSAL2_SLICES:
+            slice_out = out_dir / "slices" / f"launcher-{arch}"
+            slice_out.parent.mkdir(parents=True, exist_ok=True)
+            _run_checked(
+                [
+                    "clang",
+                    "-O2",
+                    "-arch",
+                    arch,
+                    f"-mmacosx-version-min={min_macos}",
+                    str(launcher_source),
+                    "-o",
+                    str(slice_out),
+                ]
+            )
+            launcher_slice_bins.append(slice_out)
+            launcher_slices.append(
+                {"arch": arch, "min_macos": min_macos, "path": slice_out.as_posix()}
+            )
+        launcher_binary = out_dir / "bin" / f"{executable_name}-launcher"
+        launcher_binary.parent.mkdir(parents=True, exist_ok=True)
+        _run_checked(
+            [
+                "lipo",
+                "-create",
+                *[str(path) for path in launcher_slice_bins],
+                "-output",
+                str(launcher_binary),
+            ]
+        )
+
+    manifest = package_mac_app(
+        machine="x1turbo",
+        binary=fat_binary,
+        out_dir=out_dir,
+        rc_dir=rc_dir,
+        app_name=app_name,
+        executable_name=executable_name,
+        bundle_id=bundle_id,
+        png_out=Path(png_out) if png_out else None,
+        manifest_out=None,
+        launcher_binary=launcher_binary,
+    )
+
+    bundle_dir = out_dir / f"{app_name}.app"
+    sign_record: Optional[Dict[str, object]] = None
+    if sign:
+        sign_record = codesign_app_bundle(bundle_dir)
+
+    bundle_exec = bundle_dir / "Contents" / "MacOS" / executable_name
+    app_exec = bundle_dir / "Contents" / "MacOS" / f"{executable_name}-real"
+    verification = verify_universal2_binary(app_exec, UNIVERSAL2_SLICES)
+    launcher_verification: Optional[Dict[str, object]] = None
+    if launcher_binary is not None:
+        launcher_verification = verify_universal2_binary(
+            launcher_binary, UNIVERSAL2_SLICES
+        )
+
+    record: Dict[str, object] = {
+        "schema": "neocscp-mac-universal2/1",
+        "machine": "x1turbo",
+        "slices": slice_records,
+        "fat_binary": {
+            "path": fat_binary.as_posix(),
+            "sha256": sha256_file(fat_binary),
+            "lipo_info": fat_info["output"],
+            "architectures": fat_info["architectures"],
+        },
+        "bundle": manifest["bundle"],
+        "codesign": sign_record,
+        "verification": verification,
+        "launcher_slices": launcher_slices,
+        "launcher_verification": launcher_verification,
+    }
+    if manifest_out is not None:
+        manifest_out = Path(manifest_out)
+        manifest_out.parent.mkdir(parents=True, exist_ok=True)
+        manifest_out.write_text(
+            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+    return record
+
+
+def deploy_app_bundle(
+    bundle_dir: Path,
+    dest_app: Path,
+    executable_name: str = "x1turbo",
+) -> Dict[str, object]:
+    """Install a verified .app bundle as the standing (resident) application.
+
+    The bundle is built elsewhere (a scratch out-dir) and only installed here,
+    so the standing app is never the target of a package run: the historical
+    accident (TEM-0139) was packaging straight into ``<checkout>/NeoCSCP``,
+    where the bundle is rebuilt in place and a failure leaves nothing behind.
+
+    The destination must live inside the checkout (the standing app is
+    ``<checkout>/NeoCSCP/x1turbo.app``; ``/Applications/NeoCSCP/SHARP
+    X1turbo.app`` is a symlink to it), so this never writes outside it.
+    """
+    bundle_dir = Path(bundle_dir)
+    dest_app = Path(dest_app)
+    root = Path(__file__).resolve().parents[2]
+    if not bundle_dir.is_dir():
+        raise FileNotFoundError(f"bundle not found: {bundle_dir}")
+    dest_resolved = dest_app.resolve()
+    try:
+        dest_resolved.relative_to(root.resolve())
+    except ValueError:
+        raise SystemExit(
+            f"ABORT: deployment target must live inside the checkout: {dest_app}"
+        )
+
+    app_exec = bundle_dir / "Contents" / "MacOS" / f"{executable_name}-real"
+    launcher_exec = bundle_dir / "Contents" / "MacOS" / executable_name
+    verification = verify_universal2_binary(app_exec, UNIVERSAL2_SLICES)
+    launcher_verification = verify_universal2_binary(launcher_exec, UNIVERSAL2_SLICES)
+    codesign_app_bundle(bundle_dir)
+
+    dest_app.parent.mkdir(parents=True, exist_ok=True)
+    stage = dest_app.parent / f".{dest_app.name}.deploy-stage"
+    backup = dest_app.parent / f".{dest_app.name}.deploy-backup"
+    for path in (stage, backup):
+        if path.exists():
+            shutil.rmtree(path)
+    shutil.copytree(bundle_dir, stage, symlinks=True)
+    replaced = False
+    try:
+        if dest_app.exists():
+            dest_app.rename(backup)
+        stage.rename(dest_app)
+        replaced = True
+    finally:
+        if not replaced and backup.exists():
+            backup.rename(dest_app)
+        if stage.exists():
+            shutil.rmtree(stage)
+    if backup.exists():
+        shutil.rmtree(backup)
+
+    installed_app = dest_app / "Contents" / "MacOS" / f"{executable_name}-real"
+    installed_launcher = dest_app / "Contents" / "MacOS" / executable_name
+    installed_verification = verify_universal2_binary(installed_app, UNIVERSAL2_SLICES)
+    installed_launcher_verification = verify_universal2_binary(
+        installed_launcher, UNIVERSAL2_SLICES
+    )
+    codesign_app_bundle(dest_app)
+
+    return {
+        "installed": dest_app.as_posix(),
+        "source_bundle": bundle_dir.as_posix(),
+        "app_executable": installed_app.as_posix(),
+        "app_executable_sha256": sha256_file(installed_app),
+        "launcher_executable": installed_launcher.as_posix(),
+        "launcher_executable_sha256": sha256_file(installed_launcher),
+        "verification": installed_verification,
+        "launcher_verification": installed_launcher_verification,
+        "source_verification": verification,
+        "source_launcher_verification": launcher_verification,
+    }
 
 
 def _main(argv: Optional[Sequence[str]] = None) -> int:
@@ -522,6 +1038,37 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     p_bld.add_argument("--compile-log", default=None)
     p_bld.add_argument("--png-out", default=None)
     p_bld.add_argument("--manifest-out", default=None)
+
+    p_u2 = sub.add_parser(
+        "build-x1turbo-universal2",
+        help="Build the x1turbo app as Universal 2 (x86_64 min 10.15 + arm64 min 11.0)",
+    )
+    p_u2.add_argument("--out-dir", required=True)
+    p_u2.add_argument("--obj-dir", default=None)
+    p_u2.add_argument("--rc-dir", default="src/res")
+    p_u2.add_argument("--app-name", default="x1turbo")
+    p_u2.add_argument("--bundle-id", default="jp.neocscp.mac.x1turbo")
+    p_u2.add_argument("--launcher-source", default=None)
+    p_u2.add_argument("--reuse-objects", action="store_true")
+    p_u2.add_argument("--no-sign", action="store_true")
+    p_u2.add_argument("--png-out", default=None)
+    p_u2.add_argument("--manifest-out", default=None)
+
+    p_ver = sub.add_parser(
+        "verify-universal2",
+        help="Verify that a Mach-O is a fat binary with the expected per-slice minimum OS",
+    )
+    p_ver.add_argument("--binary", required=True)
+    p_ver.add_argument("--json", action="store_true")
+
+    p_dep = sub.add_parser(
+        "deploy",
+        help="Install a verified Universal 2 bundle as the standing resident app",
+    )
+    p_dep.add_argument("--bundle", required=True)
+    p_dep.add_argument("--dest", required=True)
+    p_dep.add_argument("--executable-name", default="x1turbo")
+    p_dep.add_argument("--manifest-out", default=None)
 
     args = parser.parse_args(argv)
     if args.cmd == "package":
@@ -578,6 +1125,69 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             f"BUILT_APP {b['path']} + BARE {compile_info['bare_binary']} "
             f"(CFBundleIconFile={b['CFBundleIconFile']})"
         )
+        return 0
+
+    if args.cmd == "build-x1turbo-universal2":
+        record = build_x1turbo_universal2(
+            out_dir=Path(args.out_dir),
+            obj_dir=Path(args.obj_dir) if args.obj_dir else None,
+            rc_dir=Path(args.rc_dir),
+            app_name=args.app_name,
+            executable_name="x1turbo",
+            bundle_id=args.bundle_id,
+            launcher_source=Path(args.launcher_source) if args.launcher_source else None,
+            reuse_objects=args.reuse_objects,
+            sign=not args.no_sign,
+            png_out=Path(args.png_out) if args.png_out else None,
+            manifest_out=Path(args.manifest_out) if args.manifest_out else None,
+        )
+        fat = record["fat_binary"]
+        ver = record["verification"]
+        slices = " ".join(
+            f"{arch}={entry['observed_min_macos']}"
+            for arch, entry in ver["slices"].items()
+        )
+        print(
+            f"BUILT_UNIVERSAL2 {record['bundle']['path']} "
+            f"archs={fat['lipo_info']} slices[{slices}] "
+            f"sha256={fat['sha256'][:16]}"
+        )
+        return 0
+
+    if args.cmd == "verify-universal2":
+        result = verify_universal2_binary(Path(args.binary), UNIVERSAL2_SLICES)
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            slices = " ".join(
+                f"{arch}={entry['observed_min_macos']}"
+                for arch, entry in result["slices"].items()
+            )
+            print(f"VERIFIED_UNIVERSAL2 {result['binary']} {result['lipo_info']} [{slices}]")
+        return 0
+
+    if args.cmd == "deploy":
+        record = deploy_app_bundle(
+            bundle_dir=Path(args.bundle),
+            dest_app=Path(args.dest),
+            executable_name=args.executable_name,
+        )
+        ver = record["verification"]
+        slices = " ".join(
+            f"{arch}={entry['observed_min_macos']}"
+            for arch, entry in ver["slices"].items()
+        )
+        print(
+            f"DEPLOYED {record['installed']} "
+            f"archs={ver['lipo_info']} slices[{slices}] "
+            f"sha256={record['app_executable_sha256'][:16]}"
+        )
+        if args.manifest_out:
+            manifest_out = Path(args.manifest_out)
+            manifest_out.parent.mkdir(parents=True, exist_ok=True)
+            manifest_out.write_text(
+                json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
         return 0
 
     return 2
