@@ -47,8 +47,12 @@ struct MacMenuConfig {
   // The margin of the top of the screen, in pixels (Android initial value: 90,
   // matching kDefaultTopMarginPx in mac_layout.hpp and android_main.cpp:1557).
   std::int32_t screen_top_margin = 90;
-  // The margin of the bottom of the screen, in pixels.
-  std::int32_t screen_bottom_margin = 0;
+  // The margin of the bottom of the screen, in pixels (Android initial value: 60).
+  std::int32_t screen_bottom_margin = 60;
+  // True when the top margin of the screen was explicitly specified by the user (via the menu / mailbox path) or the file carried an explicit marker.
+  bool screen_top_margin_set = false;
+  // True when the bottom margin of the screen was explicitly specified by the user (via the menu / mailbox path) or the file carried an explicit marker.
+  bool screen_bottom_margin_set = false;
   // The size of the icons of the system of the screen: the index of the
   // member of the radio group.
   std::int32_t screen_vertical_system_iconsize = 6;
