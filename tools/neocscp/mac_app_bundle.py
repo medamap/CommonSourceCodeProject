@@ -116,6 +116,8 @@ MAC_NEO_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/mac_locale_appkit.mm",
     "NeoCSCP/platform/mac/mac_strings.cpp",
     "NeoCSCP/platform/mac/mac_home_appkit.mm",
+    "NeoCSCP/platform/mac/mac_home_assets.cpp",
+    "NeoCSCP/platform/mac/mac_assets_appkit.mm",
     "NeoCSCP/platform/mac/mac_vm.cpp",
     "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
     "NeoCSCP/platform/mac/mac_vm_x1.cpp",
@@ -403,6 +405,12 @@ def package_mac_app(
         png_out=png_out,
         manifest_out=None,
     )
+
+    # 4.5. Copy the home-assets tool into Resources (TEM-0173): the
+    # shell runs it when the home misses its IPL ROM or fonts.
+    assets_tool = root / "tools" / "neocscp" / "home_assets" / "neocscp_home_assets.py"
+    if assets_tool.is_file():
+        shutil.copy2(assets_tool, resources_dir / "neocscp_home_assets.py")
 
     # 5. Write Contents/Info.plist with CFBundleIconFile pointing to {icon_stem}.
     info_plist_data = {

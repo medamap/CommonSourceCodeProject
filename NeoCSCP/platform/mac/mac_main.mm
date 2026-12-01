@@ -23,6 +23,7 @@
 #include "mac_state_grid.hpp"
 #include "mac_home.hpp"
 #include "mac_home_appkit.hpp"
+#include "mac_assets_appkit.hpp"
 #include "mac_strings.hpp"
 #include "mac_locale_appkit.hpp"
 #include "osd_input.hpp"
@@ -1391,6 +1392,8 @@ int main(int argc, char** argv) {
   // is used as-is, otherwise the first-run wizard asks. Until a
   // home is chosen nothing else starts (the screen stays dark);
   // cancelling the wizard quits.
+  std::string resolved_home;
+  std::string resolved_machine;
   if (!options.home_ini_path.empty()) {
     std::string machine = options.machine;
     if (machine.empty()) {
@@ -1420,6 +1423,35 @@ int main(int argc, char** argv) {
       }
     }
     setenv("NEO_CSCP_X1_ROM_HOME", home.c_str(), 1);
+    resolved_home = home;
+    resolved_machine = machine;
+  }
+  // Missing-assets check (TEM-0173).  With a home known, the machine
+  // needs its IPL ROM and fonts in the home's CommonSourceCodeProject
+  // folder; when some are missing the user is offered the compatible
+  // set as a download, and declining (or a download that still
+  // leaves the set incomplete) quits here, before any window opens.
+  {
+    std::string assets_home = resolved_home;
+    if (assets_home.empty()) {
+      if (const char* env_home = std::getenv("NEO_CSCP_X1_ROM_HOME");
+          env_home != nullptr && env_home[0] != '\0') {
+        assets_home = env_home;
+      }
+    }
+    if (!assets_home.empty()) {
+      std::string assets_machine = resolved_machine;
+      if (assets_machine.empty()) assets_machine = "x1turbo";
+      const std::string assets_locale = neo::mac::mac_resolve_ui_locale(
+          neo::mac::mac_system_preferred_language(), "system");
+      std::string assets_error;
+      if (!neo::mac::mac_assets_ensure(assets_home, assets_machine,
+                                       assets_locale, &assets_error)) {
+        std::fprintf(stderr, "mac_main: required files are missing: %s\n",
+                     assets_error.c_str());
+        return 0;
+      }
+    }
   }
   auto host = neo::mac::MacMainHost::create(options, &error);
   if (!host.status.ok() || !host.value.has_value()) {

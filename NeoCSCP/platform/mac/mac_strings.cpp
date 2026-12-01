@@ -56,6 +56,23 @@ const UiString kUiStrings[] = {
      "NeoCSCPにはROMファイルとディスクのためのホームフォルダが"
      "必要なので、終了します。もう一度起動して選んでください。"},
     {"wizard.must.ok", "OK", "OK"},
+    {"assets.ask.title", "Some required files are missing",
+     "必要なファイルが足りません"},
+    {"assets.ask.info",
+     "NeoCSCP needs these files in {folder}:\n\n{files}\n\n"
+     "Download the compatible ROM and fonts now?",
+     "次のファイルを {folder} に置く必要があります:\n\n{files}\n\n"
+     "互換ROM/FONTをダウンロードしますか？"},
+    {"assets.ask.download", "Download", "ダウンロードする"},
+    {"assets.ask.cancel", "Cancel", "キャンセル"},
+    {"assets.progress.title", "Downloading", "ダウンロード中"},
+    {"assets.progress.info", "Downloading the compatible ROM and fonts...",
+     "互換ROM/FONTをダウンロードしています..."},
+    {"assets.need.title", "Required files", "必要なファイル"},
+    {"assets.need.info",
+     "Put these files in {folder} and start again:\n\n{files}",
+     "次のファイルを {folder} に入れて、もう一度起動してください:\n\n{files}"},
+    {"assets.need.ok", "OK", "OK"},
 };
 
 // The Japanese labels of the menu, keyed by the English label.

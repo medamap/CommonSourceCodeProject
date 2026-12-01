@@ -23,14 +23,18 @@ mv "$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo" \
    "$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo-real"
 clang -O2 -o "$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo" datastore/neocscp_launcher.c \
   || { echo "RESULT: FAIL (launcher build)"; exit 1; }
-cp NeoCSCP/config/mac_shell.ini "$WORK/apptree/config/"
+cp NeoCSCP/config/x1turbo.ini "$WORK/apptree/config/"
 ln -s "$ROOT/persistent" "$WORK/persistent"
 LAUNCHER="$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo"
 INI="$WORK/apptree/x1turbo.ini"
 LOG="$WORK/apptree/logs/last-launch.log"
 
 launch() {  # $1 = choice; echoes pid
+  # TEM-0173: these checks are about the wizard, not the assets
+  # prompt; a freshly created home has no ROM files yet, so the
+  # missing-assets check is scripted off here.
   NEO_CSCP_HOME_ROOT="$WORK/fakehome" NEO_CSCP_HOME_CHOICE="$1" \
+  NEOCSCP_ASSETS_CHOICE="skip" \
     "$LAUNCHER" >/dev/null 2>&1 &
   echo $!
 }
