@@ -44,8 +44,9 @@ struct MacMenuConfig {
   std::int32_t shader_dot = 0;
   // The superimposition of the filter of the screen.
   std::int32_t shader_superimpose = 0;
-  // The margin of the top of the screen, in pixels.
-  std::int32_t screen_top_margin = 0;
+  // The margin of the top of the screen, in pixels (Android initial value: 90,
+  // matching kDefaultTopMarginPx in mac_layout.hpp and android_main.cpp:1557).
+  std::int32_t screen_top_margin = 90;
   // The margin of the bottom of the screen, in pixels.
   std::int32_t screen_bottom_margin = 0;
   // The size of the icons of the system of the screen: the index of the

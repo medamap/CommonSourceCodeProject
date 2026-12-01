@@ -393,7 +393,12 @@ Result<MacLayoutState> compute_layout_core(
   }
 
   const I64 vp_local_x = static_cast<I64>((scr_w - real_w) / 2u);
-  const I64 vp_local_y = static_cast<I64>(om) + static_cast<I64>((scr_h - real_h) / 2u);
+  // TEM-0147: portrait is top-anchored at screen_top_margin (android_main.cpp
+  // calculateScreenInfo: bottomOffset = height - topOffsetSystem - realScreenHeight).
+  // Landscape keeps the existing vertical centering within the margins.
+  const I64 vp_local_y = is_landscape
+                             ? static_cast<I64>(om) + static_cast<I64>((scr_h - real_h) / 2u)
+                             : static_cast<I64>(om);
   if (vp_local_x < 0 || vp_local_y < 0 ||
       vp_local_x + static_cast<I64>(real_w) > static_cast<I64>(safe_rect.width) ||
       vp_local_y + static_cast<I64>(real_h) > static_cast<I64>(safe_rect.height)) {
