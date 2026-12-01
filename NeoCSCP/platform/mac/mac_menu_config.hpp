@@ -84,10 +84,12 @@ class MacMenuConfigPort final : public neo::MenuConfigPort {
 
   bool read(const std::string& field, std::int32_t* value) const override;
   bool write(const std::string& field, std::int32_t value) override;
+  void set_loading(bool loading) { loading_ = loading; }
 
  private:
   MacMenuConfig* config_ = nullptr;
   IMacVmConfig* core_config_ = nullptr;
+  bool loading_ = false;
 };
 
 // Synchronizes the core-owned fields (`scan_line`, `drive_vm_in_opecode`,

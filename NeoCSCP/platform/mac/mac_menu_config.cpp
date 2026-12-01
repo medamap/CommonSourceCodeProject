@@ -216,6 +216,10 @@ bool MacMenuConfigPort::write(const std::string& field, std::int32_t value) {
   const FieldEntry* entry = find_field(field);
   if (entry != nullptr) {
     store_value(config_, entry->offset, entry->is_bool, value);
+    if (!loading_) {
+      if (entry->field == std::string("screen_top_margin")) config_->screen_top_margin_set = true;
+      if (entry->field == std::string("screen_bottom_margin")) config_->screen_bottom_margin_set = true;
+    }
     if (entry->is_core_field && core_config_ != nullptr) {
       (void)core_config_->write_core_config_int(field, value);
     }
