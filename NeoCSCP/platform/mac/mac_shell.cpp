@@ -469,7 +469,7 @@ std::int64_t toast_now_ms() {
 // Appends one line of text to a draw list, centered in its box and
 // shrunk to fit when the text is wider than the box (the way the
 // fit-shrink run of the menu works).  Used for the save-timestamp
-// strips of the STATE LOAD thumbnail grid (TEM-0151) and for the
+// strips of the STATE thumbnail grid (TEM-0151) and for the
 // toast (TEM-0153).  The glyph scale starts at `max_scale`.
 void append_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
                       TextureKey atlas_key, const std::string& text,
@@ -532,7 +532,7 @@ struct MacShell::GuiOverlayState {
   std::uint32_t thumb_width = 0;
   std::uint32_t thumb_height = 0;
 
-  // Cached thumbnail textures of the STATE LOAD grid (TEM-0151), one
+  // Cached thumbnail textures of the STATE grid (TEM-0151), one
   // entry per state slot, refreshed when the slot's file changes.
   struct GridThumb {
     TextureKey texture{};
@@ -553,7 +553,7 @@ struct MacShell::GuiOverlayState {
     for (GridThumb& entry : grid_thumbs) entry = GridThumb{};
   }
 
-  // Appends the STATE LOAD thumbnail grid (TEM-0151) to a draw list:
+  // Appends the STATE thumbnail grid (TEM-0151) to a draw list:
   // every state slot as a cell beside the menu panel, its recorded
   // thumbnail (or a placeholder for an empty slot) and its save
   // timestamp in white on a translucent black strip, with a frame on
@@ -723,18 +723,31 @@ struct MacShell::GuiOverlayState {
         combined->commands.push_back(cmd);
       }
 
-      // While a Load State item is selected, render the thumbnail grid
-      // of all state slots beside the menu panel (TEM-0151).  Otherwise,
-      // render the selected state slot's .scr<slot> thumbnail beside the
-      // menu panel when a Save State / Load State item with a thumbnail
-      // is selected.
+      // While the menu is on a Save State / Load State page, render the
+      // thumbnail grid of all state slots beside the menu panel (TEM-0151).
+      // Otherwise, render the selected state slot's .scr<slot> thumbnail
+      // beside the menu panel when a Save State / Load State item with a
+      // thumbnail is selected.
       if (state != nullptr) {
         const std::string selected_cmd = menu->command_of(menu->selected_id());
         const auto parsed = parse_state_menu_command(selected_cmd);
+        MacStateMenuAction page_action = MacStateMenuAction::Save;
+        bool page_action_known = false;
+        for (const auto& id : menu->current_level_ids()) {
+          const auto cmd_parsed = parse_state_menu_command(menu->command_of(id));
+          if (cmd_parsed.has_value()) {
+            page_action = cmd_parsed->action;
+            page_action_known = true;
+            break;
+          }
+        }
         bool grid_drawn = false;
-        if (parsed.has_value() && parsed->action == MacStateMenuAction::Load) {
+        if (page_action_known) {
+          int frame_slot = (parsed.has_value() && parsed->action == page_action)
+                           ? parsed->slot
+                           : -1;
           grid_drawn = append_state_grid(*combined, generation, viewport,
-                                         parsed->slot, has_atlas);
+                                         frame_slot, has_atlas);
         }
         if (!grid_drawn && parsed.has_value()) {
           const StateSlotInfo info = state->query_slot(parsed->slot);
