@@ -269,6 +269,13 @@ class MacShell::DefaultMenuActionTarget final : public MacMenuActionTarget {
         return Status{Status::Unsupported, "state controller is not active"};
       case neo::MenuCommandAction::kCaptureScreen:
         return Status{};
+      case neo::MenuCommandAction::kExit:
+        // TEM-0187: the menu's Exit command goes through the same exit
+        // request path as the EXIT icon, so the app quits with the
+        // existing shutdown flow (config saving included).  No new exit
+        // handling is introduced here.
+        shell_->request_exit();
+        return Status{};
       default:
         return Status{Status::Unsupported, "menu command action is not bound on this host"};
     }
