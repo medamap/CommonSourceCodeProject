@@ -57,3 +57,12 @@ python -m tools.neocscp.generate validate persistent_datas/foundation/TEM-0049
 temp Git履歴・transaction treeはfixture-onlyです。実repositoryのcommitは作りません。sampling primitiveは明示synthetic寸法だけを使い、拡大はnearest、bilinearは縮小のみです。製品icon寸法/frame/platform方針は未裁定で、実assetを変更しません。
 
 235 symbol/1278 semantic rows/priority223/14 historical unknown、Q-CONFIGの将来owner/range/migration、Q-COREは未解決です。sourceにある初期値の選択は新しい製品方針の承認を意味しません。HAS_TENKEYの意味、GLES2/3の実行時自動判別方針は変更しません。core/.rc/既存build targetへの採用、TEM-0027以降、自己intake/review/archiveは実施しません。
+
+## 機種名の導出
+
+`resolve_machine_name.py` は `vc++2017/{machine}.vcxproj` のプリプロセッサ定義、`src/vm/vm.h` の分岐、機種ヘッダをたどり、`DEVICE_NAME` と `CONFIG_NAME` を機械的に導出して JSON で出力します。`--root` にリポジトリのルートを指定し、`--machine` で単一機種、`--all` で全ターゲットを調べます。
+
+```sh
+python3 tools/neocscp/resolve_machine_name.py --root . --machine x1turbo
+python3 tools/neocscp/resolve_machine_name.py --root . --all
+```
