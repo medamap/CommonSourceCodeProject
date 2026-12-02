@@ -19,7 +19,7 @@ struct UiString {
 // so their Japanese is kana; the wizard texts are native dialogs and
 // use ordinary Japanese.
 const UiString kUiStrings[] = {
-    {"toast.color_vision", "Color Vision: {mode}", "しきかく: {mode}"},
+    {"toast.color_vision", "Color Vision: {mode}", "色覚フィルタ: {mode}"},
     {"toast.screenshot_saved", "Screenshot saved: {file}",
      "スクリーンショットをほぞんした: {file}"},
     {"toast.screenshot_failed", "Screenshot failed",

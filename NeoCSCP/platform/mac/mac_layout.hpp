@@ -190,6 +190,9 @@ const char* to_string(MacColorVisionMode mode);
 // that reports a filter change (TEM-0153): "Normal", "Protanopia",
 // "Protanomaly", "Deuteranopia", "Deuteranomaly".
 const char* color_vision_display_name(MacColorVisionMode mode);
+// The Japanese name of a mode for the toast (TEM-0175): "正常色覚",
+// "1型色覚", "2型色覚", "3型色覚" (red/green/blue families, normal).
+const char* color_vision_display_name_ja(MacColorVisionMode mode);
 Result<MacColorVisionMode> parse_color_vision_mode(const std::string& name);
 MacColorVisionMode cycle_color_vision_mode(MacColorVisionMode mode);
 

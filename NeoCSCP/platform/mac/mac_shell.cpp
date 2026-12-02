@@ -339,8 +339,11 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
           const std::string mode_token = "{mode}";
           if (const std::size_t at = toast_text.find(mode_token);
               at != std::string::npos) {
-            toast_text.replace(at, mode_token.size(),
-                               color_vision_display_name(next));
+            const std::string mode_name =
+                (shell_->ui_locale() == "ja")
+                    ? color_vision_display_name_ja(next)
+                    : color_vision_display_name(next);
+            toast_text.replace(at, mode_token.size(), mode_name);
           }
           shell_->show_toast(toast_text);
         }
