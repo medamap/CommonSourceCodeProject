@@ -1,0 +1,603 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1.0-config-inventory"
+    },
+    "identity": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string"
+        },
+        "frontend": {
+          "enum": [
+            "gui",
+            "headless"
+          ]
+        },
+        "machine": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "frontend",
+        "machine"
+      ],
+      "additionalProperties": false
+    },
+    "source_manifest_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "declarations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cpp_type": {
+            "type": "string"
+          },
+          "array_expressions_bytes_base64": {
+            "type": "string"
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "occurrence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "raw_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "blob_oid",
+              "sha256",
+              "byte_start",
+              "byte_end",
+              "line_start",
+              "line_end",
+              "occurrence",
+              "raw_bytes_base64"
+            ],
+            "additionalProperties": false
+          },
+          "owner": {
+            "const": "unknown"
+          },
+          "range": {
+            "type": "null"
+          },
+          "migration_rule": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "cpp_type",
+          "array_expressions_bytes_base64",
+          "condition_ids",
+          "evidence",
+          "owner",
+          "range",
+          "migration_rule"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "initialization_baseline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path_bytes_base64": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+          },
+          "blob_oid": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "byte_start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "byte_end": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "line_start": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "line_end": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "raw_bytes_base64": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+          }
+        },
+        "required": [
+          "path_bytes_base64",
+          "blob_oid",
+          "sha256",
+          "byte_start",
+          "byte_end",
+          "line_start",
+          "line_end",
+          "occurrence",
+          "raw_bytes_base64"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "default_assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "subscript_bytes_base64": {
+            "type": "string"
+          },
+          "expression_bytes_base64": {
+            "type": "string"
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "occurrence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "raw_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "blob_oid",
+              "sha256",
+              "byte_start",
+              "byte_end",
+              "line_start",
+              "line_end",
+              "occurrence",
+              "raw_bytes_base64"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "subscript_bytes_base64",
+          "expression_bytes_base64",
+          "condition_ids",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ini_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "record_id": {
+            "type": "string"
+          },
+          "function": {
+            "type": "string"
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "expression_bytes_base64": {
+                  "type": "string"
+                },
+                "literal_status": {
+                  "enum": [
+                    "literal",
+                    "expression"
+                  ]
+                },
+                "evidence": {
+                  "type": "object",
+                  "properties": {
+                    "path_bytes_base64": {
+                      "type": "string",
+                      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+                    },
+                    "blob_oid": {
+                      "type": "string"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "byte_start": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "byte_end": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "line_start": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "line_end": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "occurrence": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "raw_bytes_base64": {
+                      "type": "string",
+                      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+                    }
+                  },
+                  "required": [
+                    "path_bytes_base64",
+                    "blob_oid",
+                    "sha256",
+                    "byte_start",
+                    "byte_end",
+                    "line_start",
+                    "line_end",
+                    "occurrence",
+                    "raw_bytes_base64"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "role",
+                "expression_bytes_base64",
+                "literal_status",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "occurrence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "raw_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "blob_oid",
+              "sha256",
+              "byte_start",
+              "byte_end",
+              "line_start",
+              "line_end",
+              "occurrence",
+              "raw_bytes_base64"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "record_id",
+          "function",
+          "condition_ids",
+          "arguments",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "structural_guard_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "macro_inventory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "defined",
+              "undefined",
+              "unknown"
+            ]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "basis": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "value",
+          "condition_ids",
+          "basis"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "unsupported_constructs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "occurrence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "raw_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "blob_oid",
+              "sha256",
+              "byte_start",
+              "byte_end",
+              "line_start",
+              "line_end",
+              "occurrence",
+              "raw_bytes_base64"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "code",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "policy_adoption_performed": {
+      "const": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "identity",
+    "source_manifest_digest",
+    "declarations",
+    "initialization_baseline",
+    "default_assignments",
+    "ini_calls",
+    "structural_guard_ids",
+    "macro_inventory",
+    "unsupported_constructs",
+    "policy_adoption_performed"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:neocscp:config-inventory:0.1.0"
+}

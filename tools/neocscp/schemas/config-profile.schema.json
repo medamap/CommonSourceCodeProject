@@ -1,0 +1,99 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1.0-config-profile"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "frontend": {
+      "enum": [
+        "gui",
+        "headless"
+      ]
+    },
+    "machine": {
+      "type": "string"
+    },
+    "macro_states": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "defined": {
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "defined",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "macro_evidence": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "record_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "basis",
+          "record_ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "source_manifest_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "unknown_as_false": {
+      "const": false
+    },
+    "migration_policy_adopted": {
+      "const": false
+    },
+    "scope": {
+      "enum": [
+        "production",
+        "fixture-only"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "platform",
+    "frontend",
+    "machine",
+    "macro_states",
+    "macro_evidence",
+    "source_manifest_digest",
+    "unknown_as_false",
+    "migration_policy_adopted",
+    "scope"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:neocscp:config-profile:0.1.0"
+}

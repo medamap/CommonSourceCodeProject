@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "scope",
+    "identity",
+    "source_path_bytes_base64",
+    "source_sha256",
+    "compiler_predefines_sha256",
+    "status",
+    "macro_state_at_menu",
+    "provider_includes",
+    "provider_events",
+    "diagnostics",
+    "providers",
+    "input_digests",
+    "product_authorized",
+    "runtime_target_macros_adopted"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "rc-authoring-derivation-v1"
+    },
+    "scope": {
+      "const": "review-only"
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "frontend",
+        "machine"
+      ],
+      "properties": {
+        "platform": {
+          "type": "string"
+        },
+        "frontend": {
+          "enum": [
+            "gui",
+            "headless"
+          ]
+        },
+        "machine": {
+          "type": "string"
+        }
+      }
+    },
+    "source_path_bytes_base64": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "compiler_predefines_sha256": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "derived-closed-review",
+        "derived-partial-provider-unresolved"
+      ]
+    },
+    "macro_state_at_menu": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_path",
+        "byte_start",
+        "source_sha256",
+        "active",
+        "macros"
+      ],
+      "properties": {
+        "source_path": {
+          "type": "string"
+        },
+        "byte_start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_sha256": {
+          "type": "string"
+        },
+        "active": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "macros": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "defined",
+              "value",
+              "evidence"
+            ],
+            "properties": {
+              "defined": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidence": {
+                "type": [
+                  "string",
+                  "object"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "provider_includes": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "provider_events": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path_bytes_base64",
+          "blob_oid",
+          "sha256",
+          "raw_bytes_base64"
+        ],
+        "properties": {
+          "path_bytes_base64": {
+            "type": "string"
+          },
+          "blob_oid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "raw_bytes_base64": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "input_digests": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "product_authorized": {
+      "const": false
+    },
+    "runtime_target_macros_adopted": {
+      "const": false
+    }
+  }
+}

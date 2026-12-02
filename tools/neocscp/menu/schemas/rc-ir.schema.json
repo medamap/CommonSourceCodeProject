@@ -1,0 +1,567 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema_version",
+      "path_bytes_base64",
+      "source_sha256",
+      "blob_oid",
+      "raw_bytes_base64",
+      "menus",
+      "nodes",
+      "conditions",
+      "environment",
+      "resources",
+      "diagnostics"
+    ],
+    "properties": {
+      "schema_version": {
+        "const": "menu-ir-v1"
+      },
+      "path_bytes_base64": {
+        "type": "string"
+      },
+      "source_sha256": {
+        "type": "string"
+      },
+      "blob_oid": {
+        "type": "string"
+      },
+      "raw_bytes_base64": {
+        "type": "string"
+      },
+      "menus": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "resource_expression",
+            "format",
+            "flags",
+            "condition_ids",
+            "evidence"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "resource_expression": {
+              "type": "string"
+            },
+            "format": {
+              "enum": [
+                "MENU",
+                "MENUEX"
+              ]
+            },
+            "flags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "condition_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path_bytes_base64",
+                "blob_oid",
+                "sha256",
+                "byte_start",
+                "byte_end",
+                "line",
+                "occurrence",
+                "raw_bytes_base64"
+              ],
+              "properties": {
+                "path_bytes_base64": {
+                  "type": "string"
+                },
+                "blob_oid": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "occurrence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "raw_bytes_base64": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "parent_id",
+            "ordinal",
+            "kind",
+            "menu_id",
+            "label_raw_base64",
+            "label_bytes_base64",
+            "label_utf8",
+            "decode_evidence",
+            "command_key",
+            "legacy_value_expression",
+            "flags",
+            "condition_ids",
+            "evidence",
+            "environment_refs"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "parent_id": {
+              "type": "string"
+            },
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kind": {
+              "enum": [
+                "popup",
+                "command",
+                "separator"
+              ]
+            },
+            "menu_id": {
+              "type": "string"
+            },
+            "label_raw_base64": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label_bytes_base64": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label_utf8": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "decode_evidence": {
+              "type": "string"
+            },
+            "command_key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "legacy_value_expression": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "flags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "condition_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path_bytes_base64",
+                "blob_oid",
+                "sha256",
+                "byte_start",
+                "byte_end",
+                "line",
+                "occurrence",
+                "raw_bytes_base64"
+              ],
+              "properties": {
+                "path_bytes_base64": {
+                  "type": "string"
+                },
+                "blob_oid": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "occurrence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "raw_bytes_base64": {
+                  "type": "string"
+                }
+              }
+            },
+            "environment_refs": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "conditions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "name",
+            "value_bytes_base64",
+            "condition_ids",
+            "branch_prior_ids",
+            "evidence"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "enum": [
+                "if",
+                "ifdef",
+                "ifndef",
+                "elif",
+                "else"
+              ]
+            },
+            "value_bytes_base64": {
+              "type": "string"
+            },
+            "condition_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "branch_prior_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path_bytes_base64",
+                "blob_oid",
+                "sha256",
+                "byte_start",
+                "byte_end",
+                "line",
+                "occurrence",
+                "raw_bytes_base64"
+              ],
+              "properties": {
+                "path_bytes_base64": {
+                  "type": "string"
+                },
+                "blob_oid": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "occurrence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "raw_bytes_base64": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "environment": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "expression_bytes_base64",
+            "condition_ids",
+            "evidence"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "expression_bytes_base64": {
+              "type": "string"
+            },
+            "condition_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path_bytes_base64",
+                "blob_oid",
+                "sha256",
+                "byte_start",
+                "byte_end",
+                "line",
+                "occurrence",
+                "raw_bytes_base64"
+              ],
+              "properties": {
+                "path_bytes_base64": {
+                  "type": "string"
+                },
+                "blob_oid": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "occurrence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "raw_bytes_base64": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "resources": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "condition_ids",
+            "evidence"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "condition_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path_bytes_base64",
+                "blob_oid",
+                "sha256",
+                "byte_start",
+                "byte_end",
+                "line",
+                "occurrence",
+                "raw_bytes_base64"
+              ],
+              "properties": {
+                "path_bytes_base64": {
+                  "type": "string"
+                },
+                "blob_oid": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "occurrence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "raw_bytes_base64": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "diagnostics": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "detail",
+            "menu_id"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "menu_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path_bytes_base64",
+                "blob_oid",
+                "sha256",
+                "byte_start",
+                "byte_end",
+                "line",
+                "occurrence",
+                "raw_bytes_base64"
+              ],
+              "properties": {
+                "path_bytes_base64": {
+                  "type": "string"
+                },
+                "blob_oid": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "occurrence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "raw_bytes_base64": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

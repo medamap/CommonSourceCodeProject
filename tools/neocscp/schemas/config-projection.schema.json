@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "output_map": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source_token_id": {
+            "type": "string"
+          },
+          "output_byte_start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "output_byte_end": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operation": {
+            "enum": [
+              "source-fragment",
+              "source-directive",
+              "resolved-relative-include",
+              "source-include-guard-to-pragma-once"
+            ]
+          }
+        },
+        "required": [
+          "source_token_id",
+          "output_byte_start",
+          "output_byte_end",
+          "operation"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "selected_token_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "condition_trace": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "directive_id": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "consumed": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string"
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "occurrence": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "raw_bytes_base64": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "blob_oid",
+              "sha256",
+              "byte_start",
+              "byte_end",
+              "line_start",
+              "line_end",
+              "occurrence",
+              "raw_bytes_base64"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "directive_id",
+          "expression",
+          "active",
+          "consumed",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "include_edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "directive_id": {
+            "type": "string"
+          },
+          "original_literal": {
+            "type": "string"
+          },
+          "target_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rendered_literal": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "directive_id",
+          "original_literal",
+          "target_path",
+          "rendered_literal",
+          "role"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "generated_path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "output_map",
+    "selected_token_ids",
+    "condition_trace",
+    "include_edges",
+    "source_sha256",
+    "generated_path"
+  ],
+  "additionalProperties": false
+}

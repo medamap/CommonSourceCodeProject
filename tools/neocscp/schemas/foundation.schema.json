@@ -1,0 +1,504 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1.0-foundation"
+    },
+    "purpose": {
+      "const": "review-only-syntax-foundation"
+    },
+    "manifest": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "0.1.0-foundation"
+        },
+        "object_format": {
+          "enum": [
+            "sha1",
+            "sha256"
+          ]
+        },
+        "source_commit": {
+          "type": "string"
+        },
+        "source_tree": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              "display_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "040000",
+                  "100644",
+                  "100755",
+                  "120000",
+                  "160000"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "tree",
+                  "blob",
+                  "commit"
+                ]
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "byte_size": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "categories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "parser": {
+                "enum": [
+                  "opaque",
+                  "xml",
+                  "gradle",
+                  "cmake",
+                  "cpp",
+                  "cpp-header",
+                  "rc"
+                ]
+              },
+              "encoding_status": {
+                "enum": [
+                  "not-decoded",
+                  "opaque-bytes-ascii-syntax-only",
+                  "xml-declaration-strict",
+                  "utf-8-strict"
+                ]
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "display_path",
+              "mode",
+              "kind",
+              "blob_oid",
+              "sha256",
+              "byte_size",
+              "categories",
+              "parser",
+              "encoding_status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "discovery_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "declared_input_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "object_format",
+        "source_commit",
+        "source_tree",
+        "entries",
+        "discovery_digest",
+        "declared_input_digest"
+      ],
+      "additionalProperties": false
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            ],
+            "items": false,
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "kind": {
+            "enum": [
+              "condition",
+              "pp-directive",
+              "macro-definition",
+              "include",
+              "rc-asset",
+              "rc-opaque",
+              "config-field-syntax",
+              "config-access",
+              "xml-node",
+              "xml-text",
+              "xml-reference-Include",
+              "xml-reference-Exclude",
+              "xml-reference-Remove",
+              "xml-reference-Update",
+              "xml-reference-Project",
+              "cmake-command",
+              "cmake-argument",
+              "cmake-include",
+              "cmake-source-reference",
+              "gradle-block",
+              "gradle-block-end",
+              "gradle-token",
+              "ini-profile-call",
+              "ini-argument"
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value_bytes_base64": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "branch_prior_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "target_path_bytes_base64": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolution": {
+            "enum": [
+              "not_applicable",
+              "resolved_static",
+              "missing_local",
+              "root_escape",
+              "external_unresolved",
+              "symlink_unexpanded",
+              "gitlink_unexpanded"
+            ]
+          },
+          "semantic_owner": {
+            "const": "unknown"
+          },
+          "approval_ref": {
+            "type": "null"
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "occurrence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "raw_bytes_base64": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "blob_oid",
+              "sha256",
+              "byte_start",
+              "byte_end",
+              "line_start",
+              "line_end",
+              "occurrence",
+              "raw_bytes_base64"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "kind",
+          "name",
+          "value_bytes_base64",
+          "attributes",
+          "condition_ids",
+          "parent_ids",
+          "branch_prior_ids",
+          "target_path_bytes_base64",
+          "resolution",
+          "semantic_owner",
+          "approval_ref",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "detail": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "subjects",
+          "detail",
+          "severity"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path_bytes_base64": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+          },
+          "parser": {
+            "type": "string"
+          },
+          "record_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "path_bytes_base64",
+          "parser",
+          "record_count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "status": {
+      "type": "object",
+      "properties": {
+        "parse_completeness": {
+          "const": "incomplete"
+        },
+        "declaration_fidelity": {
+          "const": "unverified"
+        },
+        "reference_resolution": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "local_missing",
+              "external_unresolved",
+              "unsupported",
+              "resolved_static"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "inventory_usability": {
+          "const": "inventory_partial"
+        },
+        "build_eligibility": {
+          "const": "not_promotable"
+        }
+      },
+      "required": [
+        "parse_completeness",
+        "declaration_fidelity",
+        "reference_resolution",
+        "inventory_usability",
+        "build_eligibility"
+      ],
+      "additionalProperties": false
+    },
+    "pending_gates": {
+      "const": [
+        "Q-ID-01",
+        "Q-CONFIG-01",
+        "Q-SEMANTIC-1278"
+      ]
+    },
+    "toolchain": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "0.1.0-foundation"
+        },
+        "python": {
+          "type": "string"
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "dependencies": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "python",
+        "files",
+        "dependencies"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "purpose",
+    "manifest",
+    "records",
+    "diagnostics",
+    "coverage",
+    "status",
+    "pending_gates",
+    "toolchain"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:neocscp:foundation:0.1.0"
+}
