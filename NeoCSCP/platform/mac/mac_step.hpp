@@ -57,6 +57,11 @@ enum class MacSpeedMode {
 // The name of a speed mode.
 const char* to_string(MacSpeedMode mode);
 
+// Mailbox execution policy.  FreeRun advances whenever the host calls tick;
+// FrameStep only advances after an explicit request_step().
+enum class MacDriveMode { FreeRun, FrameStep };
+const char* to_string(MacDriveMode mode);
+
 // The message of the control plane.
 //
 // The control plane is the seam of the tickets that sit on the step boundary:
@@ -109,6 +114,7 @@ struct MacStepFrame {
   std::uint64_t now_ms = 0;
   // The virtual time of the machine at the end of the frame.
   std::uint64_t virtual_ms = 0;
+  std::uint64_t virtual_us = 0;
   // True when the frame was presented.
   bool presented = false;
   // True when the frame was skipped.
@@ -271,6 +277,9 @@ class MacStepper {
   // The speed control of the step.
   MacSpeedMode speed_mode() const { return mode_; }
   void set_speed_mode(MacSpeedMode mode) { mode_ = mode; }
+  MacDriveMode drive_mode() const { return drive_mode_; }
+  void set_drive_mode(MacDriveMode mode) { drive_mode_ = mode; }
+  void request_step(std::uint64_t frames = 1) { step_budget_ += frames; }
 
   // Idle draw/present suppression control.
   bool idle_skip_present() const { return deps_.idle_skip_present; }
@@ -300,6 +309,7 @@ class MacStepper {
 
   // The virtual time of the machine, in milliseconds.
   std::uint64_t virtual_ms() const { return virtual_ms_; }
+  std::uint64_t virtual_us() const { return virtual_us_; }
 
   // The frame of the last step.
   const MacStepFrame& last_frame() const { return last_frame_; }
@@ -317,6 +327,8 @@ class MacStepper {
   Deps deps_{};
   IMacClock* clock_ = nullptr;
   MacSpeedMode mode_ = MacSpeedMode::RealTime;
+  MacDriveMode drive_mode_ = MacDriveMode::FreeRun;
+  std::uint64_t step_budget_ = 0;
   MacMessageQueue inbox_{};
   MacMessageQueue outbox_{};
   MacStepFrame last_frame_{};
@@ -329,6 +341,8 @@ class MacStepper {
   std::uint64_t last_vm_run_us_ = 0;
   std::uint64_t last_present_us_ = 0;
   std::uint64_t virtual_ms_ = 0;
+  std::uint64_t virtual_us_ = 0;
+  std::uint32_t virtual_us_remainder_ = 0;
   // High-resolution pacing accumulator for tick(), in 1/1024 ms units.
   bool has_last_tick_us_ = false;
   std::uint64_t last_tick_us_ = 0;
@@ -336,8 +350,6 @@ class MacStepper {
   // The deadline of the next presentation, in the milliseconds of the clock.
   std::uint64_t deadline_ = 0;
   bool has_deadline_ = false;
-  // The remainder of the duration of a frame, in 1/1024 of a millisecond.
-  std::uint32_t accum_ = 0;
   // The number of frames skipped since the last presentation.
   std::uint32_t skip_run_ = 0;
 };

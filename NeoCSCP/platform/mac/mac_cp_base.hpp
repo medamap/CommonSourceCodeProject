@@ -61,6 +61,8 @@ struct MacControlEnvelope {
   std::string payload;
   std::uint64_t sequence = 0;
   std::uint64_t frame_index = 0;
+  // Emulated time since launch, supplied by the Mac shell (not wall time).
+  std::uint64_t virtual_time_us = 0;
   Generation generation = 0;
   bool is_reply = false;
   Status::Code status_code = Status::Ok;
@@ -157,6 +159,9 @@ class MacAlertGatedFileSpoolControlTransport final : public IMacControlTransport
   MacAlertGatedFileSpoolControlTransport(std::string inbox_path,
                                          std::string outbox_path,
                                          std::string alert_path);
+  void set_virtual_time_provider(std::function<std::uint64_t()> provider) {
+    virtual_time_provider_ = std::move(provider);
+  }
 
   const char* transport_name() const override { return "alert_gated_file_spool"; }
 
@@ -177,6 +182,7 @@ class MacAlertGatedFileSpoolControlTransport final : public IMacControlTransport
   std::string alert_path_;
   bool gate_known_ = false;
   bool gate_blocked_ = false;
+  std::function<std::uint64_t()> virtual_time_provider_;
 };
 
 // ---------------------------------------------------------------------------

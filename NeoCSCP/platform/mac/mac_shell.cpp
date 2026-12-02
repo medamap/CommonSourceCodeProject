@@ -1612,6 +1612,18 @@ void MacShell::set_speed_mode(MacSpeedMode mode) {
   if (stepper_ != nullptr) stepper_->set_speed_mode(mode);
 }
 
+MacDriveMode MacShell::drive_mode() const {
+  return stepper_ != nullptr ? stepper_->drive_mode() : MacDriveMode::FreeRun;
+}
+
+void MacShell::set_drive_mode(MacDriveMode mode) {
+  if (stepper_ != nullptr) stepper_->set_drive_mode(mode);
+}
+
+void MacShell::request_drive_steps(std::uint64_t frames) {
+  if (stepper_ != nullptr) stepper_->request_step(frames);
+}
+
 std::uint64_t MacShell::frame_count() const {
   return stepper_ != nullptr ? stepper_->frame_count() : 0;
 }
@@ -1630,6 +1642,10 @@ std::uint64_t MacShell::idle_skipped_presents() const {
 
 std::uint64_t MacShell::virtual_ms() const {
   return stepper_ != nullptr ? stepper_->virtual_ms() : 0;
+}
+
+std::uint64_t MacShell::virtual_us() const {
+  return stepper_ != nullptr ? stepper_->virtual_us() : 0;
 }
 
 Status MacShell::save_machine_config() {

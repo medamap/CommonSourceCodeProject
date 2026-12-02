@@ -35,9 +35,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <thread>
 #include <vector>
 
 @class MacHostDelegate;
@@ -700,7 +702,53 @@ Status MacMainHost::initialize() {
     std::ofstream(outbox_spool, std::ios::app).close();
     impl_->mailbox_transport.reset(new MacAlertGatedFileSpoolControlTransport(
         inbox_spool.string(), outbox_spool.string(), alert.string()));
+    impl_->mailbox_transport->set_virtual_time_provider([shell = impl_->state.shell.get()]() {
+      return shell != nullptr ? shell->virtual_us() : 0;
+    });
     control_plane->set_transport(impl_->mailbox_transport.get());
+    // TEM-0206 mailbox-only controls.  They intentionally live at the host
+    // seam: GUI menu speed behavior remains unchanged.
+    MacShell* shell = impl_->state.shell.get();
+    (void)control_plane->register_handler("control.speed", [shell](const MacControlContext& ctx) {
+      MacControlEnvelope reply;
+      reply.request_id = ctx.request.request_id; reply.command = ctx.request.command;
+      reply.sequence = ctx.request.sequence; reply.frame_index = ctx.frame.index;
+      reply.is_reply = true;
+      const bool one_x = ctx.request.payload == "1x" || ctx.request.payload == "speed=1x";
+      const bool no_wait = ctx.request.payload == "no-wait" || ctx.request.payload == "speed=no-wait";
+      if (shell == nullptr || (!one_x && !no_wait)) {
+        reply.status_code = Status::InvalidArgument;
+        reply.status_detail = "speed must be 1x or no-wait";
+      } else {
+        shell->set_speed_mode(one_x ? MacSpeedMode::RealTime : MacSpeedMode::FullSpeed);
+        reply.status_code = Status::Ok;
+      }
+      reply.payload = std::string("{\"speed\":\"") +
+          (shell != nullptr && shell->speed_mode() == MacSpeedMode::FullSpeed ? "no-wait" : "1x") + "\"}";
+      return reply;
+    });
+    (void)control_plane->register_handler("control.drive", [shell](const MacControlContext& ctx) {
+      MacControlEnvelope reply;
+      reply.request_id = ctx.request.request_id; reply.command = ctx.request.command;
+      reply.sequence = ctx.request.sequence; reply.frame_index = ctx.frame.index;
+      reply.is_reply = true;
+      const std::string& p = ctx.request.payload;
+      if (shell == nullptr) { reply.status_code = Status::Unavailable; }
+      else if (p == "free-run" || p == "mode=free-run") {
+        shell->set_drive_mode(MacDriveMode::FreeRun); reply.status_code = Status::Ok;
+      } else if (p == "frame-step" || p == "mode=frame-step") {
+        shell->set_drive_mode(MacDriveMode::FrameStep); reply.status_code = Status::Ok;
+      } else if (p.rfind("step", 0) == 0) {
+        std::uint64_t frames = 1;
+        const std::size_t pos = p.find("frames=");
+        if (pos != std::string::npos) frames = std::strtoull(p.c_str() + pos + 7, nullptr, 10);
+        if (frames == 0) frames = 1;
+        shell->request_drive_steps(frames); reply.status_code = Status::Ok;
+      } else { reply.status_code = Status::InvalidArgument; reply.status_detail = "use free-run, frame-step, or step frames=N"; }
+      reply.payload = std::string("{\"drive_mode\":\"") +
+          (shell != nullptr ? to_string(shell->drive_mode()) : "unknown") + "\"}";
+      return reply;
+    });
     if (MacObserveController* observe = impl_->state.shell->observe(); observe != nullptr) {
       const std::filesystem::path artifacts = outbox / "artifacts";
       std::filesystem::create_directories(artifacts, ec);
@@ -1112,6 +1160,19 @@ Status MacMainHost::run_until_quit() {
   return pump_events(nullptr);
 }
 
+Status MacMainHost::run_mailbox_until_quit() {
+  MacHostState& state = impl_->state;
+  while (!state.quit_requested) {
+    const Status st = state.shell->tick();
+    if (!st.ok()) return st;
+    // A real-time mailbox launch has no display link to pace it.
+    if (state.shell->speed_mode() == MacSpeedMode::RealTime) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+  return Status{};
+}
+
 void MacMainHost::request_quit() {
   impl_->state.quit_requested = true;
   NSApplication* application = [NSApplication sharedApplication];
@@ -1498,6 +1559,20 @@ int main(int argc, char** argv) {
       options.mailbox_dir = argv[i];
       continue;
     }
+    if (arg == "--speed") {
+      if (++i >= argc || (std::string(argv[i]) != "1x" && std::string(argv[i]) != "no-wait")) {
+        std::fprintf(stderr, "mac_main: --speed requires 1x or no-wait\n"); return 2;
+      }
+      options.speed_mode = argv[i];
+      continue;
+    }
+    if (arg == "--drive-mode") {
+      if (++i >= argc || (std::string(argv[i]) != "frame-step" && std::string(argv[i]) != "free-run")) {
+        std::fprintf(stderr, "mac_main: --drive-mode requires frame-step or free-run\n"); return 2;
+      }
+      options.drive_mode = argv[i];
+      continue;
+    }
     shell_argv.push_back(argv[i]);
   }
   const neo::Status parsed = neo::mac::parse_mac_shell_options(
@@ -1505,6 +1580,9 @@ int main(int argc, char** argv) {
   if (!parsed.ok()) {
     std::fprintf(stderr, "mac_main: %s\n", error.c_str());
     return 2;
+  }
+  if ((!options.speed_mode.empty() || !options.drive_mode.empty()) && options.mailbox_dir.empty()) {
+    std::fprintf(stderr, "mac_main: --speed and --drive-mode require --mailbox-dir\n"); return 2;
   }
   // Home folder resolution (TEM-0155). The launcher passes
   // --home-ini; when the ini records a home that still exists it
@@ -1583,6 +1661,15 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "mac_main: the initialization path failed: %s\n",
                  initialized.detail.c_str());
     return 1;
+  }
+  if (!options.mailbox_dir.empty()) {
+    (*host.value)->shell()->set_speed_mode(options.speed_mode == "1x" ? neo::mac::MacSpeedMode::RealTime
+                                                                        : neo::mac::MacSpeedMode::FullSpeed);
+    (*host.value)->shell()->set_drive_mode(options.drive_mode == "frame-step" ? neo::mac::MacDriveMode::FrameStep
+                                                                                 : neo::mac::MacDriveMode::FreeRun);
+    const neo::Status ran = (*host.value)->run_mailbox_until_quit();
+    if (!ran.ok()) std::fprintf(stderr, "mac_main: mailbox run failed: %s\n", ran.detail.c_str());
+    return ran.ok() ? 0 : 1;
   }
   std::printf("mac_main: render_backend %s\n",
               (*host.value)->render_backend_summary().c_str());

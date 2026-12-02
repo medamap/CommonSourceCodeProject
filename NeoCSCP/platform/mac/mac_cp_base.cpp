@@ -279,6 +279,7 @@ std::string serialize_control_envelope_json(const MacControlEnvelope& env) {
       << "\"command\":\"" << json_escape(env.command) << "\","
       << "\"sequence\":" << env.sequence << ","
       << "\"frame_index\":" << env.frame_index << ","
+      << "\"virtual_time_us\":" << env.virtual_time_us << ","
       << "\"generation\":" << env.generation << ","
       << "\"is_reply\":" << (env.is_reply ? "true" : "false") << ","
       << "\"status\":\"" << status_code_name(env.status_code) << "\","
@@ -299,6 +300,7 @@ bool parse_control_envelope_json(const std::string& json_line, MacControlEnvelop
   }
   (void)extract_json_u64(trimmed, "sequence", &env.sequence);
   (void)extract_json_u64(trimmed, "frame_index", &env.frame_index);
+  (void)extract_json_u64(trimmed, "virtual_time_us", &env.virtual_time_us);
   (void)extract_json_u64(trimmed, "generation", &env.generation);
   (void)extract_json_bool(trimmed, "is_reply", &env.is_reply);
   std::string status_str;
@@ -484,6 +486,7 @@ Status MacAlertGatedFileSpoolControlTransport::record_gate_state(bool blocked) {
   event.command = "mailbox.alert_gate";
   event.is_reply = true;
   event.status_code = Status::Ok;
+  event.virtual_time_us = virtual_time_provider_ ? virtual_time_provider_() : 0;
   event.status_detail = blocked ? "inbox blocked by alert_*.yaml" : "inbox resumed";
   event.payload = blocked
       ? "{\"state\":\"blocked\",\"reason\":\"alert_*.yaml present\"}"
@@ -1042,6 +1045,7 @@ void MacControlPlane::on_frame_end(const MacStepFrame& frame, MacMessageQueue* o
     MacControlEnvelope reply = std::move(pending_replies_.front());
     pending_replies_.pop_front();
     reply.frame_index = frame.index;
+    reply.virtual_time_us = frame.virtual_us;
     ++reply_count_;
 
     if (outbox != nullptr) {

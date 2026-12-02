@@ -54,6 +54,9 @@ struct MacShellOptions {
   // shell option parser remains untouched; an empty value preserves the
   // ordinary GUI startup path.
   std::string mailbox_dir;
+  // Mailbox-only CLI overrides. Empty retains the GUI defaults.
+  std::string speed_mode;
+  std::string drive_mode;
   // Path of the home-resolution ini (TEM-0155), passed by the
   // launcher. Empty disables home resolution (development runs).
   std::string home_ini_path;
@@ -183,6 +186,9 @@ class MacShell {
   // The speed control of the step: the real time tracking or the full speed.
   MacSpeedMode speed_mode() const;
   void set_speed_mode(MacSpeedMode mode);
+  MacDriveMode drive_mode() const;
+  void set_drive_mode(MacDriveMode mode);
+  void request_drive_steps(std::uint64_t frames = 1);
 
   // The number of frames the VM ran in the steps of the shell.
   std::uint64_t frame_count() const;
@@ -198,6 +204,7 @@ class MacShell {
 
   // The virtual time of the machine, in milliseconds.
   std::uint64_t virtual_ms() const;
+  std::uint64_t virtual_us() const;
 
   // Releases the VM and the render chain. The shell can be initialized again
   // after the shutdown.

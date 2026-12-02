@@ -32,6 +32,10 @@ const char* to_string(MacSpeedMode mode) {
   return "unknown";
 }
 
+const char* to_string(MacDriveMode mode) {
+  return mode == MacDriveMode::FrameStep ? "frame-step" : "free-run";
+}
+
 bool MacMessageQueue::push(MacControlMessage message) {
   if (message.topic.empty()) return false;
   messages_.push_back(std::move(message));
@@ -65,11 +69,13 @@ bool MacStepper::decide(std::uint64_t now_ms) {
   // The remainder is kept, so the sum of the durations is exact.
   std::uint32_t elapsed = 0;
   if (interval > 0) {
-    accum_ += interval;
-    elapsed = accum_ >> 10;
-    accum_ -= elapsed << 10;
+    virtual_us_remainder_ += interval * 1000u;
+    const std::uint32_t elapsed_us = virtual_us_remainder_ >> 10;
+    virtual_us_remainder_ -= elapsed_us << 10;
+    virtual_us_ += elapsed_us;
+    elapsed = elapsed_us / 1000u;
   }
-  virtual_ms_ += elapsed;
+  virtual_ms_ = virtual_us_ / 1000u;
 
   // The full speed mode drops the real time tracking: the host paces the
   // steps, so every frame the host asks for is presented.
@@ -123,6 +129,7 @@ Status MacStepper::service_control_only(std::uint64_t now_ms) {
   frame.index = frame_count_;
   frame.now_ms = now_ms;
   frame.virtual_ms = virtual_ms_;
+  frame.virtual_us = virtual_us_;
   frame.mode = mode_;
   frame.presented = false;
   frame.skipped = true;
@@ -176,10 +183,11 @@ Status MacStepper::run_one_frame(std::uint64_t now_ms, bool allow_present, bool 
     want_present = decide(now_ms) && allow_present;
   } else {
     const std::uint32_t interval = current_frame_interval();
-    accum_ += interval;
-    const std::uint32_t elapsed = accum_ >> 10;
-    accum_ -= elapsed << 10;
-    virtual_ms_ += elapsed;
+    virtual_us_remainder_ += interval * 1000u;
+    const std::uint32_t elapsed_us = virtual_us_remainder_ >> 10;
+    virtual_us_remainder_ -= elapsed_us << 10;
+    virtual_us_ += elapsed_us;
+    virtual_ms_ = virtual_us_ / 1000u;
   }
 
   // 4. Present the frame (skipping draw/present when visually unchanged & idle).
@@ -211,6 +219,7 @@ Status MacStepper::run_one_frame(std::uint64_t now_ms, bool allow_present, bool 
   frame.presented = did_present;
   frame.skipped = !did_present;
   frame.virtual_ms = virtual_ms_;
+  frame.virtual_us = virtual_us_;
   last_frame_ = frame;
 
   // 5. The boundary closes. The outbox carries the result of the frame.
@@ -244,6 +253,13 @@ Status MacStepper::tick() {
     return {Status::InvalidArgument, "the step has no presenter"};
   }
   ++tick_count_;
+
+  if (drive_mode_ == MacDriveMode::FrameStep) {
+    if (step_budget_ == 0) return service_control_only(clock_->now_ms());
+    --step_budget_;
+    return run_one_frame(clock_->now_ms(), /*allow_present=*/true,
+                         /*use_speed_decide=*/mode_ == MacSpeedMode::RealTime);
+  }
 
   if (mode_ == MacSpeedMode::FullSpeed) {
     has_last_tick_us_ = false;
