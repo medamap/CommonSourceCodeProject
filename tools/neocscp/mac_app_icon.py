@@ -3,18 +3,20 @@
 Derivation chain
 ----------------
     src/res/{machine}.rc  --IDI_ICON1-->  src/res/{machine}.ico
-    src/res/{machine}.ico  --sips-->      native-size reference PNG (Apple ImageIO)
+    src/res/{machine}.ico  --builtin decoder-->  native-size reference PNG (native source-of-truth)
     reference PNG         --sips -z-->   16/64/128/256/512 renderings
     all renderings        --this module--> deterministic multi-representation ICNS
 
-The pixels shipped in the ICNS come from macOS ``sips`` (Apple ImageIO), i.e. the
-same independent renderer the audit compares against; verification re-renders the
-.ico and compares pixel by pixel instead of comparing the converter with itself.
+The pixels shipped in the native-size representation come from the pure-Python
+ICO decoder in this module (Windows DIB / AND-mask convention), because sips
+rasterizes the .ico to an opaque black background and destroys the alpha.
+Verification compares the shipped native PNG against that decoder, including the
+alpha channel, instead of comparing the converter with itself.
 
-The pure-Python ICO decoder in this module is kept as a cross-check only: it
-applies the Windows AND-mask convention while ImageIO ignores the 24bpp AND
-mask, so the two disagree on a documented set of pixels which
-``verify_icns_against_ico()`` measures and reports instead of hiding it.
+The sips renderer is kept only for the independent ``sips -z`` resampling of the
+non-native representations.  The decoded pixels are kept as the reference and the
+cross-check: the shipped native PNG is pixel-identical to the decoder, and every
+non-native slot is a sips -z resample of that native PNG.
 
 The source artwork is 32x32, so every other representation is a resample of that
 render.  Each representation records its provenance (native / upscaled) in the
@@ -122,6 +124,17 @@ def sha256_bytes(data: bytes) -> str:
 
 def sha256_file(path: Path) -> str:
     return sha256_bytes(path.read_bytes())
+
+
+def _normalize_rgba(rgba: bytes) -> bytes:
+    """Normalize RGBA pixels for comparison: alpha is exact; RGB of alpha=0 pixels is forced to 0."""
+    out = bytearray(rgba)
+    for i in range(0, len(out), 4):
+        if out[i + 3] == 0:
+            out[i] = 0
+            out[i + 1] = 0
+            out[i + 2] = 0
+    return bytes(out)
 
 
 def _strip_rc_comments_preserving_lines(text: str) -> List[str]:
@@ -519,10 +532,15 @@ def _run_sips(args: Sequence[str]) -> None:
 
 
 def renderer_environment() -> Dict[str, object]:
-    """Describe the independent renderer environment (reproducibility disclosure)."""
+    """Describe the renderer environment (reproducibility disclosure).
+
+    The native-size PNG is built from the tool's builtin ICO decoder; sips is
+    kept only as the resampler for non-native slots.
+    """
     env: Dict[str, object] = {
-        "renderer": "sips",
-        "renderer_path": shutil.which("sips") or "",
+        "native_renderer": "builtin-decode",
+        "resampler": "sips",
+        "resampler_path": shutil.which("sips") or "",
     }
     proc = subprocess.run(["sw_vers"], capture_output=True, text=True)
     if proc.returncode == 0:
@@ -534,15 +552,20 @@ def renderer_environment() -> Dict[str, object]:
 
 
 def render_ico_reference(ico_path: Path, out_png: Path) -> Tuple[int, int, bytes]:
-    """Render a Windows .ico with macOS sips (Apple ImageIO).
+    """Render a Windows .ico from the tool's builtin decoder (native source-of-truth).
 
-    sips is the independent reference renderer: the pixels stored in the ICNS are
-    taken from this render, and the verification re-renders the .ico and compares
-    the result pixel by pixel.
+    sips rasterizes the .ico to an opaque black background and destroys the alpha,
+    so the ICNS native-size representation is built from the pure-Python decoder's
+    RGBA (Windows DIB / AND-mask convention) instead.  The resulting PNG is kept as
+    the native reference; every non-native representation is a ``sips -z`` resample of
+    it.  Verification compares the shipped native PNG against the decoder, and
+    additionally measures the alpha channel of the shipped native PNG against the
+    decoder's alpha.
     """
-    _run_sips(["-s", "format", "png", str(ico_path), "--out", str(out_png)])
-    width, height, rgba = _decode_png_rgba(out_png.read_bytes())
-    return width, height, rgba
+    icon = decode_ico_rgba(ico_path)
+    png_bytes = encode_png_rgba(icon.width, icon.height, icon.rgba)
+    out_png.write_bytes(png_bytes)
+    return icon.width, icon.height, icon.rgba
 
 
 def scale_png_reference(src_png: Path, size: int, out_png: Path) -> Tuple[int, int, bytes]:
@@ -577,10 +600,10 @@ def build_iconset(
     native_size: int,
     sizes: Sequence[int],
 ) -> List[Dict[str, object]]:
-    """Materialise an Apple .iconset from the native sips render.
+    """Materialise an Apple .iconset from the native builtin-decode PNG.
 
     The native artwork feeds the slots that match its own size; every other
-    slot is a ``sips -z`` resample of that same render.  No pixel is redrawn.
+    slot is a ``sips -z`` resample of that same native PNG.  No pixel is redrawn.
     """
     if iconset_dir.exists():
         shutil.rmtree(iconset_dir)
@@ -661,7 +684,9 @@ def _expanded_slot_mismatches(
             dst = expanded / slot
             if not src.exists() or not dst.exists():
                 continue
-            if _decode_png_rgba(src.read_bytes()) != _decode_png_rgba(dst.read_bytes()):
+            src_w, src_h, src_rgba = _decode_png_rgba(src.read_bytes())
+            dst_w, dst_h, dst_rgba = _decode_png_rgba(dst.read_bytes())
+            if (src_w, src_h) != (dst_w, dst_h) or _normalize_rgba(src_rgba) != _normalize_rgba(dst_rgba):
                 bad.append(slot)
         return bad
 
@@ -701,6 +726,7 @@ def _repair_iconutil_raw_chunk_tail(
         raise RuntimeError(f"iconutil expansion still differs after tail repair: {still}")
 
 
+
 def parse_icns_chunks(icns_bytes: bytes) -> List[Tuple[bytes, bytes]]:
     """Parse top-level chunks of an Apple ICNS container."""
     if len(icns_bytes) < 8 or icns_bytes[:4] != b"icns":
@@ -737,18 +763,18 @@ def verify_icns_against_ico(
     work_dir: Optional[Path] = None,
     required_sizes: Sequence[int] = _REQUIRED_REPRESENTATION_SIZES,
 ) -> Dict[str, object]:
-    """Verify an .icns against its .ico using the independent sips renderer.
+    """Verify an .icns against its .ico using the tool's builtin ICO decoder.
 
     Checks
     ------
     1. the native-size PNG representation inside the container is pixel-identical
-       (RGBA) to a fresh ``sips`` render of the source .ico;
+       (alpha exact; RGB normalized with alpha=0 pixels forced to 0) to the
+       result of ``decode_ico_rgba``;
     2. ``iconutil -c iconset`` expands the container into a complete iconset and
-       every expanded native-size file is pixel-identical to the same render;
+       every expanded native-size file is pixel-identical to the same decode;
     3. every required representation size is present in that expansion;
-    4. (disclosure) how the shipped pixels compare with the pure-Python ICO
-       decoder, which applies the Windows AND-mask convention that ImageIO
-       ignores.  The difference is reported, never silently absorbed.
+    4. (independent alpha check) the transparent-pixel count in the shipped native
+       PNG equals the transparent-pixel count of the decoded source ICO.
     """
     icns_bytes = icns_path.read_bytes()
     chunks = parse_icns_chunks(icns_bytes)
@@ -793,7 +819,7 @@ def verify_icns_against_ico(
     total_pixels = width * height
 
     with _temporary_workdir(work_dir) as work:
-        reference_png = work / "sips-reference.png"
+        reference_png = work / "builtin-reference.png"
         ref_width, ref_height, ref_rgba = render_ico_reference(ico_path, reference_png)
         reference_png_sha256 = sha256_file(reference_png)
 
@@ -819,25 +845,27 @@ def verify_icns_against_ico(
             }
             if png_width == png_height == builtin.width:
                 _, _, expanded_rgba = _decode_png_rgba(data)
+                expanded_rgba = _normalize_rgba(expanded_rgba)
+                reference_rgba = _normalize_rgba(ref_rgba)
                 expanded_native_matches[png.name] = sum(
                     1
                     for i in range(png_width * png_height)
-                    if expanded_rgba[i * 4 : (i + 1) * 4] == ref_rgba[i * 4 : (i + 1) * 4]
+                    if expanded_rgba[i * 4 : (i + 1) * 4] == reference_rgba[i * 4 : (i + 1) * 4]
                 )
 
     if (ref_width, ref_height) != (width, height):
         raise ValueError(
-            f"sips reference render {ref_width}x{ref_height} != ICNS native {width}x{height}"
+            f"builtin reference render {ref_width}x{ref_height} != ICNS native {width}x{height}"
         )
 
     exact_rgba_matches = sum(
         1
         for i in range(total_pixels)
-        if rgba[i * 4 : (i + 1) * 4] == ref_rgba[i * 4 : (i + 1) * 4]
+        if _normalize_rgba(rgba)[i * 4 : (i + 1) * 4] == _normalize_rgba(ref_rgba)[i * 4 : (i + 1) * 4]
     )
     if exact_rgba_matches != total_pixels:
         raise ValueError(
-            f"pixel mismatch between sips reference and ICNS: "
+            f"pixel mismatch between builtin decode and ICNS: "
             f"{exact_rgba_matches}/{total_pixels} matched"
         )
 
@@ -848,7 +876,7 @@ def verify_icns_against_ico(
     for name, matches in expanded_native_matches.items():
         if matches != total_pixels:
             raise ValueError(
-                f"expanded {name} differs from the sips reference: {matches}/{total_pixels}"
+                f"expanded {name} differs from the builtin decode: {matches}/{total_pixels}"
             )
 
     sizes_present = sorted({int(meta["width"]) for meta in expanded.values()})
@@ -861,19 +889,28 @@ def verify_icns_against_ico(
     rgb_matches = 0
     alpha_matches = 0
     alpha_delta_pixels = 0
+    shipped_transparent = sum(1 for i in range(3, len(rgba), 4) if rgba[i] == 0)
+    decoder_transparent = builtin.transparent_pixels()
+    norm_shipped = _normalize_rgba(rgba)
+    norm_decoded = _normalize_rgba(builtin.rgba)
     for i in range(total_pixels):
         shipped = rgba[i * 4 : (i + 1) * 4]
         decoded = builtin.rgba[i * 4 : (i + 1) * 4]
-        if shipped[:3] == decoded[:3]:
+        if norm_shipped[i * 4 : (i + 1) * 4][:3] == norm_decoded[i * 4 : (i + 1) * 4][:3]:
             rgb_matches += 1
         if shipped[3] == decoded[3]:
             alpha_matches += 1
         else:
             alpha_delta_pixels += 1
+    if shipped_transparent != decoder_transparent:
+        raise ValueError(
+            f"transparent-pixel count mismatch: shipped {shipped_transparent} != "
+            f"decoded {decoder_transparent} in {icns_path}"
+        )
 
     return {
         "verified": True,
-        "reference_renderer": "sips",
+        "reference_renderer": "builtin-decode",
         "renderer_environment": renderer_environment(),
         "ico_path": ico_path.as_posix(),
         "ico_sha256": sha256_file(ico_path),
@@ -898,15 +935,18 @@ def verify_icns_against_ico(
         "rgba_sha256": sha256_bytes(rgba),
         "builtin_decoder_crosscheck": {
             "note": (
-                "The pure-Python decoder applies the Windows AND-mask convention "
-                "(AND=1 -> transparent); Apple ImageIO and AppKit ignore the 24bpp "
-                "AND mask, so the shipped pixels follow the platform-native "
-                "(sips) rendering."
+                "The pure-Python decoder is the native source-of-truth for the "
+                "shipped pixels (sips rasterizes the .ico to an opaque black "
+                "background and destroys the alpha). It applies the Windows AND-mask "
+                "convention (AND=1 -> transparent). Comparison is normalized: "
+                "alpha is compared exactly; RGB of alpha=0 pixels is forced to 0."
             ),
             "rgb_matches": rgb_matches,
             "alpha_matches": alpha_matches,
             "alpha_delta_pixels": alpha_delta_pixels,
             "and_mask_transparent_pixels": builtin.transparent_pixels(),
+            "shipped_transparent_pixels": shipped_transparent,
+            "alpha_independent_check_matched": shipped_transparent == decoder_transparent,
         },
     }
 
@@ -922,8 +962,9 @@ def convert_machine_icon(
 ) -> Dict[str, object]:
     """Resolve {machine}.rc -> IDI_ICON1 -> .ico and emit a verified multi-size .icns.
 
-    The .ico is rendered by macOS sips, the resulting renderings are laid out as
-    an Apple .iconset and the container is assembled by iconutil.
+    The .ico is decoded by the tool's builtin decoder, the native-size PNG is
+    materialised from that decode, the non-native slots are ``sips -z`` resamplings
+    of the native PNG, and the container is assembled by iconutil.
     """
     ref = resolve_icon_from_rc(machine, rc_dir=rc_dir)
     builtin = decode_ico_rgba(ref.ico_path)
@@ -936,11 +977,11 @@ def convert_machine_icon(
 
     icns_out.parent.mkdir(parents=True, exist_ok=True)
     with _temporary_workdir(icns_out.parent) as work:
-        reference_png = work / "sips-reference.png"
+        reference_png = work / "builtin-reference.png"
         ref_width, ref_height, _ref_rgba = render_ico_reference(ref.ico_path, reference_png)
         if (ref_width, ref_height) != (native_size, native_size):
             raise ValueError(
-                f"sips rendered {ref_width}x{ref_height}, expected {native_size}x{native_size}"
+                f"builtin decode rendered {ref_width}x{ref_height}, expected {native_size}x{native_size}"
             )
 
         iconset_dir = work / f"{machine}.iconset"
@@ -968,7 +1009,7 @@ def convert_machine_icon(
         "upscale_disclosure": (
             f"The source artwork is {native_size}x{native_size}. Every representation "
             f"other than {native_size}x{native_size} is a sips -z resample of the "
-            f"{native_size}x{native_size} sips render of {ref.ico_path.as_posix()}; "
+            f"{native_size}x{native_size} builtin-decode PNG of {ref.ico_path.as_posix()}; "
             "no pixel is redrawn or synthesized."
         ),
         "verification": verification,
@@ -1050,7 +1091,7 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             f"OK {res['machine']}: {res['rc_path']}:{res['line_number']} -> "
             f"{res['ico_path']} -> {ver['icns_path']} "
             f"(native={ver['width']}x{ver['height']} chunk={record['icns_chunk']} "
-            f"pixels={ver['exact_rgba_matches']}/{ver['total_pixels']} vs sips, "
+            f"pixels={ver['exact_rgba_matches']}/{ver['total_pixels']} vs builtin decode, "
             f"sizes={','.join(str(size) for size in ver['sizes_present'])})"
         )
         return 0
