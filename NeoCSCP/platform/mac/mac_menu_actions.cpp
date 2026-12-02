@@ -13,6 +13,34 @@ bool has_spec(const std::vector<neo::MenuActionSpec>& specs, const std::string& 
   return false;
 }
 
+// The spec of the special reset (the NMI) of the machine.
+//
+// The command is the ID_SPECIAL_RESET of the reference handler, whose
+// handler calls the special reset of the machine (EMU::special_reset).
+// The persistent data guards the command by the machine capability
+// USE_SPECIAL_RESET, so the generated table of the menu holds no spec
+// for it; the Mac host runs the X1 turbo, whose core VM provides the
+// capability, so the port appends the spec here.
+//
+// The action of the spec is the reset action and the argument of the
+// action tells the two resets of the machine apart: the ordinary reset
+// is the reset action with the argument zero.
+void append_special_reset_spec(std::vector<neo::MenuActionSpec>* specs) {
+  if (specs == nullptr) return;
+  if (has_spec(*specs, "ID_SPECIAL_RESET")) return;
+  neo::MenuActionSpec spec;
+  spec.command = "ID_SPECIAL_RESET";
+  spec.id = 40002;
+  spec.kind = neo::MenuActionKind::kCommand;
+  spec.predicate = neo::MenuCheckPredicate::kNonZero;
+  spec.rule = neo::MenuCheckRule::kNone;
+  spec.modulus = 0;
+  spec.action = neo::MenuCommandAction::kReset;
+  spec.argument = kSpecialResetArgument;
+  spec.effects = {neo::MenuEffect::kNone};
+  specs->push_back(std::move(spec));
+}
+
 void append_vm_hardware_switch_specs(std::vector<neo::MenuActionSpec>* specs,
                                      std::vector<neo::MenuActionGroup>* groups) {
   if (specs == nullptr || groups == nullptr) return;
@@ -93,6 +121,7 @@ std::unique_ptr<MacMenuActions> MacMenuActions::create(
     IMacVmConfig* core_config) {
   std::vector<neo::MenuActionSpec> specs = mac_menu_action_specs();
   std::vector<neo::MenuActionGroup> groups = mac_menu_action_groups();
+  append_special_reset_spec(&specs);
   append_vm_hardware_switch_specs(&specs, &groups);
   auto actions = std::unique_ptr<MacMenuActions>(new MacMenuActions(
       neo::MenuActionEngine(std::move(specs), std::move(groups)),

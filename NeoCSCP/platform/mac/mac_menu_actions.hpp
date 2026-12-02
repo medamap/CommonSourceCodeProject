@@ -16,6 +16,15 @@
 
 namespace neo::mac {
 
+// The argument of the reset action that selects the special reset (the NMI)
+// of the machine instead of the ordinary reset.
+//
+// The reset action of the common layer writes no configuration field and
+// takes no argument of its own, so the Mac port uses the argument of the
+// action to tell the two resets of the machine apart: the ordinary reset
+// is the reset action with the argument zero.
+inline constexpr std::int32_t kSpecialResetArgument = 1;
+
 // The machine the host hands the actions of the menu to.
 class MacMenuActionTarget {
  public:

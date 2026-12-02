@@ -362,6 +362,15 @@ const std::vector<MacMenuNodeData>& mac_menu_nodes() {
     for (auto& node : all) {
       if (node.label == "{platform}") node.label = mac_platform_menu_name();
     }
+    // The special reset (the NMI) of the machine (TEM-0188).  The
+    // generated table draws the item disabled, because the reference
+    // handler of the command is guarded by the machine capability
+    // USE_SPECIAL_RESET; the Mac host runs the X1 turbo, whose core VM
+    // provides that capability (src/vm/x1), so the item is drawn enabled
+    // here and the shell performs the special reset through it.
+    for (auto& node : all) {
+      if (node.command == "ID_SPECIAL_RESET") node.enabled = true;
+    }
     // Mac-only shell command (TEM-0155): "Open Home Folder" at the
     // bottom of the Control popup (node index 0). It is not part
     // of the Android-derived table above; the shell handles the

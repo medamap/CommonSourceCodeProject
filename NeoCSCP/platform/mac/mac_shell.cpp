@@ -254,6 +254,15 @@ class MacShell::DefaultMenuActionTarget final : public MacMenuActionTarget {
     switch (action) {
       case neo::MenuCommandAction::kReset:
         if (shell_->vm_control() != nullptr) {
+          // TEM-0188: the reset action carries the kind of the reset in
+          // its argument: the argument zero is the ordinary reset of the
+          // machine, the special reset argument is the NMI of the
+          // machine, which is the reset the reference handler of
+          // ID_SPECIAL_RESET performs (EMU::special_reset).  Both go
+          // through the same control plane path as the mailbox reset.
+          if (argument == kSpecialResetArgument) {
+            return shell_->vm_control()->vm_special_reset();
+          }
           return shell_->vm_control()->vm_reset();
         }
         return Status{Status::Unsupported, "active VM does not support reset"};
