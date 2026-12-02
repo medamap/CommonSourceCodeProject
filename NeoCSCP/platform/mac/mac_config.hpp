@@ -53,6 +53,11 @@ struct MacShellConfig {
   std::string menu_locale = "en";
   // The size of the em box of the font of the menu, in pixels.
   std::uint32_t menu_pixel_size = 16;
+  // Dialog stop thresholds are deliberately mode-specific.  Zero is the
+  // strictest setting; the headless default is zero because it has no human
+  // AppKit surface on which to answer a question.
+  std::uint32_t dialog_threshold_gui = 1;
+  std::uint32_t dialog_threshold_headless = 0;
 };
 
 // Normalizes and validates a render backend name.

@@ -1011,6 +1011,34 @@ Status MacShell::save_shell_config() {
   return Status{};
 }
 
+std::uint32_t MacShell::dialog_threshold(bool headless) const {
+  if (headless && options_.dialog_threshold_headless_overridden) {
+    return options_.dialog_threshold_headless_override;
+  }
+  return headless ? config_.dialog_threshold_headless : config_.dialog_threshold_gui;
+}
+
+Status MacShell::set_dialog_threshold(bool headless, std::uint32_t threshold) {
+  if (threshold > 3) return invalid("dialog threshold must be 0..3");
+  // Menu changes always alter the saved mode value, even if this process was
+  // launched with a transient headless override.
+  if (headless) config_.dialog_threshold_headless = threshold;
+  else config_.dialog_threshold_gui = threshold;
+  return save_shell_config();
+}
+
+bool MacShell::dialog_stops(bool headless, std::uint32_t level) const {
+  return level <= 3 && level >= dialog_threshold(headless);
+}
+
+void MacShell::set_gui_dialog_paused(bool paused) {
+  gui_dialog_paused_ = paused;
+}
+
+void MacShell::set_headless_dialog_paused(bool paused) {
+  headless_dialog_paused_ = paused;
+}
+
 ISurfacePort* MacShell::active_surface() const {
   return chain_ != nullptr ? chain_->active_surface() : nullptr;
 }
@@ -1558,6 +1586,7 @@ Status MacShell::step() {
   if (stepper_ == nullptr) {
     return {Status::InvalidArgument, "the shell has no stepper"};
   }
+  if (dialog_paused()) return stepper_->service_control();
   // Sync live media mounted/loading states before stepping and presenting.
   if (media_ != nullptr) {
     media_->sync_icons();
@@ -1582,6 +1611,7 @@ Status MacShell::tick() {
   if (stepper_ == nullptr) {
     return {Status::InvalidArgument, "the shell has no stepper"};
   }
+  if (dialog_paused()) return stepper_->service_control();
   if (media_ != nullptr) {
     media_->sync_icons();
   }

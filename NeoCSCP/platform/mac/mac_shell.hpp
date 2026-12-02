@@ -57,6 +57,10 @@ struct MacShellOptions {
   // Mailbox-only CLI overrides. Empty retains the GUI defaults.
   std::string speed_mode;
   std::string drive_mode;
+  // Temporary headless-only override.  It is intentionally never copied to
+  // MacShellConfig, so --dialog-threshold cannot mutate the saved ini value.
+  bool dialog_threshold_headless_overridden = false;
+  std::uint32_t dialog_threshold_headless_override = 0;
   // Path of the home-resolution ini (TEM-0155), passed by the
   // launcher. Empty disables home resolution (development runs).
   std::string home_ini_path;
@@ -294,6 +298,16 @@ class MacShell {
                               bool has_position, std::int32_t x_pt, std::int32_t y_pt);
   Status save_shell_config();
   std::uint64_t shell_config_save_count() const { return shell_config_save_count_; }
+
+  std::uint32_t dialog_threshold(bool headless) const;
+  Status set_dialog_threshold(bool headless, std::uint32_t threshold);
+  // Whether a dialog at `level` stops the emulator in this launch mode.
+  bool dialog_stops(bool headless, std::uint32_t level) const;
+  // Pause sources are separate so closing a GUI menu cannot accidentally
+  // resume an unresolved headless alert.
+  void set_gui_dialog_paused(bool paused);
+  void set_headless_dialog_paused(bool paused);
+  bool dialog_paused() const { return gui_dialog_paused_ || headless_dialog_paused_; }
 
   // Live resize tracking (TEM-0033 §5.9 / §8.1): resizes the active render
   // chain surface and updates the layout snapshot.  Rejected sizes keep the
@@ -566,6 +580,8 @@ class MacShell {
   std::string last_error_;
   std::uint64_t step_count_ = 0;
   std::uint64_t shell_config_save_count_ = 0;
+  bool gui_dialog_paused_ = false;
+  bool headless_dialog_paused_ = false;
   std::string render_backend_requested_ = "auto";
   std::string ui_locale_setting_ = "system";
   std::string ui_locale_ = "en";

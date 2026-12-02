@@ -245,6 +245,10 @@ Status MacStepper::step() {
   return run_one_frame(now, /*allow_present=*/true, /*use_speed_decide=*/true);
 }
 
+Status MacStepper::service_control() {
+  return service_control_only(clock_->now_ms());
+}
+
 Status MacStepper::tick() {
   if (deps_.vm == nullptr) {
     return {Status::InvalidArgument, "the step has no VM"};

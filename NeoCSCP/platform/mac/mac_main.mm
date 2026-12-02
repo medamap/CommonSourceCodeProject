@@ -76,6 +76,7 @@ struct MacHostState {
 @interface MacHostDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, assign) MacHostState* state;
 - (void)quitFromApplicationMenu:(id)sender;
+- (void)setDialogThreshold:(id)sender;
 @end
 
 // Custom NSWindow subclass so both titled and borderless fullscreen windows
@@ -116,6 +117,23 @@ void install_application_menu(NSApplication* application, MacHostDelegate* deleg
                                         action:@selector(quitFromApplicationMenu:)
                                  keyEquivalent:@"q"];
   quit.target = delegate;
+  NSMenuItem* dialogs = [app_menu addItemWithTitle:@"Dialog stop thresholds"
+                                            action:nil keyEquivalent:@""];
+  NSMenu* dialog_menu = [[NSMenu alloc] initWithTitle:@"Dialog stop thresholds"];
+  for (NSInteger mode = 0; mode != 2; ++mode) {
+    NSMenuItem* mode_item = [dialog_menu addItemWithTitle:(mode == 0 ? @"GUI" : @"Headless")
+                                                   action:nil keyEquivalent:@""];
+    NSMenu* values = [[NSMenu alloc] initWithTitle:(mode == 0 ? @"GUI" : @"Headless")];
+    for (NSInteger level = 0; level <= 3; ++level) {
+      NSMenuItem* item = [values addItemWithTitle:[NSString stringWithFormat:@"%ld", (long)level]
+                                            action:@selector(setDialogThreshold:)
+                                     keyEquivalent:@""];
+      item.target = delegate;
+      item.tag = mode * 10 + level;
+    }
+    mode_item.submenu = values;
+  }
+  dialogs.submenu = dialog_menu;
   root.submenu = app_menu;
   application.mainMenu = menu_bar;
 }
@@ -161,6 +179,14 @@ void mac_host_tick(MacHostState* state) {
   if (state == nullptr) return;
   ++state->ticks;
   if (state->shell == nullptr) return;
+  // GUI dialogs are atomic VM pauses.  Menu visibility is level 0; the
+  // in-canvas media picker is the existing Change Disk Please equivalent at
+  // level 2.  Closing either surface clears only the GUI pause source.
+  const bool menu_open = state->shell->menu() != nullptr && state->shell->menu()->visible();
+  const bool picker_open = state->shell->media() != nullptr && state->shell->media()->picker_open();
+  const bool pause = (menu_open && state->shell->dialog_stops(false, 0)) ||
+                     (picker_open && state->shell->dialog_stops(false, 2));
+  state->shell->set_gui_dialog_paused(pause);
   const Status status = state->shell->tick();
   if (!status.ok()) ++state->step_failures;
 }
@@ -199,6 +225,16 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 - (void)quitFromApplicationMenu:(id)sender {
   (void)sender;
   if (self.state != nullptr) self.state->quit_requested = true;
+}
+
+- (void)setDialogThreshold:(id)sender {
+  if (self.state == nullptr || self.state->shell == nullptr || sender == nil) return;
+  const NSInteger tag = [sender tag];
+  const bool headless = tag >= 10;
+  const neo::Status st = self.state->shell->set_dialog_threshold(
+      headless, static_cast<std::uint32_t>(tag % 10));
+  if (!st.ok()) std::fprintf(stderr, "mac_main: could not save dialog threshold: %s\n",
+                             st.detail.c_str());
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
@@ -706,6 +742,70 @@ Status MacMainHost::initialize() {
       return shell != nullptr ? shell->virtual_us() : 0;
     });
     control_plane->set_transport(impl_->mailbox_transport.get());
+    // Headless dialog contract.  Producers use this host-level event rather
+    // than presenting AppKit UI: a threshold hit is durably announced before
+    // the loop is stopped; a non-hit remains an auditable default action.
+    MacShell* dialog_shell = impl_->state.shell.get();
+    (void)control_plane->register_handler("dialog.raise",
+        [dialog_shell, outbox, alert](const MacControlContext& ctx) {
+      MacControlEnvelope reply;
+      reply.request_id = ctx.request.request_id;
+      reply.command = ctx.request.command;
+      reply.sequence = ctx.request.sequence;
+      reply.frame_index = ctx.frame.index;
+      reply.is_reply = true;
+      const std::string& payload = ctx.request.payload;
+      const std::size_t pos = payload.find("level=");
+      const int level = pos == std::string::npos ? -1 : std::atoi(payload.c_str() + pos + 6);
+      if (dialog_shell == nullptr || level < 0 || level > 3) {
+        reply.status_code = Status::InvalidArgument;
+        reply.status_detail = "dialog.raise requires level=0..3";
+        reply.payload = "{\"status\":\"error\"}";
+        return reply;
+      }
+      const bool stop = dialog_shell->dialog_stops(true, static_cast<std::uint32_t>(level));
+      const std::string event = std::string("{\"event\":\"dialog\",\"mode\":\"headless\",\"level\":") +
+          std::to_string(level) + ",\"threshold\":" +
+          std::to_string(dialog_shell->dialog_threshold(true)) +
+          ",\"action\":\"" + (stop ? "stopped" : "default") + "\"}\n";
+      std::ofstream(outbox / "replies.jsonl", std::ios::app) << event;
+      if (stop) {
+        // Level 0 is deliberately silent: it still stops, but has no alert.
+        if (level != 0) {
+          const std::filesystem::path file = alert / ("alert_dialog_level_" +
+              std::to_string(level) + ".yaml");
+          std::ofstream yaml(file, std::ios::trunc);
+          yaml << "kind: dialog\nlevel: " << level << "\nthreshold: "
+               << dialog_shell->dialog_threshold(true) << "\n";
+        }
+        dialog_shell->set_headless_dialog_paused(true);
+      }
+      reply.status_code = Status::Ok;
+      reply.status_detail = stop ? "dialog threshold stopped the main loop" : "default action recorded";
+      reply.payload = std::string("{\"status\":\"ok\",\"action\":\"") +
+          (stop ? "stopped" : "default") + "\"}";
+      return reply;
+    });
+    (void)control_plane->register_handler("dialog.resume",
+        [dialog_shell](const MacControlContext& ctx) {
+      MacControlEnvelope reply;
+      reply.request_id = ctx.request.request_id;
+      reply.command = ctx.request.command;
+      reply.sequence = ctx.request.sequence;
+      reply.frame_index = ctx.frame.index;
+      reply.is_reply = true;
+      if (dialog_shell == nullptr) {
+        reply.status_code = Status::Unavailable;
+        reply.status_detail = "dialog shell is unavailable";
+        reply.payload = "{\"status\":\"error\"}";
+      } else {
+        dialog_shell->set_headless_dialog_paused(false);
+        reply.status_code = Status::Ok;
+        reply.status_detail = "headless dialog pause cleared";
+        reply.payload = "{\"status\":\"ok\",\"action\":\"resumed\"}";
+      }
+      return reply;
+    });
     // TEM-0206 mailbox-only controls.  They intentionally live at the host
     // seam: GUI menu speed behavior remains unchanged.
     MacShell* shell = impl_->state.shell.get();
@@ -1573,6 +1673,15 @@ int main(int argc, char** argv) {
       options.drive_mode = argv[i];
       continue;
     }
+    if (arg == "--dialog-threshold") {
+      if (++i >= argc || argv[i][0] < '0' || argv[i][0] > '3' || argv[i][1] != '\0') {
+        std::fprintf(stderr, "mac_main: --dialog-threshold requires 0, 1, 2, or 3\n");
+        return 2;
+      }
+      options.dialog_threshold_headless_overridden = true;
+      options.dialog_threshold_headless_override = static_cast<std::uint32_t>(argv[i][0] - '0');
+      continue;
+    }
     shell_argv.push_back(argv[i]);
   }
   const neo::Status parsed = neo::mac::parse_mac_shell_options(
@@ -1583,6 +1692,9 @@ int main(int argc, char** argv) {
   }
   if ((!options.speed_mode.empty() || !options.drive_mode.empty()) && options.mailbox_dir.empty()) {
     std::fprintf(stderr, "mac_main: --speed and --drive-mode require --mailbox-dir\n"); return 2;
+  }
+  if (options.dialog_threshold_headless_overridden && options.mailbox_dir.empty()) {
+    std::fprintf(stderr, "mac_main: --dialog-threshold requires --mailbox-dir\n"); return 2;
   }
   // Home folder resolution (TEM-0155). The launcher passes
   // --home-ini; when the ini records a home that still exists it

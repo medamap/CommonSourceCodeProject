@@ -266,6 +266,10 @@ class MacStepper {
   // mailbox messages immediately.
   Status tick();
 
+  // Services control-plane traffic without running a VM frame.  The Mac
+  // dialog gate uses this while an operator-facing alert has paused the VM.
+  Status service_control();
+
   // The inbox of the step: the messages of the host, read at the opening of
   // the frame boundary.
   MacMessageQueue& inbox() { return inbox_; }

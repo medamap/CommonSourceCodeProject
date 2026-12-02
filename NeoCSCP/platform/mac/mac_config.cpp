@@ -241,6 +241,16 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         return {Status::InvalidArgument, "display_filter is invalid"};
       }
       config->display_filter = std::move(canonical);
+    } else if (key == "dialog_threshold_gui") {
+      if (!parse_u32(value, &config->dialog_threshold_gui) || config->dialog_threshold_gui > 3) {
+        if (error != nullptr) *error = "dialog_threshold_gui must be 0..3: " + value;
+        return {Status::InvalidArgument, "dialog_threshold_gui must be 0..3"};
+      }
+    } else if (key == "dialog_threshold_headless") {
+      if (!parse_u32(value, &config->dialog_threshold_headless) || config->dialog_threshold_headless > 3) {
+        if (error != nullptr) *error = "dialog_threshold_headless must be 0..3: " + value;
+        return {Status::InvalidArgument, "dialog_threshold_headless must be 0..3"};
+      }
     }
     // The other keys belong to other parts of the port and are ignored here.
   }
@@ -356,6 +366,8 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
     out << "menu_locale = " << config.menu_locale << "\n";
   }
   out << "menu_pixel_size = " << config.menu_pixel_size << "\n";
+  out << "dialog_threshold_gui = " << config.dialog_threshold_gui << "\n";
+  out << "dialog_threshold_headless = " << config.dialog_threshold_headless << "\n";
   if (!preserved.empty()) {
     out << "\n" << preserved;
   }
