@@ -393,6 +393,19 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         (void)shell_->toggle_sound_muted();
         break;
       }
+      case gui::SystemIconKind::Mouse: {
+        // The Mouse tile is a toggle just like Sound.  Use the shell's
+        // already-initialized osd_input instance so both physical input and
+        // the system icon own one mouse-capture state.
+        MacControlController* control = shell_->control();
+        MacInput* input = control != nullptr ? control->input() : nullptr;
+        if (input != nullptr && input->toggle_mouse().ok() &&
+            shell_->icons_wallpaper_ != nullptr) {
+          (void)shell_->icons_wallpaper_->set_system_toggle(
+              gui::SystemIconKind::Mouse, input->mouse_enabled());
+        }
+        break;
+      }
       case gui::SystemIconKind::Exit:
         shell_->request_exit();
         break;
@@ -2114,6 +2127,10 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
   const Status cfg_ok = icons_wallpaper_->configure_machine(capabilities);
   if (!cfg_ok.ok()) return cfg_ok;
   (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Sound, !sound_muted_);
+  if (control_ != nullptr && control_->input() != nullptr) {
+    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Mouse,
+                                               control_->input()->mouse_enabled());
+  }
   const Status pol_ok = icons_wallpaper_->set_layout_policy(layout_policy_);
   if (!pol_ok.ok()) return pol_ok;
   icons_wallpaper_->set_surface_policy(surface_policy_);
