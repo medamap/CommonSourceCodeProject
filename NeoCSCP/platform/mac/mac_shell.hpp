@@ -50,6 +50,10 @@ struct MacShellOptions {
   std::string machine_config_dir;
   // Optional explicit `{machine}.ini` path overriding directory + machine name.
   std::string machine_config_path;
+  // Optional app-level mailbox root.  Parsed by mac_main.mm so the existing
+  // shell option parser remains untouched; an empty value preserves the
+  // ordinary GUI startup path.
+  std::string mailbox_dir;
   // Path of the home-resolution ini (TEM-0155), passed by the
   // launcher. Empty disables home resolution (development runs).
   std::string home_ini_path;

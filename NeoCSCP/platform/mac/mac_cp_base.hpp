@@ -148,6 +148,37 @@ class MacFileSpoolControlTransport final : public IMacControlTransport {
   std::uint64_t inbox_read_offset_ = 0;
 };
 
+// Mac-host-only mailbox gate.  It deliberately wraps the existing JSONL
+// file-spool transport rather than changing that transport's contract: while
+// an `alert_*.yaml` file exists in alert_path, no inbox bytes are polled.
+// Gate transitions are appended to the same outbox as structured envelopes.
+class MacAlertGatedFileSpoolControlTransport final : public IMacControlTransport {
+ public:
+  MacAlertGatedFileSpoolControlTransport(std::string inbox_path,
+                                         std::string outbox_path,
+                                         std::string alert_path);
+
+  const char* transport_name() const override { return "alert_gated_file_spool"; }
+
+  Status poll_inbox(std::vector<MacControlEnvelope>* out_messages,
+                    std::size_t max_messages) override;
+  Status send_outbox(const MacControlEnvelope& reply) override;
+  Status flush() override;
+
+  const std::string& inbox_path() const { return spool_.inbox_path(); }
+  const std::string& outbox_path() const { return spool_.outbox_path(); }
+  const std::string& alert_path() const { return alert_path_; }
+
+ private:
+  bool alert_present() const;
+  Status record_gate_state(bool blocked);
+
+  MacFileSpoolControlTransport spool_;
+  std::string alert_path_;
+  bool gate_known_ = false;
+  bool gate_blocked_ = false;
+};
+
 // ---------------------------------------------------------------------------
 // Debugger execution core (lives on the control-plane side)
 // ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <sys/stat.h>
 
@@ -450,6 +451,67 @@ Result<std::vector<MacControlEnvelope>> MacFileSpoolControlTransport::read_clien
   }
   return Result<std::vector<MacControlEnvelope>>{Status{}, std::move(replies)};
 }
+
+// ---------------------------------------------------------------------------
+// MacAlertGatedFileSpoolControlTransport
+// ---------------------------------------------------------------------------
+
+MacAlertGatedFileSpoolControlTransport::MacAlertGatedFileSpoolControlTransport(
+    std::string inbox_path, std::string outbox_path, std::string alert_path)
+    : spool_(std::move(inbox_path), std::move(outbox_path)),
+      alert_path_(std::move(alert_path)) {}
+
+bool MacAlertGatedFileSpoolControlTransport::alert_present() const {
+  std::error_code ec;
+  const std::filesystem::directory_iterator end;
+  for (std::filesystem::directory_iterator it(alert_path_, ec); !ec && it != end; it.increment(ec)) {
+    const std::filesystem::directory_entry& entry = *it;
+    if (!entry.is_regular_file(ec)) continue;
+    const std::string name = entry.path().filename().string();
+    if (name.size() >= 11 && name.compare(0, 6, "alert_") == 0 &&
+        name.compare(name.size() - 5, 5, ".yaml") == 0) {
+      return true;
+    }
+  }
+  // A directory that cannot be inspected is fail-safe: it must not cause an
+  // inbox command to run while an operator's alert may be hidden from us.
+  return static_cast<bool>(ec);
+}
+
+Status MacAlertGatedFileSpoolControlTransport::record_gate_state(bool blocked) {
+  MacControlEnvelope event;
+  event.request_id = "mailbox-alert-gate";
+  event.command = "mailbox.alert_gate";
+  event.is_reply = true;
+  event.status_code = Status::Ok;
+  event.status_detail = blocked ? "inbox blocked by alert_*.yaml" : "inbox resumed";
+  event.payload = blocked
+      ? "{\"state\":\"blocked\",\"reason\":\"alert_*.yaml present\"}"
+      : "{\"state\":\"resumed\",\"reason\":\"no alert_*.yaml present\"}";
+  return spool_.send_outbox(event);
+}
+
+Status MacAlertGatedFileSpoolControlTransport::poll_inbox(
+    std::vector<MacControlEnvelope>* out_messages, std::size_t max_messages) {
+  if (out_messages == nullptr) {
+    return {Status::InvalidArgument, "out_messages is null"};
+  }
+  const bool blocked = alert_present();
+  if (!gate_known_ || blocked != gate_blocked_) {
+    const Status recorded = record_gate_state(blocked);
+    if (!recorded.ok()) return recorded;
+    gate_known_ = true;
+    gate_blocked_ = blocked;
+  }
+  if (blocked) return Status{};
+  return spool_.poll_inbox(out_messages, max_messages);
+}
+
+Status MacAlertGatedFileSpoolControlTransport::send_outbox(const MacControlEnvelope& reply) {
+  return spool_.send_outbox(reply);
+}
+
+Status MacAlertGatedFileSpoolControlTransport::flush() { return spool_.flush(); }
 
 // ---------------------------------------------------------------------------
 // MacDebuggerCore

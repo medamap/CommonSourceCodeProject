@@ -15,6 +15,7 @@
 #import <QuartzCore/CADisplayLink.h>
 
 #include "mac_main.hpp"
+#include "mac_cp_base.hpp"
 #include "mac_shell.hpp"
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
@@ -30,11 +31,14 @@
 #include "present_host_appkit.hpp"
 
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <vector>
 
 @class MacHostDelegate;
 
@@ -112,6 +116,37 @@ void install_application_menu(NSApplication* application, MacHostDelegate* deleg
   quit.target = delegate;
   root.submenu = app_menu;
   application.mainMenu = menu_bar;
+}
+
+Status mailbox_reply_status(const std::string& payload) {
+  if (payload.find("\"status\":\"ok\"") != std::string::npos) return Status{};
+  if (payload.find("stale_generation") != std::string::npos) {
+    return {Status::StaleGeneration, "mailbox controller reported stale generation"};
+  }
+  if (payload.find("unsupported") != std::string::npos) {
+    return {Status::Unsupported, "mailbox controller reported unsupported command"};
+  }
+  return {Status::InvalidArgument, "mailbox controller reported an error"};
+}
+
+template <typename Controller, std::size_t N>
+void register_mailbox_topics(MacControlPlane* control_plane, Controller* controller,
+                             const std::array<const char*, N>& topics) {
+  if (control_plane == nullptr || controller == nullptr) return;
+  for (const char* topic : topics) {
+    const std::string command(topic);
+    (void)control_plane->register_handler(
+        command, [controller, command](const MacControlContext& ctx) {
+          const MacControlMessage message = controller->dispatch_message(
+              MacControlMessage{command, ctx.request.payload}, ctx.frame.index);
+          MacControlEnvelope reply;
+          reply.command = ctx.request.command;
+          reply.status_code = mailbox_reply_status(message.payload).code;
+          reply.status_detail = mailbox_reply_status(message.payload).detail;
+          reply.payload = message.payload;
+          return reply;
+        });
+  }
 }
 
 // The tick of the display synchronization.
@@ -518,6 +553,7 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
 
 struct MacMainHost::Impl {
   MacHostState state;
+  std::unique_ptr<MacAlertGatedFileSpoolControlTransport> mailbox_transport;
   // The software window system of the host: the object tree and the router
   // that captures and consumes the events of the machine.
   std::unique_ptr<neo::mac::WsObject> event_root;
@@ -640,6 +676,58 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
 Status MacMainHost::initialize() {
   const Status init = impl_->state.shell->initialize();
   if (!init.ok()) return init;
+  if (!impl_->state.options.mailbox_dir.empty()) {
+    const std::filesystem::path mailbox(impl_->state.options.mailbox_dir);
+    const std::filesystem::path inbox = mailbox / "inbox";
+    const std::filesystem::path outbox = mailbox / "outbox";
+    const std::filesystem::path alert = mailbox / "alert";
+    std::error_code ec;
+    std::filesystem::create_directories(inbox, ec);
+    if (ec) return {Status::Unavailable, "failed to create mailbox inbox: " + ec.message()};
+    std::filesystem::create_directories(outbox, ec);
+    if (ec) return {Status::Unavailable, "failed to create mailbox outbox: " + ec.message()};
+    std::filesystem::create_directories(alert, ec);
+    if (ec) return {Status::Unavailable, "failed to create mailbox alert: " + ec.message()};
+    MacControlPlane* control_plane = impl_->state.shell->control_plane();
+    if (control_plane == nullptr) {
+      return {Status::Unavailable, "mailbox requested but control plane is unavailable"};
+    }
+    const std::filesystem::path inbox_spool = inbox / "commands.jsonl";
+    const std::filesystem::path outbox_spool = outbox / "replies.jsonl";
+    // Create the audit files here so a newly attached mailbox is observable
+    // before its first command, while retaining append-only spool semantics.
+    std::ofstream(inbox_spool, std::ios::app).close();
+    std::ofstream(outbox_spool, std::ios::app).close();
+    impl_->mailbox_transport.reset(new MacAlertGatedFileSpoolControlTransport(
+        inbox_spool.string(), outbox_spool.string(), alert.string()));
+    control_plane->set_transport(impl_->mailbox_transport.get());
+    if (MacObserveController* observe = impl_->state.shell->observe(); observe != nullptr) {
+      const std::filesystem::path artifacts = outbox / "artifacts";
+      std::filesystem::create_directories(artifacts, ec);
+      if (ec) return {Status::Unavailable, "failed to create mailbox artifacts: " + ec.message()};
+      observe->set_artifact_dir(artifacts.string());
+    }
+    // The file transport terminates at MacControlPlane.  Reuse the already
+    // initialized controllers as their synchronous frame-boundary entrypoints
+    // so external mailbox commands share the GUI's media, key and common-op
+    // paths without changing any controller's command semantics.
+    register_mailbox_topics(
+        control_plane, impl_->state.shell->observe(),
+        std::array<const char*, 5>{"observe.memory", "memory.read", "observe.screenshot",
+                                   "screenshot", "observe.targets"});
+    register_mailbox_topics(
+        control_plane, impl_->state.shell->control(),
+        std::array<const char*, 5>{"control.key", "key.send", "control.key_send",
+                                   "control.reset", "vm.reset"});
+    register_mailbox_topics(
+        control_plane, impl_->state.shell->common_ops(),
+        std::array<const char*, 23>{
+            "menu.invoke", "menu.click", "menu.command", "menu.execute", "menu.query",
+            "menu.state", "menu.status", "param.get", "config.get", "control.param.get",
+            "param.set", "config.set", "control.param.set", "param.list", "config.list",
+            "control.param.list", "media.mount", "media.open", "media.insert",
+            "media.eject", "media.close", "media.status", "media.list"});
+  }
   if (impl_->state.shell->media() == nullptr) {
     IMacVmMedia* vm_media = impl_->state.shell->vm_media();
     if (vm_media != nullptr && vm_media->media_port() != nullptr) {
@@ -1397,7 +1485,23 @@ Status MacMainHost::sync_media_events() {
 int main(int argc, char** argv) {
   neo::mac::MacShellOptions options;
   std::string error;
-  const neo::Status parsed = neo::mac::parse_mac_shell_options(argc, argv, &options, &error);
+  std::vector<const char*> shell_argv;
+  shell_argv.reserve(static_cast<std::size_t>(argc));
+  shell_argv.push_back(argv[0]);
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg(argv[i]);
+    if (arg == "--mailbox-dir") {
+      if (++i >= argc || argv[i][0] == '\0') {
+        std::fprintf(stderr, "mac_main: --mailbox-dir requires a path\n");
+        return 2;
+      }
+      options.mailbox_dir = argv[i];
+      continue;
+    }
+    shell_argv.push_back(argv[i]);
+  }
+  const neo::Status parsed = neo::mac::parse_mac_shell_options(
+      static_cast<int>(shell_argv.size()), shell_argv.data(), &options, &error);
   if (!parsed.ok()) {
     std::fprintf(stderr, "mac_main: %s\n", error.c_str());
     return 2;
