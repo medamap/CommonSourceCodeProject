@@ -160,9 +160,13 @@ class MacControlController final : public IMacStepHooks {
   MacControlController& operator=(const MacControlController&) = delete;
 
   // Direct operation command execution.
+  // A tap with positive hold_frames is always released by on_frame_begin at
+  // the requested future frame boundary.  The boolean is retained for source
+  // compatibility with older host adapters, but may not force an immediate
+  // release.
   MacKeyCommandReply send_key(const MacKeyCommandRequest& request,
                               std::uint64_t frame_index = 0,
-                              bool defer_tap_release = false);
+                              bool defer_tap_release = true);
   MacResetCommandReply reset_vm(const MacResetCommandRequest& request,
                                 std::uint64_t frame_index = 0);
 
@@ -179,7 +183,7 @@ class MacControlController final : public IMacStepHooks {
   // outbox reply message.
   MacControlMessage dispatch_message(const MacControlMessage& message,
                                      std::uint64_t frame_index = 0,
-                                     bool defer_tap_release = false);
+                                     bool defer_tap_release = true);
 
   // IMacStepHooks implementation:
   //   - `on_frame_begin`: processes any scheduled tap auto-releases due at

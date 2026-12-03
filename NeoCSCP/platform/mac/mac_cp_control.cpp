@@ -633,6 +633,10 @@ void MacControlController::process_scheduled_releases(std::uint64_t frame_index)
 MacKeyCommandReply MacControlController::send_key(const MacKeyCommandRequest& request,
                                                   std::uint64_t frame_index,
                                                   bool defer_tap_release) {
+  // Kept only for source compatibility with pre-TEM-0216 adapters.  A
+  // positive hold_frames must never be collapsed into a down/up pair in one
+  // dispatch; release is tied to frame progression below.
+  (void)defer_tap_release;
   ++handled_key_commands_;
   MacKeyCommandReply reply;
   reply.request_id = request.request_id;
@@ -760,8 +764,8 @@ MacKeyCommandReply MacControlController::send_key(const MacKeyCommandRequest& re
     return finalize();
   }
 
-  // MacKeyAction::Tap: press down now; release either on a future frame
-  // boundary (`defer_tap_release && hold_frames > 0`) or immediately.
+  // MacKeyAction::Tap: press down now.  A positive hold is released only on a
+  // future frame boundary; hold_frames=0 is the sole immediate-tap form.
   auto existing = held_keys_.find(key.virtual_key.name);
   if (existing != held_keys_.end()) {
     MacKeyEvent release_ev;
@@ -795,7 +799,7 @@ MacKeyCommandReply MacControlController::send_key(const MacKeyCommandRequest& re
   }
 
   reply.source_id = source_id;
-  if (defer_tap_release && request.hold_frames > 0) {
+  if (request.hold_frames > 0) {
     HeldKeyState state;
     state.virtual_key = key.virtual_key.name;
     state.native_code = key.native_code;
