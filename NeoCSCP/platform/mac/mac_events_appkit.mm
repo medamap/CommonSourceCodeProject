@@ -163,6 +163,9 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       key.repeat = false;
       key.modifiers = static_cast<std::uint32_t>(event.modifierFlags);
       key.source_id = event.keyCode;
+      if (event.type == NSEventTypeKeyDown && event.characters != nil) {
+        key.text = event.characters.UTF8String != nullptr ? event.characters.UTF8String : "";
+      }
       return impl->router->key(key);
     }
     case NSEventTypeKeyDown:

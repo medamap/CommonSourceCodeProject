@@ -1137,7 +1137,15 @@ std::uint64_t MacShell::visual_state_hash() const {
     // (The TEM-0141 fixture called draw_screen() after each input, which
     // bypassed this production idle-skip path.)
     const auto& picker = media_->picker();
-    if (picker.is_open()) {
+    if (media_->create_dialog_open()) {
+      const auto& dialog = media_->create_dialog();
+      mix_str(dialog.current_directory());
+      mix_str(dialog.filename());
+      mix_str(dialog.error_banner());
+      mix_u64(dialog.awaiting_overwrite_confirmation() ? 1u : 0u);
+      mix_u64(static_cast<std::uint64_t>(dialog.browser().selected_index()));
+      mix_u64(static_cast<std::uint64_t>(dialog.browser().scroll_offset()));
+    } else if (picker.is_open()) {
       mix_str(picker.current_directory());
       mix_u64(static_cast<std::uint64_t>(picker.selected_index()));
       mix_u64(static_cast<std::uint64_t>(picker.scroll_offset()));

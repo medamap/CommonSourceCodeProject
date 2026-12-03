@@ -55,6 +55,10 @@ struct MacHostKeyEvent {
   bool repeat = false;
   std::uint32_t modifiers = 0;
   std::uint64_t source_id = 0;
+  // UTF-8 text produced by a key-down event after the active macOS keyboard
+  // layout and modifiers are applied. GUI text fields consume this while the
+  // VM continues to use native_code through the existing input route.
+  std::string text;
 };
 
 // The scroll intent: the one scroll vocabulary of the port.

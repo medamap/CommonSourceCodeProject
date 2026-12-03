@@ -5,6 +5,11 @@
 #include <cmath>
 #include <utility>
 
+// Kept as an included implementation unit so the reusable dialog remains
+// entirely under platform/mac without changing the repository-wide source
+// manifest (the ticket explicitly limits product changes to this directory).
+#include "mac_create_media_dialog.inc"
+
 namespace neo::mac {
 namespace {
 
@@ -148,6 +153,24 @@ std::optional<MacMediaMenuCommand> parse_media_menu_command(const std::string& c
   return std::nullopt;
 }
 
+std::optional<MacBlankFloppyCommand> parse_blank_floppy_menu_command(
+    const std::string& command) {
+  struct BlankPattern { const char* prefix; std::uint8_t type; };
+  constexpr BlankPattern patterns[] = {
+      {"ID_OPEN_BLANK_2DD_FD", 0x10u},
+      {"ID_OPEN_BLANK_2HD_FD", 0x20u},
+      {"ID_OPEN_BLANK_2D_FD", 0x00u},
+  };
+  for (const BlankPattern& pattern : patterns) {
+    const std::string prefix(pattern.prefix);
+    if (command.compare(0, prefix.size(), prefix) != 0) continue;
+    std::uint32_t one_based = 0;
+    if (!parse_positive_suffix(command, prefix.size(), &one_based)) continue;
+    return MacBlankFloppyCommand{one_based - 1u, pattern.type};
+  }
+  return std::nullopt;
+}
+
 std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind) {
   switch (icon_kind) {
     case gui::MediaIconKind::Floppy: return media::MediaKind::Floppy;
@@ -176,7 +199,8 @@ MacMediaController::MacMediaController(
       activity_source_(options.activity_source),
       external_picker_(options.external_picker),
       downstream_icon_target_(options.downstream_icon_target),
-      picker_(std::move(fs)),
+      picker_(fs),
+      create_dialog_(std::move(fs)),
       current_directory_(options.initial_directory) {}
 
 Result<std::unique_ptr<MacMediaController>> MacMediaController::create(
@@ -426,12 +450,78 @@ Status MacMediaController::apply_picker_outcome(const gui::MediaPickerOutcome& o
   return Status{};
 }
 
+Status MacMediaController::request_create_blank_floppy(std::uint32_t slot,
+                                                        std::uint8_t d88_type) {
+  if (slot >= manager_->profile().slot_count(media::MediaKind::Floppy)) {
+    return {Status::InvalidArgument, "the machine has no such floppy drive"};
+  }
+  if (dynamic_cast<IMacBlankMediaPort*>(port_) == nullptr) {
+    return {Status::Unsupported, "the active media port cannot create blank disks"};
+  }
+  picker_.close();
+  MacCreateMediaRequest request;
+  request.kind = media::MediaKind::Floppy;
+  request.slot = slot;
+  request.title = "Create Blank Floppy Disk";
+  request.initial_directory = current_directory_;
+  request.default_filename = d88_type == 0x20u ? "blank-2hd.d88"
+                             : d88_type == 0x10u ? "blank-2dd.d88"
+                                                 : "blank-2d.d88";
+  request.default_extension = ".d88";
+  request.allowed_extensions = {".d88", ".d77"};
+  const Status opened = create_dialog_.open(request);
+  if (!opened.ok()) return opened;
+  // The format is a property of the selected menu command rather than the
+  // generic dialog. Store it until the dialog emits its submit outcome.
+  pending_blank_floppy_type_ = d88_type;
+  if (viewport_.width > 0 && viewport_.height > 0) {
+    create_dialog_.browser().layout_for_viewport(viewport_);
+  }
+  return Status{};
+}
+
+Status MacMediaController::apply_create_outcome(const MacCreateMediaOutcome& outcome) {
+  if (outcome.kind == MacCreateMediaOutcomeKind::None ||
+      outcome.kind == MacCreateMediaOutcomeKind::Cancelled) {
+    return Status{};
+  }
+  IMacBlankMediaPort* blank_port = dynamic_cast<IMacBlankMediaPort*>(port_);
+  if (blank_port == nullptr) {
+    return {Status::Unsupported, "the active media port cannot create blank disks"};
+  }
+  const Status created = blank_port->create_blank_floppy(
+      outcome.path, pending_blank_floppy_type_, outcome.overwrite_confirmed);
+  if (!created.ok()) {
+    create_dialog_.browser().set_error_banner(created.detail);
+    return created;
+  }
+  const Status mounted = open_media(media::MediaKind::Floppy, outcome.slot,
+                                    outcome.path, 0u);
+  if (!mounted.ok()) {
+    create_dialog_.browser().set_error_banner(mounted.detail);
+    return mounted;
+  }
+  create_dialog_.close();
+  return Status{};
+}
+
 bool MacMediaController::query_menu_command_state(
     const std::string& command,
     bool* enabled,
     bool* checked,
     bool* radio,
     std::optional<std::string>* dynamic_label) const {
+  const auto blank = parse_blank_floppy_menu_command(command);
+  if (blank.has_value()) {
+    if (enabled != nullptr) {
+      *enabled = blank->slot < manager_->profile().slot_count(media::MediaKind::Floppy) &&
+                 dynamic_cast<const IMacBlankMediaPort*>(port_) != nullptr;
+    }
+    if (checked != nullptr) *checked = false;
+    if (radio != nullptr) *radio = false;
+    if (dynamic_label != nullptr) dynamic_label->reset();
+    return true;
+  }
   const auto parsed = parse_media_menu_command(command);
   if (!parsed.has_value()) return false;
 
@@ -480,6 +570,9 @@ bool MacMediaController::query_menu_command_state(
 }
 
 std::optional<Status> MacMediaController::handle_menu_command(const std::string& command) {
+  if (const auto blank = parse_blank_floppy_menu_command(command); blank.has_value()) {
+    return request_create_blank_floppy(blank->slot, blank->d88_type);
+  }
   const auto parsed = parse_media_menu_command(command);
   if (!parsed.has_value()) return std::nullopt;
   switch (parsed->action) {
@@ -499,7 +592,7 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
     const MacFontAtlas* font_atlas,
     const Rect& viewport) const {
   viewport_ = viewport;
-  if (!picker_.is_open()) {
+  if (!picker_.is_open() && !create_dialog_.is_open()) {
     return {Status{}, std::nullopt};
   }
   gui::MediaPickerTextFn text_fn;
@@ -545,7 +638,9 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
       }
     };
   }
-  auto built = picker_.build_draw_list(generation, viewport, text_fn);
+  auto built = create_dialog_.is_open()
+                   ? create_dialog_.build_draw_list(generation, viewport, text_fn)
+                   : picker_.build_draw_list(generation, viewport, text_fn);
   if (!built.status.ok() || !built.value.has_value()) {
     return {built.status, std::nullopt};
   }
@@ -570,7 +665,7 @@ bool MacMediaController::pointer(const MacPointerEvent& event,
                                  const std::string& region) {
   (void)object_id;
   (void)region;
-  if (!picker_.is_open()) return false;
+  if (!picker_.is_open() && !create_dialog_.is_open()) return false;
   if (event.phase != MacPointerPhase::Down) return true;
   Rect vp = viewport_;
   if (vp.width <= 0 || vp.height <= 0) {
@@ -580,17 +675,25 @@ bool MacMediaController::pointer(const MacPointerEvent& event,
   // a row of the list is activated by a double tap (the rule of the Android
   // original), and the native click count of the second click of a double
   // click is the same double tap.
-  const gui::MediaPickerOutcome outcome =
-      picker_.click_at(event.x, event.y, vp, event.timestamp_ms, event.native_click_count);
-  (void)apply_picker_outcome(outcome);
+  if (create_dialog_.is_open()) {
+    (void)apply_create_outcome(create_dialog_.pointer(event, vp));
+  } else {
+    const gui::MediaPickerOutcome outcome =
+        picker_.click_at(event.x, event.y, vp, event.timestamp_ms, event.native_click_count);
+    (void)apply_picker_outcome(outcome);
+  }
   return true;
 }
 
 bool MacMediaController::scroll(const MacScrollIntent& intent,
                                 const std::string& object_id) {
   (void)object_id;
-  if (!picker_.is_open()) return false;
-  picker_.scroll_lines(-intent.dy);
+  if (!picker_.is_open() && !create_dialog_.is_open()) return false;
+  if (create_dialog_.is_open()) {
+    create_dialog_.scroll(-intent.dy);
+  } else {
+    picker_.scroll_lines(-intent.dy);
+  }
   return true;
 }
 
@@ -629,8 +732,12 @@ void MacMediaController::follow_selection_scroll() {
 bool MacMediaController::key(const MacHostKeyEvent& event,
                              const std::string& object_id) {
   (void)object_id;
-  if (!picker_.is_open()) return false;
+  if (!picker_.is_open() && !create_dialog_.is_open()) return false;
   if (event.phase != KeyPhase::Down) return true;
+  if (create_dialog_.is_open()) {
+    (void)apply_create_outcome(create_dialog_.key(event));
+    return true;
+  }
   if (event.native_code == kMacKeyUpArrow) {
     picker_.move_selection(-1);
     follow_selection_scroll();

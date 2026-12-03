@@ -12,6 +12,7 @@
 #include "gui/icons_wallpaper.hpp"
 #include "gui/media_picker.hpp"
 #include "mac_events.hpp"
+#include "mac_create_media_dialog.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_menu_font.hpp"
 #include "neo/media.hpp"
@@ -59,6 +60,11 @@ enum class MacMediaMenuAction : std::uint8_t {
   Recent,
 };
 
+struct MacBlankFloppyCommand {
+  std::uint32_t slot = 0;
+  std::uint8_t d88_type = 0;  // 0x00=2D, 0x10=2DD, 0x20=2HD
+};
+
 struct MacMediaMenuCommand {
   MacMediaMenuAction action = MacMediaMenuAction::Open;
   media::MediaKind kind = media::MediaKind::Floppy;
@@ -70,6 +76,19 @@ struct MacMediaMenuCommand {
 // ID_OPEN_CD1, ID_OPEN_QD1, ID_OPEN_CART1, ID_OPEN_BUBBLE1, ID_OPEN_LD1,
 // ID_LOAD_BINARY1, ID_OPEN_MEMCARD1). Returns std::nullopt for non-media items.
 std::optional<MacMediaMenuCommand> parse_media_menu_command(const std::string& command);
+std::optional<MacBlankFloppyCommand> parse_blank_floppy_menu_command(
+    const std::string& command);
+
+// Optional Mac extension implemented by the live X1 media port.  Keeping the
+// image-creation operation beside IMediaPort avoids changing the portable
+// media API or the frozen core while still reusing EMU's canonical D88 writer.
+class IMacBlankMediaPort {
+ public:
+  virtual ~IMacBlankMediaPort() = default;
+  virtual Status create_blank_floppy(const std::string& path,
+                                     std::uint8_t d88_type,
+                                     bool overwrite_confirmed) = 0;
+};
 
 // Maps gui::MediaIconKind back to neo::media::MediaKind.
 std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind);
@@ -137,7 +156,10 @@ class MacMediaController final : public IMacIconActionTarget,
   const media::IMediaPort* port() const { return port_; }
   gui::MediaFilePicker& picker() { return picker_; }
   const gui::MediaFilePicker& picker() const { return picker_; }
-  bool picker_open() const { return picker_.is_open(); }
+  bool picker_open() const { return picker_.is_open() || create_dialog_.is_open(); }
+  bool create_dialog_open() const { return create_dialog_.is_open(); }
+  MacCreateMediaDialog& create_dialog() { return create_dialog_; }
+  const MacCreateMediaDialog& create_dialog() const { return create_dialog_; }
 
   // Runtime seam updates.
   void set_icons_layer(MacIconsWallpaperLayer* icons_layer);
@@ -174,6 +196,7 @@ class MacMediaController final : public IMacIconActionTarget,
 
   // Applies an outcome emitted by MediaFilePicker or IMediaFilePickerPort.
   Status apply_picker_outcome(const gui::MediaPickerOutcome& outcome);
+  Status request_create_blank_floppy(std::uint32_t slot, std::uint8_t d88_type);
 
   // Menu integration:
   //   - query_menu_command_state: fills dynamic enabled/checked/label for media
@@ -223,6 +246,7 @@ class MacMediaController final : public IMacIconActionTarget,
   // Scrolls the picker list so the selected row stays visible after a
   // keyboard selection move (TEM-0150).
   void follow_selection_scroll();
+  Status apply_create_outcome(const MacCreateMediaOutcome& outcome);
 
   void record_event(MacMediaEvent::Kind event_kind,
                     media::MediaKind media_kind,
@@ -238,6 +262,8 @@ class MacMediaController final : public IMacIconActionTarget,
   gui::IMediaFilePickerPort* external_picker_ = nullptr;
   IMacIconActionTarget* downstream_icon_target_ = nullptr;
   gui::MediaFilePicker picker_;
+  MacCreateMediaDialog create_dialog_;
+  std::uint8_t pending_blank_floppy_type_ = 0;
   std::string current_directory_;
   mutable Rect viewport_{};
   std::map<SlotKey, MediaAccessState> loading_overrides_;

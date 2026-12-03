@@ -1,6 +1,7 @@
 #include "mac_vm_x1.hpp"
 
 #include "mac_key_aggregate.hpp"
+#include "mac_media.hpp"
 
 #include "mac_core_bridge.hpp"
 #include "mac_vm_device_catalog.hpp"
@@ -166,9 +167,40 @@ Status validate_d88_container(const std::string& path,
 
 // Concrete IMediaPort wired directly to core EMU media entry points according
 // to neo::media::MediaCatalog bindings (TEM-0126).
-class MacX1MediaPort final : public media::IMediaPort {
+class MacX1MediaPort final : public media::IMediaPort,
+                             public IMacBlankMediaPort {
  public:
   explicit MacX1MediaPort(EMU* emu) : emu_(emu) {}
+
+  Status create_blank_floppy(const std::string& path,
+                             std::uint8_t d88_type,
+                             bool overwrite_confirmed) override {
+#ifdef USE_FLOPPY_DISK
+    if (emu_ == nullptr) {
+      return Status{Status::Unavailable, "the core X1 VM is not built"};
+    }
+    if (d88_type != 0x00u && d88_type != 0x10u && d88_type != 0x20u) {
+      return invalid("unknown D88 floppy type");
+    }
+    struct stat existing {};
+    if (::stat(path.c_str(), &existing) == 0 && !overwrite_confirmed) {
+      return Status{Status::InvalidArgument,
+                    "blank disk target exists and overwrite was not confirmed"};
+    }
+    if (!emu_->create_blank_floppy_disk(path.c_str(), d88_type)) {
+      return Status{Status::Unavailable, "core failed to create blank floppy image"};
+    }
+    std::uint64_t file_size = 0;
+    const Status path_ok = validate_media_file_path(path, &file_size);
+    if (!path_ok.ok()) return path_ok;
+    return validate_d88_container(path, file_size, 0u);
+#else
+    (void)path;
+    (void)d88_type;
+    (void)overwrite_confirmed;
+    return Status{Status::Unsupported, "the core VM was built without USE_FLOPPY_DISK"};
+#endif
+  }
 
   Status insert(media::MediaKind kind, std::uint32_t slot,
                 const std::string& path, std::uint32_t bank) override {
