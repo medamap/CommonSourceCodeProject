@@ -1101,13 +1101,14 @@ Status MacX1Vm::raw_catalog_metadata(Generation generation,
 }
 
 MacRawCatalogTransfer MacX1Vm::raw_catalog_copy_out(Generation generation,
-    const std::string& slot_id, std::uint64_t offset, ByteBuffer* out) const {
+    const std::string& slot_id, std::uint64_t offset, std::uint64_t requested_bytes,
+    ByteBuffer* out) const {
   MacRawCatalogTransfer reply; if (impl_->emu == nullptr || out == nullptr) { reply.status=RAW_TRANSFER_INVALID_REQUEST; return reply; }
   std::vector<MacRawCatalogMetadata> entries; const Status listed=raw_catalog_metadata(generation,&entries);
   if (!listed.ok()) { reply.status=RAW_TRANSFER_STALE_GENERATION; reply.catalog_generation=raw_catalog_generation(); return reply; }
   for (const auto& e : entries) if (e.slot_id == slot_id) {
-    if (offset > e.size_bytes) { reply.status=RAW_TRANSFER_OUT_OF_RANGE; reply.catalog_generation=generation; return reply; }
-    out->assign(static_cast<std::size_t>(e.size_bytes-offset), 0);
+    if (offset >= e.size_bytes || requested_bytes > e.size_bytes - offset) { reply.status=RAW_TRANSFER_OUT_OF_RANGE; reply.catalog_generation=generation; return reply; }
+    out->assign(static_cast<std::size_t>(requested_bytes), 0);
     const raw_transfer_result_t r=impl_->emu->raw_catalog_copy_out(generation,slot_id.c_str(),offset,out->empty()?nullptr:out->data(),out->size(),out->size());
     reply.status=r.status; reply.bytes_transferred=r.bytes_transferred; reply.changed_units=r.changed_units; reply.catalog_generation=r.catalog_generation; if (r.status != RAW_TRANSFER_OK) out->clear(); return reply;
   }
@@ -1118,6 +1119,16 @@ MacRawCatalogTransfer MacX1Vm::raw_catalog_copy_in(Generation generation,
     const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input,
     const std::string& expected_sha256_hex) {
   MacRawCatalogTransfer reply; uint8_t hash[32]; raw_write_options_t options;
+  std::vector<MacRawCatalogMetadata> entries;
+  const Status listed=raw_catalog_metadata(generation,&entries);
+  if (!listed.ok()) { reply.status=RAW_TRANSFER_STALE_GENERATION; reply.catalog_generation=raw_catalog_generation(); return reply; }
+  bool found=false;
+  for (const auto& entry : entries) if (entry.slot_id == slot_id) {
+    found=true;
+    if (offset >= entry.size_bytes || input.size() > entry.size_bytes-offset) { reply.status=RAW_TRANSFER_OUT_OF_RANGE; reply.catalog_generation=generation; return reply; }
+    break;
+  }
+  if (!found) { reply.status=RAW_TRANSFER_NOT_FOUND; reply.catalog_generation=generation; return reply; }
   if (!expected_sha256_hex.empty()) {
     if (expected_sha256_hex.size() != 64) { reply.status=RAW_TRANSFER_INVALID_REQUEST; return reply; }
     for (std::size_t i=0;i<32;++i) { const char a=expected_sha256_hex[i*2], b=expected_sha256_hex[i*2+1];

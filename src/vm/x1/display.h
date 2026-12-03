@@ -157,15 +157,27 @@ private:
 			fields[12]=self->zchromakey; fields[13]=self->zscroll; fields[14]=self->zmode2;
 #endif
 			source=fields; break;
+		case 12: fields[0]=self->column40 ? 1 : 0; source=fields; break;
 		default: return RAW_TRANSFER_INTERNAL_ERROR;
 		}
 		if(size != 0) memcpy(dst, source + (size_t)offset, size);
 		return RAW_TRANSFER_OK;
 	}
-	static raw_transfer_status_t raw_validate(void*, uint32_t, uint64_t, const uint8_t*, size_t) { return RAW_TRANSFER_OK; }
+	static raw_transfer_status_t raw_validate(void*, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size)
+	{
+		if(cookie == 12 && (offset != 0 || size != 1 || src == NULL || src[0] > 1)) return RAW_TRANSFER_INVALID_VALUE;
+		return RAW_TRANSFER_OK;
+	}
 	static raw_transfer_status_t raw_write(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed)
 	{
 		DISPLAY* self=(DISPLAY*)owner; uint8_t* target=NULL;
+		if(cookie == 12) {
+			const bool before=self->column40;
+			// Use the same DISPLAY signal path driven by PIO port-C bit 6.
+			self->write_signal(SIG_DISPLAY_COLUMN40, src[0] ? 0x40 : 0x00, 0x40);
+			*changed=(before != self->column40) ? 1 : 0;
+			return RAW_TRANSFER_OK;
+		}
 		switch(cookie) { case 0: target=self->vram_a; break; case 1: target=self->vram_t; break;
 #ifdef _X1TURBO_FEATURE
 		case 2: target=self->vram_k; break;
@@ -219,6 +231,9 @@ public:
 		add_raw_field(&m,"zmode1",8,1,false,0xff); add_raw_field(&m,"zpriority",9,1,false,0xff); add_raw_field(&m,"zadjust",10,1,false,0xff); add_raw_field(&m,"zmosaic",11,1,false,0xff); add_raw_field(&m,"zchromakey",12,1,false,0xff); add_raw_field(&m,"zscroll",13,1,false,0xff); add_raw_field(&m,"zmode2",14,1,false,0xff);
 #endif
 		register_raw_region("registers",m,11,raw_read);
+		init_raw_region_metadata(&m,"mode_control","Display 40/80 Column Mode","Display","mode_control","display_mode","canonical_fields/x1-display-mode-control-v1",1,1,1,true,RAW_ATOMICITY_WHOLE_REQUEST,RAW_WRITE_DEVICE_REGISTER,"always for X1 family; 0=80-column, 1=40-column");
+		add_raw_field(&m,"column40",0,1,true,1);
+		register_raw_region("mode_control",m,12,raw_read,raw_validate,raw_write);
 	}
 	
 	// common functions

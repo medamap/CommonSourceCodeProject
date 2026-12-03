@@ -114,7 +114,7 @@ class MacX1Vm final : public IMacVm,
   Status raw_catalog_metadata(Generation generation,
                               std::vector<MacRawCatalogMetadata>* out) const override;
   MacRawCatalogTransfer raw_catalog_copy_out(Generation generation, const std::string& slot_id,
-      std::uint64_t offset, ByteBuffer* out) const override;
+      std::uint64_t offset, std::uint64_t requested_bytes, ByteBuffer* out) const override;
   MacRawCatalogTransfer raw_catalog_copy_in(Generation generation, const std::string& slot_id,
       std::uint64_t offset, const ByteBuffer& input,
       const std::string& expected_sha256_hex) override;
