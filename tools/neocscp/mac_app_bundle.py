@@ -25,6 +25,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
 from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -409,6 +410,8 @@ def package_mac_app(
     app_name: Optional[str] = None,
     executable_name: Optional[str] = None,
     bundle_id: Optional[str] = None,
+    display_name: Optional[str] = None,
+    icns_file: Optional[Path] = None,
     version: str = "1.0",
     build_version: str = "1",
     png_out: Optional[Path] = None,
@@ -430,7 +433,7 @@ def package_mac_app(
     exec_name = executable_name or machine
     bid = bundle_id or f"jp.neocscp.mac.{machine}"
     root = Path(__file__).resolve().parents[2]
-    device_name = resolve_device_name(machine, root)
+    device_name = display_name or resolve_device_name(machine, root)
     icon_target = _resolve_icon_target(machine, root, rc_dir)
 
     # 1. Mechanically resolve IDI_ICON1 in src/res/{machine}.rc -> .ico.
@@ -475,13 +478,23 @@ def package_mac_app(
 
     # 4. Generate and pixel-verify .icns in Contents/Resources/{icon_stem}.icns.
     icns_path = resources_dir / f"{icon_stem}.icns"
-    icon_record = convert_machine_icon(
-        machine=icon_target,
-        icns_out=icns_path,
-        rc_dir=rc_dir,
-        png_out=png_out,
-        manifest_out=None,
-    )
+    if icns_file is not None:
+        # Used only where iconutil cannot run (for example a restricted CI
+        # sandbox).  The caller must name an already verified ICNS; this path
+        # never alters the source artwork or reuses a resident executable.
+        icns_file = Path(icns_file)
+        if not icns_file.is_file():
+            raise FileNotFoundError(f"ICNS fallback not found: {icns_file}")
+        shutil.copy2(icns_file, icns_path)
+        icon_record = {"reused_icns": icns_file.as_posix(), "sha256": sha256_file(icns_path)}
+    else:
+        icon_record = convert_machine_icon(
+            machine=icon_target,
+            icns_out=icns_path,
+            rc_dir=rc_dir,
+            png_out=png_out,
+            manifest_out=None,
+        )
 
     # 4.5. Copy the home-assets tool into Resources (TEM-0173): the
     # shell runs it when the home misses its IPL ROM or fonts.
@@ -780,6 +793,8 @@ def build_x1turbo_universal2(
     app_name: str = "x1turbo",
     executable_name: str = "x1turbo",
     bundle_id: str = "jp.neocscp.mac.x1turbo",
+    display_name: Optional[str] = None,
+    icns_file: Optional[Path] = None,
     log_dir: Optional[Path] = None,
     manifest_out: Optional[Path] = None,
     png_out: Optional[Path] = None,
@@ -884,6 +899,8 @@ def build_x1turbo_universal2(
         app_name=app_name,
         executable_name=executable_name,
         bundle_id=bundle_id,
+        display_name=display_name,
+        icns_file=icns_file,
         png_out=Path(png_out) if png_out else None,
         manifest_out=None,
         launcher_binary=launcher_binary,
@@ -926,6 +943,140 @@ def build_x1turbo_universal2(
             json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
     return record
+
+
+L89_DEPLOYMENT_ROOT = Path.home() / "Documents" / "Legacy89DiskKit" / "x1turboROM"
+
+
+def _write_if_empty(path: Path, data: str) -> bool:
+    """Write a text bootstrap file only when it does not contain user data."""
+    if path.is_file() and path.stat().st_size > 0:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data, encoding="utf-8")
+    return True
+
+
+def _read_l89_home_folder(path: Path) -> Optional[str]:
+    """Return a usable ``[home] folder`` value, or None for a broken ini."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    in_home = False
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith((";", "#")):
+            continue
+        if line.startswith("["):
+            in_home = line == "[home]"
+            continue
+        if not in_home or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key == "folder" and value:
+            return value
+    return None
+
+
+def _write_l89_home_ini(path: Path, destination: Path) -> None:
+    """Write the two-line home ini with physical LF bytes, never escaped text."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"[home]\nfolder = {destination}\n", encoding="utf-8")
+
+
+def install_l89_bundle(bundle_dir: Path, destination: Path = L89_DEPLOYMENT_ROOT) -> Dict[str, object]:
+    """Install the isolated L89 bundle and bootstrap only missing home assets.
+
+    This deliberately accepts only the boss-designated Legacy89 location: it
+    prevents an accidental deployment into the resident checkout or CSCPM.
+    Existing non-empty files are left untouched, except for an unparsable
+    home-selection ini from an earlier broken installer. The app replacement
+    itself is atomic.
+    """
+    bundle_dir = Path(bundle_dir)
+    destination = Path(destination).expanduser()
+    if destination != L89_DEPLOYMENT_ROOT:
+        raise SystemExit(f"ABORT: L89 deployment must be exactly {L89_DEPLOYMENT_ROOT}")
+    if not bundle_dir.is_dir():
+        raise FileNotFoundError(f"bundle not found: {bundle_dir}")
+    source_binary = bundle_dir / "Contents" / "MacOS" / "x1turbo-real"
+    if not source_binary.is_file():
+        raise FileNotFoundError(f"L89 bundle lacks launcher payload: {source_binary}")
+
+    destination.mkdir(parents=True, exist_ok=True)
+    for name in ("CommonSourceCodeProject", "DISK", "CART", "TAPE", "CD", "config", "logs"):
+        (destination / name).mkdir(exist_ok=True)
+    home_ini = destination / "x1turbo.ini"
+    home_ini_created = not home_ini.is_file() or home_ini.stat().st_size == 0
+    home_ini_repaired = False
+    if home_ini_created:
+        _write_l89_home_ini(home_ini, destination)
+    else:
+        recorded = _read_l89_home_folder(home_ini)
+        if recorded is None:
+            # The former installer wrote literal backslash-n characters. Such
+            # a file is not a valid [home] selection and is safe to repair.
+            _write_l89_home_ini(home_ini, destination)
+            home_ini_repaired = True
+            recorded = str(destination)
+        if recorded != str(destination):
+            raise RuntimeError(
+                f"refusing to replace existing non-empty {home_ini}; [home] folder is {recorded!r}"
+            )
+    config_ini = destination / "config" / "x1turbo.ini"
+    root = Path(__file__).resolve().parents[2]
+    if not config_ini.is_file() or config_ini.stat().st_size == 0:
+        shutil.copy2(root / "NeoCSCP" / "config" / "x1turbo.ini", config_ini)
+
+    # The asset provisioner has its own size>0 guard for every ROM/disk file.
+    assets_tool = root / "tools" / "neocscp" / "home_assets" / "neocscp_home_assets.py"
+    assets = subprocess.run(
+        [sys.executable, str(assets_tool), "--target-dir", str(destination)],
+        capture_output=True, text=True,
+    )
+
+    installed_app = destination / "x1turbo.app"
+    stage = destination / ".x1turbo.app.install-stage"
+    backup = destination / ".x1turbo.app.install-backup"
+    for path in (stage, backup):
+        if path.exists():
+            shutil.rmtree(path)
+    shutil.copytree(bundle_dir, stage, symlinks=True)
+    if installed_app.exists():
+        installed_app.rename(backup)
+    try:
+        stage.rename(installed_app)
+    except Exception:
+        if backup.exists():
+            backup.rename(installed_app)
+        raise
+    if backup.exists():
+        shutil.rmtree(backup)
+
+    binary = installed_app / "Contents" / "MacOS" / "x1turbo-real"
+    commit = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    manifest = {
+        "schema": "neocscp-l89-build-manifest/1",
+        "commit": commit,
+        "build_utc": datetime.now(timezone.utc).isoformat(),
+        "bundle_id": "jp.neocscp.mac.x1turbo-l89",
+        "display_name": "SHARP X1turbo L89",
+        "app": str(installed_app),
+        "binary": str(binary),
+        "binary_sha256": sha256_file(binary),
+        "home_ini": str(home_ini),
+        "home_ini_created": home_ini_created,
+        "home_ini_repaired": home_ini_repaired,
+        "asset_provision_exit": assets.returncode,
+        "asset_provision_stdout": assets.stdout,
+        "asset_provision_stderr": assets.stderr,
+    }
+    manifest_path = destination / "build-manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    return manifest
 
 
 def deploy_app_bundle(
@@ -1020,6 +1171,8 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     p_pkg.add_argument("--app-name", default=None)
     p_pkg.add_argument("--executable-name", default=None)
     p_pkg.add_argument("--bundle-id", default=None)
+    p_pkg.add_argument("--display-name", default=None)
+    p_pkg.add_argument("--icns-file", default=None)
     p_pkg.add_argument("--png-out", default=None)
     p_pkg.add_argument("--manifest-out", default=None)
 
@@ -1033,6 +1186,7 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     p_bld.add_argument("--rc-dir", default="src/res")
     p_bld.add_argument("--app-name", default="x1turbo")
     p_bld.add_argument("--bundle-id", default="jp.neocscp.mac.x1turbo")
+    p_bld.add_argument("--display-name", default=None)
     p_bld.add_argument("--bare-only", action="store_true")
     p_bld.add_argument("--reuse-objects", action="store_true")
     p_bld.add_argument("--compile-log", default=None)
@@ -1048,11 +1202,17 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     p_u2.add_argument("--rc-dir", default="src/res")
     p_u2.add_argument("--app-name", default="x1turbo")
     p_u2.add_argument("--bundle-id", default="jp.neocscp.mac.x1turbo")
+    p_u2.add_argument("--display-name", default=None)
+    p_u2.add_argument("--icns-file", default=None,
+                      help="reuse an already verified ICNS when iconutil is unavailable")
     p_u2.add_argument("--launcher-source", default=None)
     p_u2.add_argument("--reuse-objects", action="store_true")
     p_u2.add_argument("--no-sign", action="store_true")
     p_u2.add_argument("--png-out", default=None)
     p_u2.add_argument("--manifest-out", default=None)
+
+    p_l89 = sub.add_parser("install-l89", help="Install a built L89 app only into Legacy89DiskKit")
+    p_l89.add_argument("--bundle", required=True)
 
     p_ver = sub.add_parser(
         "verify-universal2",
@@ -1080,17 +1240,23 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             app_name=args.app_name,
             executable_name=args.executable_name,
             bundle_id=args.bundle_id,
+            display_name=args.display_name,
+            icns_file=Path(args.icns_file) if args.icns_file else None,
             png_out=Path(args.png_out) if args.png_out else None,
             manifest_out=Path(args.manifest_out) if args.manifest_out else None,
         )
         b = manifest["bundle"]
-        rc_res = manifest["icon"]["rc_resolution"]
-        ver = manifest["icon"]["verification"]
-        print(
-            f"PACKAGED {b['path']} (exec={b['CFBundleExecutable']} "
-            f"icon={b['CFBundleIconFile']}.icns from {rc_res['rc_path']}:{rc_res['line_number']} "
-            f"-> {rc_res['ico_path']} pixels={ver['exact_rgba_matches']}/{ver['total_pixels']})"
-        )
+        icon = manifest["icon"]
+        if "reused_icns" in icon:
+            print(f"PACKAGED {b['path']} (exec={b['CFBundleExecutable']} reused_icns={icon['reused_icns']})")
+        else:
+            rc_res = icon["rc_resolution"]
+            ver = icon["verification"]
+            print(
+                f"PACKAGED {b['path']} (exec={b['CFBundleExecutable']} "
+                f"icon={b['CFBundleIconFile']}.icns from {rc_res['rc_path']}:{rc_res['line_number']} "
+                f"-> {rc_res['ico_path']} pixels={ver['exact_rgba_matches']}/{ver['total_pixels']})"
+            )
         return 0
 
     if args.cmd == "build-x1turbo":
@@ -1117,6 +1283,7 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             app_name=args.app_name,
             executable_name="x1turbo",
             bundle_id=args.bundle_id,
+            display_name=args.display_name,
             png_out=Path(args.png_out) if args.png_out else None,
             manifest_out=Path(args.manifest_out) if args.manifest_out else None,
         )
@@ -1127,6 +1294,11 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return 0
 
+    if args.cmd == "install-l89":
+        manifest = install_l89_bundle(Path(args.bundle))
+        print(f"INSTALLED_L89 {manifest['app']} sha256={manifest['binary_sha256']}")
+        return 0
+
     if args.cmd == "build-x1turbo-universal2":
         record = build_x1turbo_universal2(
             out_dir=Path(args.out_dir),
@@ -1135,6 +1307,8 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             app_name=args.app_name,
             executable_name="x1turbo",
             bundle_id=args.bundle_id,
+            display_name=args.display_name,
+            icns_file=Path(args.icns_file) if args.icns_file else None,
             launcher_source=Path(args.launcher_source) if args.launcher_source else None,
             reuse_objects=args.reuse_objects,
             sign=not args.no_sign,
