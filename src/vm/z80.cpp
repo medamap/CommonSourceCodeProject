@@ -2082,6 +2082,61 @@ void Z80::initialize()
 	d_debugger->set_context_mem(d_mem);
 	d_debugger->set_context_io(d_io);
 #endif
+	raw_region_metadata_t metadata;
+#ifdef USE_DEBUGGER
+	const bool writable = true;
+#else
+	const bool writable = false;
+#endif
+	init_raw_region_metadata(&metadata, "registers", "Z80 Registers", "Z80 CPU", "registers", "cpu_state",
+		"canonical_fields/z80-v1", 31, 1, 31, writable, writable ? RAW_ATOMICITY_WHOLE_REQUEST : RAW_ATOMICITY_READ_ONLY,
+		writable ? RAW_WRITE_DEVICE_REGISTER : RAW_WRITE_NONE, "main Z80 for X1 family");
+	const char* names[] = {"pc","sp","af","bc","de","hl","ix","iy","wz","af_alt","bc_alt","de_alt","hl_alt"};
+	for(int i=0;i<13;i++) add_raw_field(&metadata,names[i],(uint16_t)(i*2),2,writable && i!=8,0xffff);
+	add_raw_field(&metadata,"i",26,1,writable,0xff); add_raw_field(&metadata,"r",27,1,writable,0xff);
+	add_raw_field(&metadata,"im",28,1,false,0x03); add_raw_field(&metadata,"iff1",29,1,false,0x01); add_raw_field(&metadata,"iff2",30,1,false,0x01);
+#ifdef USE_DEBUGGER
+	register_raw_region("registers",metadata,0,raw_read,raw_validate,raw_write);
+#else
+	register_raw_region("registers",metadata,0,raw_read);
+#endif
+}
+
+static void z80_raw_put16(uint8_t* p, uint16_t value) { p[0]=(uint8_t)value; p[1]=(uint8_t)(value>>8); }
+static uint16_t z80_raw_get16(const uint8_t* p) { return (uint16_t)(p[0] | ((uint16_t)p[1]<<8)); }
+
+raw_transfer_status_t Z80::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	Z80* self=(Z80*)owner; uint8_t bytes[31];
+	z80_raw_put16(bytes+0,self->PC); z80_raw_put16(bytes+2,self->SP); z80_raw_put16(bytes+4,self->AF); z80_raw_put16(bytes+6,self->BC);
+	z80_raw_put16(bytes+8,self->DE); z80_raw_put16(bytes+10,self->HL); z80_raw_put16(bytes+12,self->IX); z80_raw_put16(bytes+14,self->IY);
+	z80_raw_put16(bytes+16,self->WZ); z80_raw_put16(bytes+18,self->AF2); z80_raw_put16(bytes+20,self->BC2); z80_raw_put16(bytes+22,self->DE2); z80_raw_put16(bytes+24,self->HL2);
+	bytes[26]=self->I; bytes[27]=self->R; bytes[28]=self->im; bytes[29]=self->iff1; bytes[30]=self->iff2;
+	if(size!=0) memcpy(dst,bytes+(size_t)offset,size); return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t Z80::raw_validate(void* owner, uint32_t, uint64_t offset, const uint8_t* src, size_t size)
+{
+	if(offset!=0 || size!=31) return RAW_TRANSFER_INVALID_ENCODING;
+	uint8_t current[31]; raw_read(owner,0,0,current,sizeof(current));
+	if(src[16]!=current[16] || src[17]!=current[17] || src[28]!=current[28] || src[29]!=current[29] || src[30]!=current[30]) return RAW_TRANSFER_INVALID_VALUE;
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t Z80::raw_write(void* owner, uint32_t, uint64_t, const uint8_t* src, size_t, uint64_t* changed)
+{
+#ifdef USE_DEBUGGER
+	Z80* self=(Z80*)owner; uint8_t before[31]; raw_read(owner,0,0,before,sizeof(before)); *changed=0;
+	for(int i=0;i<31;i++) if(before[i]!=src[i]) (*changed)++;
+	const _TCHAR* names[]={_T("PC"),_T("SP"),_T("AF"),_T("BC"),_T("DE"),_T("HL"),_T("IX"),_T("IY")};
+	for(int i=0;i<8;i++) self->write_debug_reg(names[i],z80_raw_get16(src+i*2));
+	self->write_debug_reg(_T("AF'"),z80_raw_get16(src+18)); self->write_debug_reg(_T("BC'"),z80_raw_get16(src+20));
+	self->write_debug_reg(_T("DE'"),z80_raw_get16(src+22)); self->write_debug_reg(_T("HL'"),z80_raw_get16(src+24));
+	self->write_debug_reg(_T("I"),src[26]); self->write_debug_reg(_T("R"),src[27]);
+	return RAW_TRANSFER_OK;
+#else
+	(void)owner; (void)src; (void)changed; return RAW_TRANSFER_NOT_WRITABLE;
+#endif
 }
 
 void Z80::special_reset()

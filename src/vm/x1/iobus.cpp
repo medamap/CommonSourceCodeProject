@@ -36,6 +36,55 @@ void IOBUS::initialize()
 	d_debugger->set_context_mem(this);
 	d_debugger->set_context_io(vm->dummy);
 #endif
+	static const char* suffixes[] = {"gram.bank0.blue", "gram.bank0.red", "gram.bank0.green",
+		"gram.bank1.blue", "gram.bank1.red", "gram.bank1.green"};
+	static const char* names[] = {"GRAM Bank 0 Blue", "GRAM Bank 0 Red", "GRAM Bank 0 Green",
+		"GRAM Bank 1 Blue", "GRAM Bank 1 Red", "GRAM Bank 1 Green"};
+	raw_region_metadata_t metadata;
+#ifdef _X1TURBO_FEATURE
+	const int plane_count = 6;
+#else
+	const int plane_count = 3;
+#endif
+	for(int i = 0; i < plane_count; i++) {
+		init_raw_region_metadata(&metadata, suffixes[i], names[i], "I/O Bus (VRAM)", "graphic_vram", "bitmap_plane",
+			"raw_bytes", 0x4000, 1, 0x4000, true, RAW_ATOMICITY_RANGE, RAW_WRITE_STORAGE,
+			i < 3 ? "always for X1 family" : "X1turbo and X1turboZ only");
+		register_raw_region(suffixes[i], metadata, (uint32_t)i, raw_read, raw_validate, raw_write);
+	}
+#ifdef _X1TURBO_FEATURE
+	init_raw_region_metadata(&metadata, "crtc_shadow", "CRTC Shadow", "I/O Bus (VRAM)", "register_shadow", "crtc_shadow",
+		"canonical_fields/x1-crtc-shadow-v1", sizeof(crtc_regs), 1, sizeof(crtc_regs), false,
+		RAW_ATOMICITY_READ_ONLY, RAW_WRITE_NONE, "X1turbo and X1turboZ only");
+	for(int i = 0; i < 18; i++) { char name[8]; snprintf(name, sizeof(name), "r%d", i); add_raw_field(&metadata, name, (uint16_t)i, 1, false, 0xff); }
+	register_raw_region("crtc_shadow", metadata, 6, raw_read);
+#endif
+}
+
+raw_transfer_status_t IOBUS::raw_read(void* owner, uint32_t cookie, uint64_t offset, uint8_t* dst, size_t size)
+{
+	IOBUS* self = (IOBUS*)owner;
+	const uint8_t* source = self->vram + cookie * 0x4000;
+#ifdef _X1TURBO_FEATURE
+	if(cookie == 6) source = self->crtc_regs;
+#endif
+	if(size != 0) memcpy(dst, source + (size_t)offset, size);
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t IOBUS::raw_validate(void*, uint32_t, uint64_t, const uint8_t*, size_t)
+{
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t IOBUS::raw_write(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed)
+{
+	IOBUS* self = (IOBUS*)owner;
+	uint8_t* target = self->vram + cookie * 0x4000;
+	*changed = 0;
+	for(size_t i = 0; i < size; i++) if(target[(size_t)offset + i] != src[i]) (*changed)++;
+	if(size != 0) memcpy(target + (size_t)offset, src, size);
+	return RAW_TRANSFER_OK;
 }
 
 void IOBUS::reset()

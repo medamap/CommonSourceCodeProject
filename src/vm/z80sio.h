@@ -95,6 +95,7 @@ private:
 	bool iei, oei;
 	uint32_t intr_bit;
 	void update_intr();
+	static raw_transfer_status_t raw_read(void* owner, uint32_t cookie, uint64_t offset, uint8_t* dst, size_t size);
 	
 public:
 	Z80SIO(VM_TEMPLATE* parent_vm, EMU* parent_emu) : DEVICE(parent_vm, parent_emu)

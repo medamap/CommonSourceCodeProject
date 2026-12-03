@@ -31,6 +31,42 @@ void HD46505::initialize()
 #endif
 	if(update_clock < 16) update_clock = 16; // temporary
 #endif
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata, "registers", "CRTC Registers", "HD46505 CRTC", "registers", "crtc",
+		"canonical_fields/hd46505-v1", sizeof(regs), 1, sizeof(regs), true, RAW_ATOMICITY_WHOLE_REQUEST,
+		RAW_WRITE_DEVICE_REGISTER, "always for X1 family");
+	for(int i = 0; i < 18; i++) {
+		char name[8]; snprintf(name, sizeof(name), "r%d", i);
+		add_raw_field(&metadata, name, (uint16_t)i, 1, true, 0xff);
+	}
+	register_raw_region("registers", metadata, 0, raw_read, raw_validate, raw_write);
+}
+
+raw_transfer_status_t HD46505::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	HD46505* self = (HD46505*)owner;
+	if(size != 0) memcpy(dst, self->regs + (size_t)offset, size);
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t HD46505::raw_validate(void*, uint32_t, uint64_t, const uint8_t*, size_t)
+{
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t HD46505::raw_write(void* owner, uint32_t, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed)
+{
+	HD46505* self = (HD46505*)owner;
+	int saved_ch = self->ch;
+	*changed = 0;
+	for(size_t i = 0; i < size; i++) {
+		int index = (int)offset + (int)i;
+		if(self->regs[index] != src[i]) (*changed)++;
+		self->write_io8(0, index);
+		self->write_io8(1, src[i]);
+	}
+	self->ch = saved_ch;
+	return RAW_TRANSFER_OK;
 }
 
 void HD46505::reset()

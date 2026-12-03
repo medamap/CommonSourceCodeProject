@@ -280,6 +280,8 @@ class VM : public VM_TEMPLATE
 {
 protected:
 //	EMU* emu;
+	void lock_raw_catalog();
+	void unlock_raw_catalog();
 	
 	// devices for x1
 	EVENT* event;

@@ -48,9 +48,63 @@ class DEVICE
 protected:
 	VM_TEMPLATE* vm;
 	EMU* emu;
+	char raw_slot_prefix[48];
+
+	static void init_raw_region_metadata(raw_region_metadata_t* metadata, const char* region_name,
+		const char* display_name, const char* device_name, const char* region_kind,
+		const char* memory_type, const char* canonical_form, uint64_t size_bytes,
+		uint32_t element_size_bytes, uint32_t element_count, bool writable,
+		raw_region_atomicity_t atomicity, raw_region_write_semantics_t semantics,
+		const char* present_condition)
+	{
+		memset(metadata, 0, sizeof(*metadata));
+		snprintf(metadata->region_name, sizeof(metadata->region_name), "%s", region_name);
+		snprintf(metadata->display_name, sizeof(metadata->display_name), "%s", display_name);
+		snprintf(metadata->device_name, sizeof(metadata->device_name), "%s", device_name);
+		snprintf(metadata->region_kind, sizeof(metadata->region_kind), "%s", region_kind);
+		snprintf(metadata->memory_type, sizeof(metadata->memory_type), "%s", memory_type);
+		snprintf(metadata->canonical_form, sizeof(metadata->canonical_form), "%s", canonical_form);
+		snprintf(metadata->present_condition, sizeof(metadata->present_condition), "%s", present_condition);
+		metadata->size_bytes = size_bytes;
+		metadata->element_size_bytes = element_size_bytes;
+		metadata->element_count = element_count;
+		metadata->alignment_bytes = 1;
+		metadata->byte_order = strncmp(canonical_form, "canonical_fields/", 17) == 0 ?
+			RAW_BYTE_ORDER_LITTLE_ENDIAN : RAW_BYTE_ORDER_NOT_APPLICABLE;
+		metadata->read_end_behavior = RAW_END_ERROR;
+		metadata->write_end_behavior = RAW_END_ERROR;
+		metadata->readable = 1;
+		metadata->writable = writable ? 1 : 0;
+		metadata->atomicity = (uint8_t)atomicity;
+		metadata->write_semantics = (uint8_t)semantics;
+	}
+
+	static bool add_raw_field(raw_region_metadata_t* metadata, const char* name, uint16_t offset,
+		uint8_t width, bool writable, uint64_t legal_mask)
+	{
+		if(metadata->field_count >= RAW_REGION_MAX_FIELDS) return false;
+		raw_field_descriptor_t& field = metadata->fields[metadata->field_count++];
+		memset(&field, 0, sizeof(field));
+		snprintf(field.name, sizeof(field.name), "%s", name);
+		field.offset = offset;
+		field.width = width;
+		field.writable = writable ? 1 : 0;
+		field.legal_mask = legal_mask;
+		return true;
+	}
+
+	bool register_raw_region(const char* suffix, raw_region_metadata_t metadata, uint32_t cookie,
+		raw_read_callback_t read, raw_validate_write_callback_t validate_write = NULL,
+		raw_write_callback_t write = NULL)
+	{
+		if(raw_slot_prefix[0] == '\0') return false;
+		snprintf(metadata.slot_id, sizeof(metadata.slot_id), "%s.%s", raw_slot_prefix, suffix);
+		return vm->register_raw_region(metadata, this, cookie, read, validate_write, write);
+	}
 public:
 	DEVICE(VM_TEMPLATE* parent_vm, EMU* parent_emu) : vm(parent_vm), emu(parent_emu)
 	{
+		raw_slot_prefix[0] = '\0';
 		my_tcscpy_s(this_device_name, 128, _T("Base Device"));
 		
 		prev_device = vm->last_device;
@@ -70,6 +124,11 @@ public:
 		event_manager = NULL;
 	}
 	~DEVICE(void) {}
+
+	void set_raw_slot_prefix(const char* prefix)
+	{
+		snprintf(raw_slot_prefix, sizeof(raw_slot_prefix), "%s", prefix != NULL ? prefix : "");
+	}
 	
 	virtual void initialize() {}
 	virtual void release() {}
