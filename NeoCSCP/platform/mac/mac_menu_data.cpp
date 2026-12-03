@@ -8,7 +8,7 @@
 // source: persistent/menu/draft-v7/wasm-gui-x1turbo-proposal.json
 // source sha256: 6198672c78729251a0bd48c4e789bfc9c79158000e05093cd90e101bd95ed190
 // dataset: persistent/menu/draft-v7/menu-draft.json
-// dataset sha256: b0e60741cf32452df8bb25de74efab07dab93b11390e336ad6659c947e85a7de
+// dataset sha256: 6fabfe1bce0509669f03574a588d0979bc9dcab9dd0ff62f20c2629a4c432017
 
 #include "mac_menu_data.hpp"
 
@@ -22,7 +22,7 @@ namespace {
 const MacMenuNodeData kMenuNodes[] = {
     {"android-menu-node:7ebcb079e3a5ce4787b451195e992d353bb862f709b3555847c165002d8c3575", "Control", MacMenuNodeKind::Popup, "", -1, 0, true},
     {"android-menu-node:4f0892ad68bfd34a07b8542db0648c4151421afbdbd797aeb69c28669673ece9", "Reset", MacMenuNodeKind::Command, "ID_RESET", 0, 0, true},
-    {"android-menu-node:0faa082f538588273a1d1323d5bbcc67099f5ecdba11d986973366204b3099c0", "NMI", MacMenuNodeKind::Command, "ID_SPECIAL_RESET", 0, 1, false},
+    {"android-menu-node:0faa082f538588273a1d1323d5bbcc67099f5ecdba11d986973366204b3099c0", "NMI", MacMenuNodeKind::Command, "ID_SPECIAL_RESET", 0, 1, true},
     {"android-menu-node:19fbec0d87fa5afcd72b70674e5fe21a63cb6b5973dd5f1ee8108bf6656f905a", "CPU x1", MacMenuNodeKind::Command, "ID_CPU_POWER0", 0, 2, true},
     {"android-menu-node:070a50cedbbb57f7feb32bc4197b3c0521efb3e92712c3e7436e138afb220e0a", "CPU x2", MacMenuNodeKind::Command, "ID_CPU_POWER1", 0, 3, true},
     {"android-menu-node:72fecb5b782d0073e4866b5ae0238ead36e23074b0a11dc44e742f8d54915a94", "CPU x4", MacMenuNodeKind::Command, "ID_CPU_POWER2", 0, 4, true},
@@ -281,10 +281,28 @@ const MacMenuNodeData kMenuNodes[] = {
     {"android-menu-node:75a3e4a0da917896ba003133ac6a43a8b85f20969360014b7dbae25e0182a0f2", "Use DirectInput", MacMenuNodeKind::Command, "ID_HOST_USE_DINPUT", 145, 10, true},
     {"android-menu-node:5dadf208d85c76b54ec8e1fbd94c5f15fe9c9d44af9958e5d2c6e194c12613e8", "Disable Windows 8 DWM", MacMenuNodeKind::Command, "ID_HOST_DISABLE_DWM", 145, 11, true},
     {"android-menu-node:61aba929ef1c61295587af445aed1f94f43eb86dc5000c981fe3caa6200be830", "Show Status Bar", MacMenuNodeKind::Command, "ID_HOST_SHOW_STATUS_BAR", 145, 12, true},
+    {"mac-menu-node:platform-root", "{platform}", MacMenuNodeKind::Popup, "", -1, 12, true},
+    {"mac-menu-node:platform-display", "Display", MacMenuNodeKind::Popup, "", 261, 0, true},
+    {"mac-menu-node:platform-display-filter", "Filter", MacMenuNodeKind::Popup, "", 262, 0, true},
+    {"mac-menu-node:display-filter-bilinear", "Bilinear", MacMenuNodeKind::Command, "display_filter_bilinear", 263, 0, true},
+    {"mac-menu-node:display-filter-nearest", "Nearest", MacMenuNodeKind::Command, "display_filter_nearest", 263, 1, true},
+    {"mac-menu-node:platform-display-draw-method", "Draw Method", MacMenuNodeKind::Popup, "", 262, 1, true},
+    {"mac-menu-node:draw-method-auto", "Auto", MacMenuNodeKind::Command, "draw_method_auto", 266, 0, true},
+    {"mac-menu-node:draw-method-metal", "Metal", MacMenuNodeKind::Command, "draw_method_metal", 266, 1, true},
+    {"mac-menu-node:draw-method-opengles30", "OpenGLES30", MacMenuNodeKind::Command, "draw_method_opengles30", 266, 2, true},
+    {"mac-menu-node:draw-method-opengles20", "OpenGLES20", MacMenuNodeKind::Command, "draw_method_opengles20", 266, 3, true},
+    {"mac-menu-node:draw-method-coregraphics", "CoreGraphics", MacMenuNodeKind::Command, "draw_method_coregraphics", 266, 4, true},
+    {"mac-menu-node:draw-method-direct", "Direct", MacMenuNodeKind::Command, "draw_method_direct", 266, 5, true},
+    {"mac-menu-node:platform-language", "Language", MacMenuNodeKind::Popup, "", 261, 1, true},
+    {"mac-menu-node:ui-locale-system", "System Default", MacMenuNodeKind::Command, "ui_locale_system", 273, 0, true},
+    {"mac-menu-node:ui-locale-ja", "にほんご", MacMenuNodeKind::Command, "ui_locale_ja", 273, 1, true},
+    {"mac-menu-node:ui-locale-en", "English", MacMenuNodeKind::Command, "ui_locale_en", 273, 2, true},
+    {"mac-menu-node:open-home-folder", "Open Home Folder", MacMenuNodeKind::Command, "open_home_folder", 0, 999, true},
+    {"mac-menu-node:sleep-inhibit", "Sleep Inhibit On / Off", MacMenuNodeKind::Command, "sleep_inhibit_toggle", 145, 13, true},
 };
 
 const int kMenuRootIndices[] = {
-    0, 40, 50, 60, 70, 80, 92, 97, 102, 107, 112, 145
+    0, 40, 50, 60, 70, 80, 92, 97, 102, 107, 112, 145, 261
 };
 
 } // namespace
@@ -300,96 +318,17 @@ const char* mac_platform_menu_name() {
 const std::vector<MacMenuNodeData>& mac_menu_nodes() {
   static const std::vector<MacMenuNodeData> nodes = [] {
     std::vector<MacMenuNodeData> all(std::begin(kMenuNodes), std::end(kMenuNodes));
-    // The platform top level (TEM-0161): the data holds the placeholder
-    // "{platform}" and the display name is resolved by the platform build
-    // through mac_platform_menu_name().  The root sits last in the bar,
-    // after the machine and host groups.  Display > Filter is the first
-    // group; TEM-0158 adds Draw Method under the same Display group.
-    const std::int32_t platform_root = static_cast<std::int32_t>(all.size());
-    all.push_back({"mac-menu-node:platform-root", "{platform}",
-                   MacMenuNodeKind::Popup, "", -1, 12, true});
-    all.push_back({"mac-menu-node:platform-display", "Display",
-                   MacMenuNodeKind::Popup, "", platform_root, 0, true});
-    const std::int32_t filter_group = static_cast<std::int32_t>(all.size());
-    all.push_back({"mac-menu-node:platform-display-filter", "Filter",
-                   MacMenuNodeKind::Popup, "", platform_root + 1, 0, true});
-    all.push_back({"mac-menu-node:display-filter-bilinear", "Bilinear",
-                   MacMenuNodeKind::Command, "display_filter_bilinear",
-                   filter_group, 0, true});
-    all.push_back({"mac-menu-node:display-filter-nearest", "Nearest",
-                   MacMenuNodeKind::Command, "display_filter_nearest",
-                   filter_group, 1, true});
-    // Draw Method (TEM-0158): the second group under Display, a radio
-    // group over the presentation backends. While Auto is the request,
-    // the Auto row's label gains the active backend in parentheses
-    // through the dynamic label of the command state hook.
-    const std::int32_t draw_group = static_cast<std::int32_t>(all.size());
-    all.push_back({"mac-menu-node:platform-display-draw-method", "Draw Method",
-                   MacMenuNodeKind::Popup, "", platform_root + 1, 1, true});
-    all.push_back({"mac-menu-node:draw-method-auto", "Auto",
-                   MacMenuNodeKind::Command, "draw_method_auto", draw_group, 0,
-                   true});
-    all.push_back({"mac-menu-node:draw-method-metal", "Metal",
-                   MacMenuNodeKind::Command, "draw_method_metal", draw_group, 1,
-                   true});
-    all.push_back({"mac-menu-node:draw-method-opengles30", "OpenGLES30",
-                   MacMenuNodeKind::Command, "draw_method_opengles30",
-                   draw_group, 2, true});
-    all.push_back({"mac-menu-node:draw-method-opengles20", "OpenGLES20",
-                   MacMenuNodeKind::Command, "draw_method_opengles20",
-                   draw_group, 3, true});
-    all.push_back({"mac-menu-node:draw-method-coregraphics", "CoreGraphics",
-                   MacMenuNodeKind::Command, "draw_method_coregraphics",
-                   draw_group, 4, true});
-    all.push_back({"mac-menu-node:draw-method-direct", "Direct",
-                   MacMenuNodeKind::Command, "draw_method_direct", draw_group,
-                   5, true});
-    // Language (TEM-0156): the UI locale switch, directly under the
-    // platform root.  The Japanese row is labelled in kana (the menu
-    // font atlas of the ja locale has no kanji glyphs).
-    const std::int32_t language_group = static_cast<std::int32_t>(all.size());
-    all.push_back({"mac-menu-node:platform-language", "Language",
-                   MacMenuNodeKind::Popup, "", platform_root, 1, true});
-    all.push_back({"mac-menu-node:ui-locale-system", "System Default",
-                   MacMenuNodeKind::Command, "ui_locale_system",
-                   language_group, 0, true});
-    all.push_back({"mac-menu-node:ui-locale-ja", "にほんご",
-                   MacMenuNodeKind::Command, "ui_locale_ja", language_group,
-                   1, true});
-    all.push_back({"mac-menu-node:ui-locale-en", "English",
-                   MacMenuNodeKind::Command, "ui_locale_en", language_group,
-                   2, true});
     for (auto& node : all) {
       if (node.label == "{platform}") node.label = mac_platform_menu_name();
     }
-    // The special reset (the NMI) of the machine (TEM-0188).  The
-    // generated table draws the item disabled, because the reference
-    // handler of the command is guarded by the machine capability
-    // USE_SPECIAL_RESET; the Mac host runs the X1 turbo, whose core VM
-    // provides that capability (src/vm/x1), so the item is drawn enabled
-    // here and the shell performs the special reset through it.
-    for (auto& node : all) {
-      if (node.command == "ID_SPECIAL_RESET") node.enabled = true;
-    }
-    // Mac-only shell command (TEM-0155): "Open Home Folder" at the
-    // bottom of the Control popup (node index 0). It is not part
-    // of the Android-derived table above; the shell handles the
-    // command itself.
-    all.push_back({"mac-menu-node:open-home-folder", "Open Home Folder",
-                   MacMenuNodeKind::Command, "open_home_folder", 0, 999, true});
     return all;
   }();
   return nodes;
 }
 
 const std::vector<int>& mac_menu_root_indices() {
-  static const std::vector<int> roots = [] {
-    std::vector<int> all(std::begin(kMenuRootIndices), std::end(kMenuRootIndices));
-    // The platform root is the first node mac_menu_nodes() appends after
-    // the generated table (TEM-0161); it is the last root of the bar.
-    all.push_back(static_cast<int>(std::size(kMenuNodes)));
-    return all;
-  }();
+  static const std::vector<int> roots(
+      std::begin(kMenuRootIndices), std::end(kMenuRootIndices));
   return roots;
 }
 

@@ -301,6 +301,14 @@ class MacShell {
 
   std::uint32_t dialog_threshold(bool headless) const;
   Status set_dialog_threshold(bool headless, std::uint32_t threshold);
+  bool sleep_inhibit_enabled() const { return config_.sleep_inhibit; }
+  using SleepInhibitHandler = std::function<Status(bool)>;
+  void set_sleep_inhibit_handler(SleepInhibitHandler handler) {
+    sleep_inhibit_handler_ = std::move(handler);
+  }
+  Status set_sleep_inhibit_enabled(bool enabled);
+  bool query_sleep_inhibit_state(const std::string& command, bool* enabled,
+                                 bool* checked, bool* radio) const;
   // Whether a dialog at `level` stops the emulator in this launch mode.
   bool dialog_stops(bool headless, std::uint32_t level) const;
   // Pause sources are separate so closing a GUI menu cannot accidentally
@@ -573,6 +581,7 @@ class MacShell {
   MacMenuActionTarget* menu_action_target_ = nullptr;
   UiPointerHandler ui_pointer_handler_;
   ExitHandler exit_handler_;
+  SleepInhibitHandler sleep_inhibit_handler_;
   bool exit_requested_ = false;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;

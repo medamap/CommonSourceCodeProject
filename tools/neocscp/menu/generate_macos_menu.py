@@ -125,6 +125,43 @@ def build_rows(proposal: dict, draft: dict) -> tuple[list[dict], list[int]]:
     for root_id in roots:
         node = by_id[root_id]
         root_indices.append(emit(node, -1))
+
+    # Mac product-local nodes are declared in the persistent menu definition,
+    # not hand-appended to the generated C++ product.  They deliberately stay
+    # after the Android-derived rows so existing node indices remain stable.
+    product = draft.get("mac_product_menu", {})
+    for override in product.get("node_overrides", []):
+        command = override.get("command", "")
+        for row in rows:
+            if row["command"] == command:
+                if "enabled" in override:
+                    row["enabled"] = bool(override["enabled"])
+                break
+        else:
+            raise ValueError(f"Mac product override refers to unknown command: {command}")
+
+    for node in product.get("nodes", []):
+        parent_id = node.get("parent_id", "external-root")
+        parent = -1
+        if parent_id != "external-root":
+            if parent_id not in index_of:
+                raise ValueError(f"Mac product node has unknown parent: {parent_id}")
+            parent = index_of[parent_id]
+        index = len(rows)
+        index_of[node["id"]] = index
+        rows.append(
+            {
+                "id": node["id"],
+                "label": node.get("label", ""),
+                "kind": node["kind"],
+                "command": node.get("canonical_command_key", ""),
+                "parent": parent,
+                "ordinal": int(node.get("ordinal", 0)),
+                "enabled": bool(node.get("enabled", True)),
+            }
+        )
+        if parent == -1:
+            root_indices.append(index)
     return rows, root_indices
 
 
@@ -178,9 +215,22 @@ def render(rows: list[dict], root_indices: list[int], proposal_hash: str, draft_
     lines.append("")
     lines.append("} // namespace")
     lines.append("")
+    lines.append("const char* mac_platform_menu_name() {")
+    lines.append("#if defined(NEO_OLDMAC_BUILD)")
+    lines.append('  return "OldMac";')
+    lines.append("#else")
+    lines.append('  return "Mac";')
+    lines.append("#endif")
+    lines.append("}")
+    lines.append("")
     lines.append("const std::vector<MacMenuNodeData>& mac_menu_nodes() {")
-    lines.append("  static const std::vector<MacMenuNodeData> nodes(")
-    lines.append("      std::begin(kMenuNodes), std::end(kMenuNodes));")
+    lines.append("  static const std::vector<MacMenuNodeData> nodes = [] {")
+    lines.append("    std::vector<MacMenuNodeData> all(std::begin(kMenuNodes), std::end(kMenuNodes));")
+    lines.append("    for (auto& node : all) {")
+    lines.append('      if (node.label == "{platform}") node.label = mac_platform_menu_name();')
+    lines.append("    }")
+    lines.append("    return all;")
+    lines.append("  }();")
     lines.append("  return nodes;")
     lines.append("}")
     lines.append("")

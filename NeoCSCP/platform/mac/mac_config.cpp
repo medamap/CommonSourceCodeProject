@@ -251,6 +251,11 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         if (error != nullptr) *error = "dialog_threshold_headless must be 0..3: " + value;
         return {Status::InvalidArgument, "dialog_threshold_headless must be 0..3"};
       }
+    } else if (key == "sleep_inhibit") {
+      if (!parse_bool(value, &config->sleep_inhibit)) {
+        if (error != nullptr) *error = "sleep_inhibit is not a boolean: " + value;
+        return {Status::InvalidArgument, "sleep_inhibit is not a boolean"};
+      }
     }
     // The other keys belong to other parts of the port and are ignored here.
   }
@@ -368,6 +373,7 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   out << "menu_pixel_size = " << config.menu_pixel_size << "\n";
   out << "dialog_threshold_gui = " << config.dialog_threshold_gui << "\n";
   out << "dialog_threshold_headless = " << config.dialog_threshold_headless << "\n";
+  out << "sleep_inhibit = " << (config.sleep_inhibit ? "true" : "false") << "\n";
   if (!preserved.empty()) {
     out << "\n" << preserved;
   }

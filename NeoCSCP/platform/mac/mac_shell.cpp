@@ -1010,6 +1010,26 @@ Status MacShell::set_dialog_threshold(bool headless, std::uint32_t threshold) {
   return save_shell_config();
 }
 
+Status MacShell::set_sleep_inhibit_enabled(bool enabled) {
+  if (sleep_inhibit_handler_ == nullptr) {
+    return {Status::Unavailable, "sleep inhibition is not wired to the Mac host"};
+  }
+  const Status applied = sleep_inhibit_handler_(enabled);
+  if (!applied.ok()) return applied;
+  config_.sleep_inhibit = enabled;
+  return save_shell_config();
+}
+
+bool MacShell::query_sleep_inhibit_state(const std::string& command,
+                                         bool* enabled, bool* checked,
+                                         bool* radio) const {
+  if (command != "sleep_inhibit_toggle") return false;
+  if (enabled != nullptr) *enabled = sleep_inhibit_handler_ != nullptr;
+  if (checked != nullptr) *checked = config_.sleep_inhibit;
+  if (radio != nullptr) *radio = false;
+  return true;
+}
+
 bool MacShell::dialog_stops(bool headless, std::uint32_t level) const {
   return level <= 3 && level >= dialog_threshold(headless);
 }
@@ -1388,6 +1408,10 @@ Status MacShell::initialize() {
         if (radio != nullptr) *radio = hook_radio;
         return checked;
       }
+      if (query_sleep_inhibit_state(command, &enabled, &checked, &hook_radio)) {
+        if (radio != nullptr) *radio = hook_radio;
+        return checked;
+      }
       if (radio != nullptr) *radio = actions->engine().is_radio(command);
       return actions->checked(command);
     });
@@ -1404,6 +1428,10 @@ Status MacShell::initialize() {
               command.rfind("draw_method_", 0) == 0 ||
               command.rfind("ui_locale_", 0) == 0) {
             *kind = neo::mac::MacMenuItemKind::kRadio;
+            return true;
+          }
+          if (command == "sleep_inhibit_toggle") {
+            *kind = neo::mac::MacMenuItemKind::kCheck;
             return true;
           }
           const neo::MenuActionSpec* spec = actions->engine().find(command);
@@ -2299,6 +2327,9 @@ Status MacShell::invoke_menu_command(const std::string& command,
     open_folder_handler_(home_folder_);
     return Status{};
   }
+  if (command == "sleep_inhibit_toggle") {
+    return set_sleep_inhibit_enabled(!config_.sleep_inhibit);
+  }
   if (command == "display_filter_bilinear" ||
       command == "display_filter_nearest") {
     // The Filter radio group of the platform menu (TEM-0161). The
@@ -2417,6 +2448,11 @@ void MacShell::refresh_menu_hooks() {
         if (raw_shell != nullptr &&
             raw_shell->query_ui_locale_state(command, enabled, checked,
                                              radio)) {
+          return true;
+        }
+        if (raw_shell != nullptr &&
+            raw_shell->query_sleep_inhibit_state(command, enabled, checked,
+                                                  radio)) {
           return true;
         }
         if (raw_media != nullptr &&

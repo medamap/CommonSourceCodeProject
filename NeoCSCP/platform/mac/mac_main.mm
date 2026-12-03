@@ -11,6 +11,7 @@
 // and the render chain to mac_switch.cpp and osd_screen.cpp.
 
 #import <Cocoa/Cocoa.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/CADisplayLink.h>
 
@@ -29,6 +30,7 @@
 #include "mac_locale_appkit.hpp"
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
+#include "mac_sleep_inhibitor.hpp"
 
 #include <atomic>
 #include <array>
@@ -36,6 +38,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -314,6 +317,75 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 
 namespace neo::mac {
 
+namespace {
+
+using IOPMAssertionCreateWithNameFunction =
+    std::int32_t (*)(CFStringRef, std::uint32_t, CFStringRef, std::uint32_t*);
+using IOPMAssertionReleaseFunction = std::int32_t (*)(std::uint32_t);
+
+constexpr const char* kIOKitPath =
+    "/System/Library/Frameworks/IOKit.framework/IOKit";
+constexpr std::uint32_t kIOPMAssertionLevelOnValue = 255;
+
+} // namespace
+
+MacSleepInhibitor::~MacSleepInhibitor() {
+  if (assertion_id_ != 0 && release_function_ != nullptr) {
+    auto release = reinterpret_cast<IOPMAssertionReleaseFunction>(release_function_);
+    (void)release(assertion_id_);
+    assertion_id_ = 0;
+  }
+  if (iokit_handle_ != nullptr) {
+    dlclose(iokit_handle_);
+    iokit_handle_ = nullptr;
+  }
+}
+
+Status MacSleepInhibitor::set_enabled(bool enabled) {
+  if (enabled == (assertion_id_ != 0)) return Status{};
+
+  if (iokit_handle_ == nullptr) {
+    iokit_handle_ = dlopen(kIOKitPath, RTLD_LAZY | RTLD_LOCAL);
+    if (iokit_handle_ == nullptr) {
+      const char* detail = dlerror();
+      return {Status::Unavailable,
+              std::string("cannot load IOKit: ") +
+                  (detail != nullptr ? detail : "unknown error")};
+    }
+    release_function_ = dlsym(iokit_handle_, "IOPMAssertionRelease");
+    if (release_function_ == nullptr) {
+      return {Status::Unavailable, "IOKit has no IOPMAssertionRelease"};
+    }
+  }
+
+  auto release = reinterpret_cast<IOPMAssertionReleaseFunction>(release_function_);
+  if (!enabled) {
+    const std::int32_t result = release(assertion_id_);
+    if (result != 0) {
+      return {Status::Unavailable,
+              "IOPMAssertionRelease failed: " + std::to_string(result)};
+    }
+    assertion_id_ = 0;
+    return Status{};
+  }
+
+  auto create = reinterpret_cast<IOPMAssertionCreateWithNameFunction>(
+      dlsym(iokit_handle_, "IOPMAssertionCreateWithName"));
+  if (create == nullptr) {
+    return {Status::Unavailable, "IOKit has no IOPMAssertionCreateWithName"};
+  }
+  std::uint32_t created = 0;
+  const std::int32_t result = create(
+      CFSTR("PreventUserIdleDisplaySleep"), kIOPMAssertionLevelOnValue,
+      CFSTR("X1 turbo Emulator emulation active"), &created);
+  if (result != 0 || created == 0) {
+    return {Status::Unavailable,
+            "IOPMAssertionCreateWithName failed: " + std::to_string(result)};
+  }
+  assertion_id_ = created;
+  return Status{};
+}
+
 // The handler of the menu of the emulator (TEM-0129 Android interaction parity).
 //
 // Grammar matched to Android reference (android_main.cpp + EmulatorActivity.java
@@ -591,6 +663,7 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
 
 struct MacMainHost::Impl {
   MacHostState state;
+  MacSleepInhibitor sleep_inhibitor;
   std::unique_ptr<MacAlertGatedFileSpoolControlTransport> mailbox_transport;
   // The software window system of the host: the object tree and the router
   // that captures and consumes the events of the machine.
@@ -605,6 +678,9 @@ MacMainHost::MacMainHost() : impl_(new Impl()) {}
 MacMainHost::~MacMainHost() {
   MacHostState& state = impl_->state;
   state.alive.store(false, std::memory_order_release);
+  // Explicit shutdown release; the member's destructor retries on any
+  // later/exceptional teardown path.
+  (void)impl_->sleep_inhibitor.set_enabled(false);
   if (state.window != nil && !state.exit_saved && state.on_window_exit) {
     state.on_window_exit();
   }
@@ -714,6 +790,12 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
 Status MacMainHost::initialize() {
   const Status init = impl_->state.shell->initialize();
   if (!init.ok()) return init;
+  impl_->state.shell->set_sleep_inhibit_handler([this](bool enabled) {
+    return impl_->sleep_inhibitor.set_enabled(enabled);
+  });
+  const Status sleep_inhibit = impl_->sleep_inhibitor.set_enabled(
+      impl_->state.shell->sleep_inhibit_enabled());
+  if (!sleep_inhibit.ok()) return sleep_inhibit;
   if (!impl_->state.options.mailbox_dir.empty()) {
     const std::filesystem::path mailbox(impl_->state.options.mailbox_dir);
     const std::filesystem::path inbox = mailbox / "inbox";

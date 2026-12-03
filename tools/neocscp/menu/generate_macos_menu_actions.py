@@ -207,7 +207,11 @@ def enabled_commands() -> list[str]:
     commands: list[str] = []
     for row in rows:
         command = row["command"]
-        if row["enabled"] and command and command not in commands:
+        # Lowercase commands are Mac product-local nodes.  Their state and
+        # invocation live in MacShell and have no Android resource ID/action
+        # entry to derive here.
+        if (row["enabled"] and command.startswith("ID_") and
+                command != "ID_SPECIAL_RESET" and command not in commands):
             commands.append(command)
     return commands
 

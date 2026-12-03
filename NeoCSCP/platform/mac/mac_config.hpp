@@ -58,6 +58,9 @@ struct MacShellConfig {
   // AppKit surface on which to answer a question.
   std::uint32_t dialog_threshold_gui = 1;
   std::uint32_t dialog_threshold_headless = 0;
+  // Prevent display sleep while emulation is running.  This is a Mac host
+  // preference and therefore lives beside the dialog thresholds in [mac].
+  bool sleep_inhibit = true;
 };
 
 // Normalizes and validates a render backend name.
