@@ -3,6 +3,7 @@
 #include "mac_cp_observe.hpp"
 #include "mac_screenshot.hpp"
 #include "mac_state_grid.hpp"
+#include "mac_process_priority.hpp"
 #include "mac_locale_appkit.hpp"
 #include "mac_strings.hpp"
 #include "mac_switch.hpp"
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -1030,6 +1032,46 @@ bool MacShell::query_sleep_inhibit_state(const std::string& command,
   return true;
 }
 
+Status MacShell::set_process_nice(std::int32_t value) {
+  if (machine_ini_path_.empty()) {
+    return {Status::Unavailable, "machine ini path is not resolved; priority not changed"};
+  }
+  // Preserve the machine's own [mac] settings when --config names another file.
+  MacShellConfig machine_config = config_;
+  if (machine_ini_path_ != options_.config_path) {
+    machine_config = MacShellConfig{};
+    struct stat st {};
+    if (::stat(machine_ini_path_.c_str(), &st) == 0) {
+      std::string error;
+      const Status loaded = load_mac_shell_config(machine_ini_path_, &machine_config, &error);
+      if (!loaded.ok()) return loaded;
+    }
+  }
+  const Status applied = apply_process_nice(value);
+  if (!applied.ok()) return applied;
+  config_.has_process_nice = true;
+  config_.process_nice = value;
+  machine_config.has_process_nice = true;
+  machine_config.process_nice = value;
+  std::string error;
+  const Status saved = save_mac_shell_config(machine_ini_path_, machine_config, &error);
+  if (!saved.ok()) {
+    return {saved.code, "priority changed but machine ini save failed: " +
+                            (error.empty() ? saved.detail : error)};
+  }
+  return Status{};
+}
+bool MacShell::query_process_nice_state(const std::string& command, bool* enabled,
+                                        bool* checked, bool* radio) const {
+  int requested = 0;
+  if (!process_nice_for_command(command, &requested)) return false;
+  int actual = 0;
+  const bool readable = read_process_nice(&actual).ok();
+  if (enabled != nullptr) *enabled = readable && !machine_ini_path_.empty();
+  if (checked != nullptr) *checked = readable && actual == requested;
+  if (radio != nullptr) *radio = true;
+  return true;
+}
 bool MacShell::dialog_stops(bool headless, std::uint32_t level) const {
   return level <= 3 && level >= dialog_threshold(headless);
 }
@@ -1308,6 +1350,27 @@ Status MacShell::initialize() {
       if (!loaded.ok()) return loaded;
     }
   }
+  // The machine ini is authoritative if it differs from --config. A missing
+  // key inherits the launcher's priority rather than forcing a new value.
+  if (!machine_ini_path_.empty() && machine_ini_path_ != options_.config_path) {
+    config_.has_process_nice = false;
+    struct stat st {};
+    if (::stat(machine_ini_path_.c_str(), &st) == 0) {
+      MacShellConfig machine_config{};
+      const Status loaded = load_mac_shell_config(machine_ini_path_, &machine_config, &error);
+      if (!loaded.ok()) return loaded;
+      config_.has_process_nice = machine_config.has_process_nice;
+      config_.process_nice = machine_config.process_nice;
+    }
+  }
+  if (config_.has_process_nice) {
+    const Status applied = apply_process_nice(config_.process_nice);
+    if (!applied.ok()) {
+      // Do not falsely display the saved request as the OS's actual value.
+      std::fprintf(stderr, "mac_shell: saved process priority not applied: %s\n",
+                   applied.detail.c_str());
+    }
+  }
   init_trace_.push_back(MacInitStep::Vm);
 
   // 3. The render chain.
@@ -1395,6 +1458,10 @@ Status MacShell::initialize() {
       bool enabled = true;
       bool checked = false;
       bool hook_radio = false;
+      if (query_process_nice_state(command, &enabled, &checked, &hook_radio)) {
+        if (radio != nullptr) *radio = hook_radio;
+        return checked;
+      }
       if (query_display_filter_state(command, &enabled, &checked, &hook_radio)) {
         if (radio != nullptr) *radio = hook_radio;
         return checked;
@@ -1425,6 +1492,7 @@ Status MacShell::initialize() {
           if (kind == nullptr) return false;
           if (command == "display_filter_bilinear" ||
               command == "display_filter_nearest" ||
+              process_nice_for_command(command, nullptr) ||
               command.rfind("draw_method_", 0) == 0 ||
               command.rfind("ui_locale_", 0) == 0) {
             *kind = neo::mac::MacMenuItemKind::kRadio;
@@ -1453,7 +1521,11 @@ Status MacShell::initialize() {
           return true;
         });
     menu_->set_click_hook([this](const std::string& command) {
-      (void)invoke_menu_command(command, nullptr);
+      const Status status = invoke_menu_command(command, nullptr);
+      if (!status.ok() && process_nice_for_command(command, nullptr)) {
+        std::fprintf(stderr, "mac_shell: process priority: %s\n", status.detail.c_str());
+        show_toast("Priority failed: " + status.detail);
+      }
     });
   }
   state_.reset();
@@ -2330,6 +2402,13 @@ Status MacShell::invoke_menu_command(const std::string& command,
   if (command == "sleep_inhibit_toggle") {
     return set_sleep_inhibit_enabled(!config_.sleep_inhibit);
   }
+  int requested_nice = 0;
+  if (process_nice_for_command(command, &requested_nice)) {
+    const bool changed = !config_.has_process_nice || config_.process_nice != requested_nice;
+    const Status result = set_process_nice(requested_nice);
+    if (result.ok() && config_changed_out != nullptr) *config_changed_out = changed;
+    return result;
+  }
   if (command == "display_filter_bilinear" ||
       command == "display_filter_nearest") {
     // The Filter radio group of the platform menu (TEM-0161). The
@@ -2405,6 +2484,11 @@ Status MacShell::invoke_menu_command_id(std::int32_t command_id,
 bool MacShell::query_menu_command(const std::string& command,
                                   std::int32_t* id_out,
                                   bool* checked_out) const {
+  if (query_process_nice_state(command, nullptr, checked_out, nullptr)) {
+    // Mac-only commands use names, not generated Windows command IDs.
+    if (id_out != nullptr) *id_out = 0;
+    return true;
+  }
   if (menu_actions_ == nullptr) return false;
   const neo::MenuActionSpec* spec = menu_actions_->engine().find(command);
   if (spec == nullptr) return false;
@@ -2435,6 +2519,10 @@ void MacShell::refresh_menu_hooks() {
       [raw_media, raw_state, raw_actions, raw_vm_config, raw_shell](
           const std::string& command, bool* enabled, bool* checked,
           bool* radio, std::optional<std::string>* dynamic_label) {
+        if (raw_shell != nullptr &&
+            raw_shell->query_process_nice_state(command, enabled, checked, radio)) {
+          return true;
+        }
         if (raw_shell != nullptr &&
             raw_shell->query_display_filter_state(command, enabled, checked,
                                                   radio)) {

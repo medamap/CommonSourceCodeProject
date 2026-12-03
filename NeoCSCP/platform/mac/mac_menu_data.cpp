@@ -318,6 +318,33 @@ const char* mac_platform_menu_name() {
 const std::vector<MacMenuNodeData>& mac_menu_nodes() {
   static const std::vector<MacMenuNodeData> nodes = [] {
     std::vector<MacMenuNodeData> all(std::begin(kMenuNodes), std::end(kMenuNodes));
+    // The M6 generated table already contains the platform menu and the
+    // sleep-inhibition row. Add TEM-0191's Mac-only priority submenu beneath
+    // that existing platform root, without duplicating generated menu rows.
+    std::int32_t platform_root = -1;
+    std::int32_t node_index = 0;
+    for (const auto& node : all) {
+      if (node.id == "mac-menu-node:platform-root") {
+        platform_root = node_index;
+        break;
+      }
+      ++node_index;
+    }
+    if (platform_root >= 0) {
+      const std::int32_t priority_group = static_cast<std::int32_t>(all.size());
+      all.push_back({"mac-menu-node:process-priority", "Process Priority (nice)",
+                     MacMenuNodeKind::Popup, "", platform_root, 2, true});
+      all.push_back({"mac-menu-node:process-nice-minus5", "High (-5)",
+                     MacMenuNodeKind::Command, "process_nice_minus5", priority_group, 0, true});
+      all.push_back({"mac-menu-node:process-nice-0", "Normal (0)",
+                     MacMenuNodeKind::Command, "process_nice_0", priority_group, 1, true});
+      all.push_back({"mac-menu-node:process-nice-5", "Low (5)",
+                     MacMenuNodeKind::Command, "process_nice_5", priority_group, 2, true});
+      all.push_back({"mac-menu-node:process-nice-10", "Lower (10)",
+                     MacMenuNodeKind::Command, "process_nice_10", priority_group, 3, true});
+      all.push_back({"mac-menu-node:process-nice-19", "Lowest (19)",
+                     MacMenuNodeKind::Command, "process_nice_19", priority_group, 4, true});
+    }
     for (auto& node : all) {
       if (node.label == "{platform}") node.label = mac_platform_menu_name();
     }

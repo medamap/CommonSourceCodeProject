@@ -59,8 +59,9 @@ bool parse_i32(const std::string& value, std::int32_t* out) {
   for (; idx < value.size(); ++idx) {
     const char c = value[idx];
     if (std::isdigit(static_cast<unsigned char>(c)) == 0) return false;
-    mag = mag * 10 + static_cast<std::uint64_t>(c - '0');
-    if (mag > limit) return false;
+    const auto digit = static_cast<std::uint64_t>(c - '0');
+    if (mag > (limit - digit) / 10) return false;
+    mag = mag * 10 + digit;
   }
   *out = neg ? static_cast<std::int32_t>(-static_cast<std::int64_t>(mag))
              : static_cast<std::int32_t>(mag);
@@ -256,6 +257,14 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         if (error != nullptr) *error = "sleep_inhibit is not a boolean: " + value;
         return {Status::InvalidArgument, "sleep_inhibit is not a boolean"};
       }
+    } else if (key == "process_nice") {
+      std::int32_t nice = 0;
+      if (!parse_i32(value, &nice) || nice < -20 || nice > 19) {
+        if (error != nullptr) *error = "process_nice must be -20..19: " + value;
+        return {Status::InvalidArgument, "process_nice must be -20..19"};
+      }
+      config->process_nice = nice;
+      config->has_process_nice = true;
     }
     // The other keys belong to other parts of the port and are ignored here.
   }
@@ -374,6 +383,9 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   out << "dialog_threshold_gui = " << config.dialog_threshold_gui << "\n";
   out << "dialog_threshold_headless = " << config.dialog_threshold_headless << "\n";
   out << "sleep_inhibit = " << (config.sleep_inhibit ? "true" : "false") << "\n";
+  if (config.has_process_nice) {
+    out << "process_nice = " << config.process_nice << "\n";
+  }
   if (!preserved.empty()) {
     out << "\n" << preserved;
   }

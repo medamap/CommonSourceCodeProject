@@ -61,6 +61,9 @@ struct MacShellConfig {
   // Prevent display sleep while emulation is running.  This is a Mac host
   // preference and therefore lives beside the dialog thresholds in [mac].
   bool sleep_inhibit = true;
+  // No key means inherit the launcher's priority, rather than forcing 0.
+  bool has_process_nice = false;
+  std::int32_t process_nice = 0;
 };
 
 // Normalizes and validates a render backend name.
