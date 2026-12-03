@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "scenario_id": "x1turbo-memory-v1",
+  "machine": "x1turbo",
+  "observations": ["memory"],
+  "arms": [{"name": "control"}, {"name": "keyed"}],
+  "steps": [
+    {"id": "ping", "observation": "memory", "operation": "ping", "command": "cp.ping", "payload": "", "timeout_s": 30, "expect": {"outer_status": "ok", "inner_status": "ok", "generation": "nonzero", "fields": {"pong": true}, "field_presence": ["transport"]}},
+    {"id": "capabilities", "observation": "memory", "operation": "capabilities", "command": "cp.capabilities", "payload": "", "expect": {"outer_status": "ok", "inner_status": "ok", "field_presence": ["commands"]}},
+    {"id": "mount", "observation": "memory", "operation": "raw", "command": "media.mount", "payload": "kind=floppy slot=0 path={arm_dir}/smoke-v1.d88", "expect": {"outer_status": "ok", "inner_status": "ok"}},
+    {"id": "hard-reset", "observation": "memory", "operation": "reset", "command": "control.reset", "payload": "kind=hard", "expect": {"outer_status": "ok", "inner_status": "ok", "fields": {"reset_kind": "hard", "memory_generation": 2}}},
+    {"id": "ping-after-reset", "observation": "memory", "operation": "ping", "command": "cp.ping", "payload": "", "expect": {"outer_status": "ok", "inner_status": "ok", "generation": 2, "fields": {"pong": true}, "field_presence": ["transport"]}},
+    {"id": "memory-read", "observation": "memory", "operation": "memory", "command": "observe.memory", "payload": "device=z80_0 target=memory.bus kind=region offset=32768 length=64 write_artifact=true inline=false artifact={stem}", "delay_s": 7.0, "artifact": {"kind": "bin"}, "expect": {"outer_status": "ok", "inner_status": "ok", "inner_generation_matches": true, "fields": {"source": "semantic_declaration", "semantic_declared": true, "fallback_used": false, "device_key": "z80_0", "target_kind": "region", "target_key": "memory.bus", "resolved_target": "z80_0.memory.bus", "offset_bytes": 32768, "logical_length_bytes": 64, "byte_count": 64, "sha256": "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108", "valid_ranges": [{"offset": 0, "length": 64}]}, "artifact": {"sha256": "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108", "byte_count": 64, "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"}}},
+    {"id": "memory-read-later", "observation": "memory", "operation": "memory", "command": "observe.memory", "payload": "device=z80_0 target=memory.bus kind=region offset=32768 length=64 write_artifact=true inline=false artifact={stem}", "delay_s": 2.0, "artifact": {"kind": "bin"}, "expect": {"outer_status": "ok", "inner_status": "ok", "inner_generation_matches": true, "fields": {"source": "semantic_declaration", "semantic_declared": true, "fallback_used": false, "resolved_target": "z80_0.memory.bus", "offset_bytes": 32768, "logical_length_bytes": 64, "byte_count": 64, "sha256": "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108", "valid_ranges": [{"offset": 0, "length": 64}]}, "artifact": {"sha256": "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108", "byte_count": 64, "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"}}}
+  ]
+}
