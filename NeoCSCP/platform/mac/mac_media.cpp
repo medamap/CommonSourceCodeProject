@@ -171,6 +171,30 @@ std::optional<MacBlankFloppyCommand> parse_blank_floppy_menu_command(
   return std::nullopt;
 }
 
+std::optional<MacBlankHardDiskCommand> parse_blank_hard_disk_menu_command(
+    const std::string& command) {
+  struct BlankPattern {
+    const char* prefix;
+    MacBlankHardDiskGeometry geometry;
+    const char* default_filename;
+  };
+  // These are the X1turbo geometries used by the reference Windows handler.
+  constexpr BlankPattern patterns[] = {
+      {"ID_OPEN_BLANK_20MB_1024_HD", {1024, 8, 4, 615}, "blank-20mb-1024.hdi"},
+      {"ID_OPEN_BLANK_20MB_HD", {256, 33, 4, 615}, "blank-20mb.hdi"},
+      {"ID_OPEN_BLANK_40MB_HD", {256, 33, 8, 615}, "blank-40mb.hdi"},
+  };
+  for (const BlankPattern& pattern : patterns) {
+    const std::string prefix(pattern.prefix);
+    if (command.compare(0, prefix.size(), prefix) != 0) continue;
+    std::uint32_t one_based = 0;
+    if (!parse_positive_suffix(command, prefix.size(), &one_based)) continue;
+    return MacBlankHardDiskCommand{one_based - 1u, pattern.geometry,
+                                   pattern.default_filename};
+  }
+  return std::nullopt;
+}
+
 std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind) {
   switch (icon_kind) {
     case gui::MediaIconKind::Floppy: return media::MediaKind::Floppy;
@@ -474,6 +498,36 @@ Status MacMediaController::request_create_blank_floppy(std::uint32_t slot,
   // The format is a property of the selected menu command rather than the
   // generic dialog. Store it until the dialog emits its submit outcome.
   pending_blank_floppy_type_ = d88_type;
+  pending_blank_hard_disk_.reset();
+  if (viewport_.width > 0 && viewport_.height > 0) {
+    create_dialog_.browser().layout_for_viewport(viewport_);
+  }
+  return Status{};
+}
+
+Status MacMediaController::request_create_blank_hard_disk(
+    const MacBlankHardDiskCommand& command) {
+  if (command.slot >= manager_->profile().slot_count(media::MediaKind::HardDisk)) {
+    return {Status::InvalidArgument, "the machine has no such hard disk drive"};
+  }
+  if (dynamic_cast<IMacBlankMediaPort*>(port_) == nullptr) {
+    return {Status::Unsupported, "the active media port cannot create blank disks"};
+  }
+  picker_.close();
+  MacCreateMediaRequest request;
+  request.kind = media::MediaKind::HardDisk;
+  request.slot = command.slot;
+  request.title = "Create Blank Hard Disk";
+  request.initial_directory = current_directory_;
+  request.default_filename = command.default_filename;
+  request.default_extension = ".hdi";
+  // The current core HDI reader parses its full geometry in the first 256
+  // bytes. Its NHD reader accesses fields beyond the 256 bytes it reads;
+  // expose only the format verified by the live-core read/write fixture.
+  request.allowed_extensions = {".hdi"};
+  const Status opened = create_dialog_.open(request);
+  if (!opened.ok()) return opened;
+  pending_blank_hard_disk_ = command.geometry;
   if (viewport_.width > 0 && viewport_.height > 0) {
     create_dialog_.browser().layout_for_viewport(viewport_);
   }
@@ -489,14 +543,22 @@ Status MacMediaController::apply_create_outcome(const MacCreateMediaOutcome& out
   if (blank_port == nullptr) {
     return {Status::Unsupported, "the active media port cannot create blank disks"};
   }
-  const Status created = blank_port->create_blank_floppy(
-      outcome.path, pending_blank_floppy_type_, outcome.overwrite_confirmed);
+  Status created;
+  if (outcome.media_kind == media::MediaKind::Floppy) {
+    created = blank_port->create_blank_floppy(
+        outcome.path, pending_blank_floppy_type_, outcome.overwrite_confirmed);
+  } else if (outcome.media_kind == media::MediaKind::HardDisk &&
+             pending_blank_hard_disk_.has_value()) {
+    created = blank_port->create_blank_hard_disk(
+        outcome.path, *pending_blank_hard_disk_, outcome.overwrite_confirmed);
+  } else {
+    return {Status::InvalidArgument, "unknown blank media creation request"};
+  }
   if (!created.ok()) {
     create_dialog_.browser().set_error_banner(created.detail);
     return created;
   }
-  const Status mounted = open_media(media::MediaKind::Floppy, outcome.slot,
-                                    outcome.path, 0u);
+  const Status mounted = open_media(outcome.media_kind, outcome.slot, outcome.path, 0u);
   if (!mounted.ok()) {
     create_dialog_.browser().set_error_banner(mounted.detail);
     return mounted;
@@ -515,6 +577,17 @@ bool MacMediaController::query_menu_command_state(
   if (blank.has_value()) {
     if (enabled != nullptr) {
       *enabled = blank->slot < manager_->profile().slot_count(media::MediaKind::Floppy) &&
+                 dynamic_cast<const IMacBlankMediaPort*>(port_) != nullptr;
+    }
+    if (checked != nullptr) *checked = false;
+    if (radio != nullptr) *radio = false;
+    if (dynamic_label != nullptr) dynamic_label->reset();
+    return true;
+  }
+  const auto blank_hd = parse_blank_hard_disk_menu_command(command);
+  if (blank_hd.has_value()) {
+    if (enabled != nullptr) {
+      *enabled = blank_hd->slot < manager_->profile().slot_count(media::MediaKind::HardDisk) &&
                  dynamic_cast<const IMacBlankMediaPort*>(port_) != nullptr;
     }
     if (checked != nullptr) *checked = false;
@@ -572,6 +645,9 @@ bool MacMediaController::query_menu_command_state(
 std::optional<Status> MacMediaController::handle_menu_command(const std::string& command) {
   if (const auto blank = parse_blank_floppy_menu_command(command); blank.has_value()) {
     return request_create_blank_floppy(blank->slot, blank->d88_type);
+  }
+  if (const auto blank_hd = parse_blank_hard_disk_menu_command(command); blank_hd.has_value()) {
+    return request_create_blank_hard_disk(*blank_hd);
   }
   const auto parsed = parse_media_menu_command(command);
   if (!parsed.has_value()) return std::nullopt;

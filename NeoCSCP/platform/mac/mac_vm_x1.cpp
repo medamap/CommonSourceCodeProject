@@ -202,6 +202,63 @@ class MacX1MediaPort final : public media::IMediaPort,
 #endif
   }
 
+  Status create_blank_hard_disk(const std::string& path,
+                                const MacBlankHardDiskGeometry& geometry,
+                                bool overwrite_confirmed) override {
+#ifdef USE_HARD_DISK
+    if (emu_ == nullptr) {
+      return Status{Status::Unavailable, "the core X1 VM is not built"};
+    }
+    // Bound the public seam to the three reference formats. The legacy
+    // writer multiplies signed ints and cannot safely accept arbitrary CHS.
+    if (geometry.cylinders != 615 ||
+        !((geometry.sector_size == 256 && geometry.sectors == 33 &&
+           (geometry.surfaces == 4 || geometry.surfaces == 8)) ||
+          (geometry.sector_size == 1024 && geometry.sectors == 8 &&
+           geometry.surfaces == 4))) {
+      return invalid("invalid blank hard disk geometry");
+    }
+    const std::string ext = media::media_extension_of(path);
+    if (ext != ".hdi") {
+      return {Status::UnsupportedFormat, "blank hard disk requires .hdi"};
+    }
+    struct stat existing {};
+    if (::lstat(path.c_str(), &existing) == 0) {
+      if (!S_ISREG(existing.st_mode) || !overwrite_confirmed) {
+        return Status{Status::InvalidArgument,
+                      "blank disk target is not a regular file or overwrite was not confirmed"};
+      }
+      // Flush/close any mounted copy before the writer truncates the image.
+      for (int drv = 0; drv < USE_HARD_DISK; ++drv) {
+        if (emu_->is_hard_disk_inserted(drv) &&
+            path == config.last_hard_disk_path[drv]) {
+          emu_->close_hard_disk(drv);
+        }
+      }
+    }
+    if (!emu_->create_blank_hard_disk(path.c_str(), geometry.sector_size,
+                                      geometry.sectors, geometry.surfaces,
+                                      geometry.cylinders)) {
+      return Status{Status::Unavailable, "core failed to create blank hard disk image"};
+    }
+    std::uint64_t file_size = 0;
+    const Status valid = validate_media_file_path(path, &file_size);
+    if (!valid.ok()) return valid;
+    const std::uint64_t expected_size =
+        static_cast<std::uint64_t>(geometry.sector_size) * geometry.sectors *
+        geometry.surfaces * geometry.cylinders + 4096u;
+    if (file_size != expected_size) {
+      return {Status::Unavailable, "core produced an incomplete hard disk image"};
+    }
+    return {};
+#else
+    (void)path;
+    (void)geometry;
+    (void)overwrite_confirmed;
+    return Status{Status::Unsupported, "the core VM was built without USE_HARD_DISK"};
+#endif
+  }
+
   Status insert(media::MediaKind kind, std::uint32_t slot,
                 const std::string& path, std::uint32_t bank) override {
     if (emu_ == nullptr) {
@@ -243,11 +300,29 @@ class MacX1MediaPort final : public media::IMediaPort,
           return invalid("hard disk slot out of range");
         }
         const bool was_inserted = emu_->is_hard_disk_inserted(drv);
+        // EMU::open_hard_disk defers replacement by half a second. Clear its
+        // media status first so this synchronous port mounts the new image now.
+        if (was_inserted) emu_->close_hard_disk(drv);
         emu_->open_hard_disk(drv, path.c_str());
-        if (!was_inserted && !emu_->is_hard_disk_inserted(drv)) {
+        if (!emu_->is_hard_disk_inserted(drv)) {
           return Status{Status::UnsupportedFormat,
                         "core EMU::open_hard_disk refused the hard disk image"};
         }
+        // Match the reference HD dialog's directory and recent-file updates.
+        const std::size_t slash = path.find_last_of("/\\");
+        if (slash != std::string::npos) {
+          const std::string parent = path.substr(0, slash == 0 ? 1 : slash);
+          std::snprintf(config.initial_hard_disk_dir, _MAX_PATH, "%s", parent.c_str());
+        }
+        int recent = 0;
+        while (recent + 1 < MAX_HISTORY && path != config.recent_hard_disk_path[drv][recent]) {
+          ++recent;
+        }
+        for (int i = recent; i > 0; --i) {
+          std::memmove(config.recent_hard_disk_path[drv][i],
+                       config.recent_hard_disk_path[drv][i - 1], _MAX_PATH);
+        }
+        std::snprintf(config.recent_hard_disk_path[drv][0], _MAX_PATH, "%s", path.c_str());
         record_mounted(kind, slot, path, 0u);
         return Status{};
 #else

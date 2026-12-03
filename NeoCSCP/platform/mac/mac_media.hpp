@@ -79,6 +79,25 @@ std::optional<MacMediaMenuCommand> parse_media_menu_command(const std::string& c
 std::optional<MacBlankFloppyCommand> parse_blank_floppy_menu_command(
     const std::string& command);
 
+// The CHS format passed to EMU::create_blank_hard_disk.  It remains a Mac
+// frontend detail so the frozen portable media API and core headers stay
+// unchanged.
+struct MacBlankHardDiskGeometry {
+  std::int32_t sector_size = 0;
+  std::int32_t sectors = 0;
+  std::int32_t surfaces = 0;
+  std::int32_t cylinders = 0;
+};
+
+struct MacBlankHardDiskCommand {
+  std::uint32_t slot = 0;
+  MacBlankHardDiskGeometry geometry{};
+  const char* default_filename = "blank.hdi";
+};
+
+std::optional<MacBlankHardDiskCommand> parse_blank_hard_disk_menu_command(
+    const std::string& command);
+
 // Optional Mac extension implemented by the live X1 media port.  Keeping the
 // image-creation operation beside IMediaPort avoids changing the portable
 // media API or the frozen core while still reusing EMU's canonical D88 writer.
@@ -88,6 +107,14 @@ class IMacBlankMediaPort {
   virtual Status create_blank_floppy(const std::string& path,
                                      std::uint8_t d88_type,
                                      bool overwrite_confirmed) = 0;
+  virtual Status create_blank_hard_disk(const std::string& path,
+                                        const MacBlankHardDiskGeometry& geometry,
+                                        bool overwrite_confirmed) {
+    (void)path;
+    (void)geometry;
+    (void)overwrite_confirmed;
+    return {Status::Unsupported, "the media port cannot create hard disks"};
+  }
 };
 
 // Maps gui::MediaIconKind back to neo::media::MediaKind.
@@ -197,6 +224,7 @@ class MacMediaController final : public IMacIconActionTarget,
   // Applies an outcome emitted by MediaFilePicker or IMediaFilePickerPort.
   Status apply_picker_outcome(const gui::MediaPickerOutcome& outcome);
   Status request_create_blank_floppy(std::uint32_t slot, std::uint8_t d88_type);
+  Status request_create_blank_hard_disk(const MacBlankHardDiskCommand& command);
 
   // Menu integration:
   //   - query_menu_command_state: fills dynamic enabled/checked/label for media
@@ -264,6 +292,7 @@ class MacMediaController final : public IMacIconActionTarget,
   gui::MediaFilePicker picker_;
   MacCreateMediaDialog create_dialog_;
   std::uint8_t pending_blank_floppy_type_ = 0;
+  std::optional<MacBlankHardDiskGeometry> pending_blank_hard_disk_;
   std::string current_directory_;
   mutable Rect viewport_{};
   std::map<SlotKey, MediaAccessState> loading_overrides_;
