@@ -195,7 +195,8 @@ class MacObserveController final : public IMacStepHooks {
   MacObserveController& operator=(const MacObserveController&) = delete;
 
   // Attaches, replaces, or detaches (nullptr) the optional DEVICE semantic
-  // declaration provider at runtime without rebuilding the controller.
+  // declaration provider at runtime. When the provider belongs to the live
+  // VM, its catalog is rebuilt whenever the VM semantic generation advances.
   Status set_semantic_provider(const ISemanticProvider* provider,
                                const MachineKey& machine = {"mac", "x1turbo", "default"},
                                Generation generation = 1);
@@ -204,8 +205,9 @@ class MacObserveController final : public IMacStepHooks {
   const std::string& artifact_dir() const { return artifact_dir_; }
 
   // Immutable snapshot of the currently collected semantic catalog (null when
-  // no semantic provider is attached).
-  std::shared_ptr<const SemanticCatalog> semantic_catalog() const { return catalog_; }
+  // no semantic provider is attached). The live generation is reconciled
+  // before the snapshot is returned.
+  std::shared_ptr<const SemanticCatalog> semantic_catalog() const;
 
   // Lists raw-readable VM targets from IMacVmMemory.
   std::vector<MacVmMemoryTarget> list_raw_targets() const;
@@ -249,11 +251,18 @@ class MacObserveController final : public IMacStepHooks {
   MacMemoryReadReply execute_raw_read(const MacMemoryReadRequest& request,
                                       MacMemoryReadSource source,
                                       const std::string& fallback_reason);
-  std::string build_targets_json() const;
+  Status rebuild_semantic_catalog(Generation generation);
+  Status refresh_semantic_catalog_if_needed();
+  Generation effective_semantic_generation() const;
+  MachineKey effective_semantic_machine() const;
+  std::string build_targets_json();
 
   const IMacVmMemory* vm_memory_ = nullptr;
   const IMacFrameProvider* frame_provider_ = nullptr;
   const ISemanticProvider* semantic_provider_ = nullptr;
+  const IMacVmSemantic* semantic_vm_ = nullptr;
+  MachineKey semantic_machine_{"mac", "x1turbo", "default"};
+  Generation semantic_generation_ = 1;
   std::shared_ptr<const SemanticCatalog> catalog_;
   std::string artifact_dir_;
   std::uint64_t max_read_bytes_ = 4u * 1024u * 1024u;

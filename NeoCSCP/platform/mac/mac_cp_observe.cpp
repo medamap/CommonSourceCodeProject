@@ -930,23 +930,80 @@ Result<std::unique_ptr<MacObserveController>> MacObserveController::create(
 Status MacObserveController::set_semantic_provider(const ISemanticProvider* provider,
                                                    const MachineKey& machine,
                                                    Generation generation) {
+  semantic_provider_ = provider;
+  semantic_machine_ = machine;
+  semantic_generation_ = generation > 0 ? generation : 1u;
+  semantic_vm_ = nullptr;
+
   if (provider == nullptr) {
-    semantic_provider_ = nullptr;
     catalog_.reset();
     return Status{};
   }
+
+  // The production Mac VM implements both interfaces. Retain that live
+  // semantic seam only when the caller attached the VM's own provider; custom
+  // providers keep the explicitly supplied machine/generation contract.
+  if (vm_memory_ != nullptr) {
+    const auto* candidate = dynamic_cast<const IMacVmSemantic*>(vm_memory_);
+    if (candidate != nullptr && candidate->semantic_provider() == provider) {
+      semantic_vm_ = candidate;
+    }
+  }
+
+  return rebuild_semantic_catalog(effective_semantic_generation());
+}
+
+Generation MacObserveController::effective_semantic_generation() const {
+  if (semantic_vm_ != nullptr) {
+    const Generation generation = semantic_vm_->semantic_generation();
+    return generation > 0 ? generation : 1u;
+  }
+  return semantic_generation_ > 0 ? semantic_generation_ : 1u;
+}
+
+MachineKey MacObserveController::effective_semantic_machine() const {
+  return semantic_vm_ != nullptr ? semantic_vm_->semantic_machine_key()
+                                 : semantic_machine_;
+}
+
+Status MacObserveController::rebuild_semantic_catalog(Generation generation) {
+  if (semantic_provider_ == nullptr) {
+    catalog_.reset();
+    return Status{};
+  }
+
   auto next = std::make_shared<SemanticCatalog>();
-  next->machine = machine;
+  next->machine = effective_semantic_machine();
   next->generation = generation > 0 ? generation : 1u;
   CatalogCollectorSink sink(next.get());
-  const Status described = provider->describe(sink);
+  const Status described = semantic_provider_->describe(sink);
   if (!described.ok()) {
+    // Never retain a previous-generation snapshot after a failed rebuild.
+    catalog_.reset();
     return described;
   }
   next->digest = compute_catalog_digest(*next);
-  semantic_provider_ = provider;
   catalog_ = std::move(next);
   return Status{};
+}
+
+Status MacObserveController::refresh_semantic_catalog_if_needed() {
+  if (semantic_provider_ == nullptr) return Status{};
+  const Generation generation = effective_semantic_generation();
+  const MachineKey machine = effective_semantic_machine();
+  if (catalog_ != nullptr && catalog_->generation == generation &&
+      catalog_->machine.platform == machine.platform &&
+      catalog_->machine.variant == machine.variant &&
+      catalog_->machine.configuration == machine.configuration) {
+    return Status{};
+  }
+  return rebuild_semantic_catalog(generation);
+}
+
+std::shared_ptr<const SemanticCatalog> MacObserveController::semantic_catalog() const {
+  auto* self = const_cast<MacObserveController*>(this);
+  (void)self->refresh_semantic_catalog_if_needed();
+  return self->catalog_;
 }
 
 void MacObserveController::set_artifact_dir(const std::string& dir) {
@@ -1258,6 +1315,23 @@ MacMemoryReadReply MacObserveController::execute_raw_read(
 MacMemoryReadReply MacObserveController::read_memory(const MacMemoryReadRequest& request) {
   ++handled_memory_reads_;
 
+  const Status refreshed = refresh_semantic_catalog_if_needed();
+  if (!refreshed.ok()) {
+    MacMemoryReadReply reply;
+    reply.request_id = request.request_id;
+    reply.source = MacMemoryReadSource::SemanticDeclaration;
+    reply.fallback_used = false;
+    reply.device_key = request.device_key;
+    reply.target_kind = request.target_kind;
+    reply.target_key = request.target_key;
+    reply.generation = effective_semantic_generation();
+    reply.offset_bytes = request.offset_bytes;
+    reply.logical_length_bytes = request.length_bytes;
+    reply.status = refreshed;
+    reply.json_payload = format_memory_reply_json(reply, false, std::string());
+    return reply;
+  }
+
   if (request.length_bytes == 0 || request.length_bytes > max_read_bytes_) {
     MacMemoryReadReply reply;
     reply.request_id = request.request_id;
@@ -1419,13 +1493,18 @@ MacScreenshotReply MacObserveController::capture_screenshot(
   return reply;
 }
 
-std::string MacObserveController::build_targets_json() const {
+std::string MacObserveController::build_targets_json() {
+  const Status refreshed = refresh_semantic_catalog_if_needed();
   std::ostringstream os;
   const std::vector<MacVmMemoryTarget> raw_targets = list_raw_targets();
   os << "{";
   os << "\"protocol_version\":1,";
   os << "\"command\":\"observe.targets\",";
-  os << "\"status\":\"ok\",";
+  os << "\"status\":\"" << (refreshed.ok() ? "ok" : "error") << "\",";
+  if (!refreshed.ok()) {
+    os << "\"error\":{\"code\":" << json_string(status_code_name(refreshed.code))
+       << ",\"detail\":" << json_string(refreshed.detail) << "},";
+  }
   os << "\"raw_generation\":" << (vm_memory_ != nullptr ? vm_memory_->memory_generation() : 0) << ",";
   os << "\"raw_targets\":[";
   for (std::size_t i = 0; i < raw_targets.size(); ++i) {
@@ -1616,6 +1695,10 @@ void MacObserveController::on_frame_begin(const MacStepFrame& frame, MacMessageQ
 }
 
 void MacObserveController::on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) {
+  // Reset/state-load/special-reset can advance the live VM generation in an
+  // earlier hook during this same frame. Rebuild now even when no observe
+  // command is pending so the next command cannot see a stale snapshot.
+  (void)refresh_semantic_catalog_if_needed();
   if (pending_messages_.empty()) return;
   while (!pending_messages_.empty()) {
     MacControlMessage msg = std::move(pending_messages_.front());
