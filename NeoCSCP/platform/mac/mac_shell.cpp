@@ -277,7 +277,9 @@ class MacShell::DefaultMenuActionTarget final : public MacMenuActionTarget {
         }
         return Status{Status::Unsupported, "state controller is not active"};
       case neo::MenuCommandAction::kCaptureScreen:
-        return Status{};
+        // The menu command shares the complete user-facing operation with
+        // the Screenshot system icon: PNG placement/naming and its toast.
+        return shell_->capture_screenshot_with_toast();
       case neo::MenuCommandAction::kExit:
         // TEM-0187: the menu's Exit command goes through the same exit
         // request path as the EXIT icon, so the app quits with the
@@ -366,27 +368,8 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         break;
       }
       case gui::SystemIconKind::Screenshot: {
-        // This icon had no handler at all: pressing it did nothing
-        // (TEM-0154).  Capture the frame and report the outcome with
-        // a toast either way.
-        const auto shot = shell_->take_screenshot();
-        if (shot.status.ok() && shot.value.has_value()) {
-          const std::string& path = *shot.value;
-          const std::string::size_type slash = path.find_last_of('/');
-          std::string toast_text =
-              mac_ui_string("toast.screenshot_saved", shell_->ui_locale());
-          const std::string file_token = "{file}";
-          const std::string file_name =
-              slash == std::string::npos ? path : path.substr(slash + 1);
-          if (const std::size_t at = toast_text.find(file_token);
-              at != std::string::npos) {
-            toast_text.replace(at, file_token.size(), file_name);
-          }
-          shell_->show_toast(toast_text);
-        } else {
-          shell_->show_toast(
-              mac_ui_string("toast.screenshot_failed", shell_->ui_locale()));
-        }
+        // MenuCommandAction::kCaptureScreen uses this same complete path.
+        (void)shell_->capture_screenshot_with_toast();
         break;
       }
       case gui::SystemIconKind::Sound: {
@@ -2155,6 +2138,29 @@ Result<std::string> MacShell::take_screenshot() {
             std::nullopt};
   }
   return {Status{}, path};
+}
+
+Status MacShell::capture_screenshot_with_toast() {
+  const auto shot = take_screenshot();
+  if (shot.status.ok() && shot.value.has_value()) {
+    const std::string& path = *shot.value;
+    const std::string::size_type slash = path.find_last_of('/');
+    std::string toast_text = mac_ui_string("toast.screenshot_saved", ui_locale());
+    const std::string file_token = "{file}";
+    const std::string file_name =
+        slash == std::string::npos ? path : path.substr(slash + 1);
+    if (const std::size_t at = toast_text.find(file_token);
+        at != std::string::npos) {
+      toast_text.replace(at, file_token.size(), file_name);
+    }
+    show_toast(toast_text);
+    return Status{};
+  }
+
+  show_toast(mac_ui_string("toast.screenshot_failed", ui_locale()));
+  return shot.status.ok()
+             ? Status{Status::Unavailable, "screenshot capture returned no file"}
+             : shot.status;
 }
 
 Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capabilities) {

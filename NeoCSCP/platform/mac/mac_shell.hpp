@@ -379,6 +379,9 @@ class MacShell {
   // Captures the current VM frame as a PNG in the snapshot folder
   // beside the state files and returns the saved path (TEM-0154).
   Result<std::string> take_screenshot();
+  // Runs the user-facing screenshot operation: capture the PNG and show the
+  // same saved/failed toast used by every screenshot trigger (TEM-0189).
+  Status capture_screenshot_with_toast();
 
   MacScreen& screen() { return screen_; }
   const MacScreen& screen() const { return screen_; }
