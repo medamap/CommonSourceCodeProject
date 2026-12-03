@@ -102,6 +102,7 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
   MacMediaControlController* media_control = nullptr;
   MacControlController* control = nullptr;
   MacDeviceCatalogController* device_catalog = nullptr;
+    MacRawCatalogController* raw_catalog = nullptr;
   MacObserveController* observe = nullptr;
   IMacStepHooks* user_hooks = nullptr;
   std::deque<MacControlMessage> pending_pointer_replies;
@@ -220,6 +221,7 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
     if (media_control != nullptr) media_control->on_frame_begin(frame, inbox);
     if (control != nullptr) control->on_frame_begin(frame, inbox);
     if (device_catalog != nullptr) device_catalog->on_frame_begin(frame, inbox);
+    if (raw_catalog != nullptr) raw_catalog->on_frame_begin(frame, inbox);
     if (observe != nullptr) observe->on_frame_begin(frame, inbox);
     if (user_hooks != nullptr) user_hooks->on_frame_begin(frame, inbox);
   }
@@ -236,6 +238,7 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
     if (media_control != nullptr) media_control->on_frame_end(frame, outbox);
     if (control != nullptr) control->on_frame_end(frame, outbox);
     if (device_catalog != nullptr) device_catalog->on_frame_end(frame, outbox);
+    if (raw_catalog != nullptr) raw_catalog->on_frame_end(frame, outbox);
     if (observe != nullptr) observe->on_frame_end(frame, outbox);
     if (user_hooks != nullptr) user_hooks->on_frame_end(frame, outbox);
   }
@@ -1336,6 +1339,7 @@ Status MacShell::initialize() {
   vm_config_ = dynamic_cast<IMacVmConfig*>(vm_.get());
   vm_memory_ = dynamic_cast<IMacVmMemory*>(vm_.get());
   vm_semantic_ = dynamic_cast<IMacVmSemantic*>(vm_.get());
+  vm_raw_catalog_ = dynamic_cast<IMacVmRawCatalog*>(vm_.get());
   vm_control_ = dynamic_cast<IMacVmControl*>(vm_.get());
   vm_media_ = dynamic_cast<IMacVmMedia*>(vm_.get());
   vm_sound_ = dynamic_cast<IMacVmSound*>(vm_.get());
@@ -1571,6 +1575,7 @@ Status MacShell::initialize() {
       device_catalog_ = std::move(*created_catalog.value);
     }
   }
+  raw_catalog_ = MacRawCatalogController::create(vm_raw_catalog_);
   observe_.reset();
   {
     MacObserveOptions obs_opts;
@@ -1613,6 +1618,7 @@ Status MacShell::initialize() {
   step_hooks_bridge_->control = control_.get();
   step_hooks_bridge_->device_catalog = device_catalog_.get();
   step_hooks_bridge_->observe = observe_.get();
+  step_hooks_bridge_->raw_catalog = raw_catalog_.get();
   step_hooks_bridge_->user_hooks = options_.hooks;
 
   MacStepper::Deps stepper_deps;

@@ -965,6 +965,10 @@ Status MacMainHost::initialize() {
         std::array<const char*, 5>{"observe.memory", "memory.read", "observe.screenshot",
                                    "screenshot", "observe.targets"});
     register_mailbox_topics(
+        control_plane, impl_->state.shell->raw_catalog(),
+        std::array<const char*, 3>{"machine-catalog.list", "machine-catalog.read",
+                                   "machine-catalog.write"});
+    register_mailbox_topics(
         control_plane, impl_->state.shell->control(),
         std::array<const char*, 5>{"control.key", "key.send", "control.key_send",
                                    "control.reset", "vm.reset"});

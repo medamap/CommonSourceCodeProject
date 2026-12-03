@@ -48,6 +48,7 @@ class MacX1Vm final : public IMacVm,
                       public IMacVmMemory,
                       public IMacVmControl,
                       public IMacVmSemantic,
+		      public IMacVmRawCatalog,
                       public IMacVmMedia,
                       public IMacVmSound {
  public:
@@ -108,6 +109,15 @@ class MacX1Vm final : public IMacVm,
   Generation semantic_generation() const override;
   MachineKey semantic_machine_key() const override;
   std::vector<std::string> unsupported_semantic_devices() const override;
+
+  Generation raw_catalog_generation() const override;
+  Status raw_catalog_metadata(Generation generation,
+                              std::vector<MacRawCatalogMetadata>* out) const override;
+  MacRawCatalogTransfer raw_catalog_copy_out(Generation generation, const std::string& slot_id,
+      std::uint64_t offset, ByteBuffer* out) const override;
+  MacRawCatalogTransfer raw_catalog_copy_in(Generation generation, const std::string& slot_id,
+      std::uint64_t offset, const ByteBuffer& input,
+      const std::string& expected_sha256_hex) override;
 
   // Real media port (IMediaPort) wired to core EMU media functions according
   // to neo::media::MediaCatalog bindings (TEM-0126).

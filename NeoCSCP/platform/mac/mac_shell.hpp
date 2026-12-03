@@ -7,6 +7,7 @@
 #include "mac_cp_device_catalog.hpp"
 #include "mac_cp_media.hpp"
 #include "mac_cp_observe.hpp"
+#include "mac_cp_raw_catalog.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
@@ -443,6 +444,8 @@ class MacShell {
   // implements IMacVmSemantic (TEM-0098).
   IMacVmSemantic* vm_semantic() { return vm_semantic_; }
   const IMacVmSemantic* vm_semantic() const { return vm_semantic_; }
+  IMacVmRawCatalog* vm_raw_catalog() { return vm_raw_catalog_; }
+  MacRawCatalogController* raw_catalog() { return raw_catalog_.get(); }
 
   // Access to the VM operation seam when the VM implements IMacVmControl (TEM-0097).
   IMacVmControl* vm_control() { return vm_control_; }
@@ -553,6 +556,7 @@ class MacShell {
   IMacVmConfig* vm_config_ = nullptr;
   IMacVmMemory* vm_memory_ = nullptr;
   IMacVmSemantic* vm_semantic_ = nullptr;
+  IMacVmRawCatalog* vm_raw_catalog_ = nullptr;
   IMacVmControl* vm_control_ = nullptr;
   IMacVmMedia* vm_media_ = nullptr;
   IMacVmSound* vm_sound_ = nullptr;
@@ -567,6 +571,7 @@ class MacShell {
   std::unique_ptr<MacControlPlane> control_plane_;
   std::unique_ptr<MacCommonOpsController> common_ops_;
   std::unique_ptr<MacDeviceCatalogController> device_catalog_;
+  std::unique_ptr<MacRawCatalogController> raw_catalog_;
   std::unique_ptr<MacObserveController> observe_;
   std::unique_ptr<MacControlController> control_;
   std::unique_ptr<MacMediaControlController> media_control_;

@@ -406,6 +406,31 @@ bool EMU::is_vm_locked()
 	return osd->is_vm_locked();
 }
 
+uint64_t EMU::raw_catalog_generation() const
+{
+	return vm != NULL ? vm->get_raw_catalog_generation() : 0;
+}
+
+raw_transfer_status_t EMU::raw_catalog_slot_count(uint64_t generation, uint32_t* count) const
+{
+	return vm != NULL ? vm->get_raw_slot_count(generation, count) : RAW_TRANSFER_INTERNAL_ERROR;
+}
+
+raw_transfer_status_t EMU::raw_catalog_metadata(uint64_t generation, uint32_t slot_index, raw_region_metadata_t* out) const
+{
+	return vm != NULL ? vm->get_raw_header(generation, slot_index, out) : RAW_TRANSFER_INTERNAL_ERROR;
+}
+
+raw_transfer_result_t EMU::raw_catalog_copy_out(uint64_t generation, const char* slot_id, uint64_t offset, uint8_t* destination, size_t requested, size_t capacity)
+{
+	return vm != NULL ? vm->copy_raw_out(generation, slot_id, offset, destination, requested, capacity) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+}
+
+raw_transfer_result_t EMU::raw_catalog_copy_in(uint64_t generation, const char* slot_id, uint64_t offset, const uint8_t* source, size_t requested, const raw_write_options_t& options)
+{
+	return vm != NULL ? vm->copy_raw_in(generation, slot_id, offset, source, requested, options) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+}
+
 // ----------------------------------------------------------------------------
 // input
 // ----------------------------------------------------------------------------

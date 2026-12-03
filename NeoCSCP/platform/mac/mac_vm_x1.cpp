@@ -1068,6 +1068,67 @@ std::vector<std::string> MacX1Vm::unsupported_semantic_devices() const {
   return impl_->device_catalog.unsupported_devices();
 }
 
+Generation MacX1Vm::raw_catalog_generation() const {
+  return impl_->emu != nullptr ? impl_->emu->raw_catalog_generation() : 0;
+}
+
+Status MacX1Vm::raw_catalog_metadata(Generation generation,
+                                      std::vector<MacRawCatalogMetadata>* out) const {
+  if (impl_->emu == nullptr || out == nullptr) return invalid("raw catalog is unavailable");
+  std::uint32_t count = 0;
+  if (impl_->emu->raw_catalog_slot_count(generation, &count) != RAW_TRANSFER_OK) {
+    return Status{Status::StaleGeneration, "raw catalog generation mismatch"};
+  }
+  out->clear(); out->reserve(count);
+  for (std::uint32_t i = 0; i < count; ++i) {
+    raw_region_metadata_t raw{};
+    if (impl_->emu->raw_catalog_metadata(generation, i, &raw) != RAW_TRANSFER_OK) {
+      return Status{Status::Unavailable, "raw catalog metadata enumeration failed"};
+    }
+    MacRawCatalogMetadata m;
+    m.schema_version=raw.schema_version; m.slot_index=raw.slot_index; m.slot_id=raw.slot_id;
+    m.machine_name=raw.machine_name; m.config_name=raw.config_name; m.device_name=raw.device_name;
+    m.region_name=raw.region_name; m.display_name=raw.display_name; m.region_kind=raw.region_kind;
+    m.memory_type=raw.memory_type; m.canonical_form=raw.canonical_form;
+    m.present_condition=raw.present_condition; m.size_bytes=raw.size_bytes;
+    m.element_size_bytes=raw.element_size_bytes; m.element_count=raw.element_count;
+    m.alignment_bytes=raw.alignment_bytes; m.byte_order=raw.byte_order;
+    m.read_end_behavior=raw.read_end_behavior; m.write_end_behavior=raw.write_end_behavior;
+    m.readable=raw.readable != 0; m.writable=raw.writable != 0;
+    m.atomicity=raw.atomicity; m.write_semantics=raw.write_semantics; out->push_back(std::move(m));
+  }
+  return Status{};
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_copy_out(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, ByteBuffer* out) const {
+  MacRawCatalogTransfer reply; if (impl_->emu == nullptr || out == nullptr) { reply.status=RAW_TRANSFER_INVALID_REQUEST; return reply; }
+  std::vector<MacRawCatalogMetadata> entries; const Status listed=raw_catalog_metadata(generation,&entries);
+  if (!listed.ok()) { reply.status=RAW_TRANSFER_STALE_GENERATION; reply.catalog_generation=raw_catalog_generation(); return reply; }
+  for (const auto& e : entries) if (e.slot_id == slot_id) {
+    if (offset > e.size_bytes) { reply.status=RAW_TRANSFER_OUT_OF_RANGE; reply.catalog_generation=generation; return reply; }
+    out->assign(static_cast<std::size_t>(e.size_bytes-offset), 0);
+    const raw_transfer_result_t r=impl_->emu->raw_catalog_copy_out(generation,slot_id.c_str(),offset,out->empty()?nullptr:out->data(),out->size(),out->size());
+    reply.status=r.status; reply.bytes_transferred=r.bytes_transferred; reply.changed_units=r.changed_units; reply.catalog_generation=r.catalog_generation; if (r.status != RAW_TRANSFER_OK) out->clear(); return reply;
+  }
+  reply.status=RAW_TRANSFER_NOT_FOUND; reply.catalog_generation=generation; return reply;
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_copy_in(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input,
+    const std::string& expected_sha256_hex) {
+  MacRawCatalogTransfer reply; uint8_t hash[32]; raw_write_options_t options;
+  if (!expected_sha256_hex.empty()) {
+    if (expected_sha256_hex.size() != 64) { reply.status=RAW_TRANSFER_INVALID_REQUEST; return reply; }
+    for (std::size_t i=0;i<32;++i) { const char a=expected_sha256_hex[i*2], b=expected_sha256_hex[i*2+1];
+      auto nibble=[](char c)->int { return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1; };
+      int hi=nibble(a), lo=nibble(b); if(hi<0||lo<0){reply.status=RAW_TRANSFER_INVALID_REQUEST;return reply;} hash[i]=(uint8_t)((hi<<4)|lo); }
+    options.expected_sha256=hash;
+  }
+  const raw_transfer_result_t r=impl_->emu != nullptr ? impl_->emu->raw_catalog_copy_in(generation,slot_id.c_str(),offset,input.empty()?nullptr:input.data(),input.size(),options) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+  reply.status=r.status; reply.bytes_transferred=r.bytes_transferred; reply.changed_units=r.changed_units; reply.catalog_generation=r.catalog_generation; return reply;
+}
+
 media::MediaMachineProfile MacX1Vm::media_profile() const {
   media::MediaMachineProfile profile;
   profile.machine_id = std::string(CONFIG_NAME);

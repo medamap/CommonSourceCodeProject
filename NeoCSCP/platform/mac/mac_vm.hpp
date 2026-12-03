@@ -205,6 +205,37 @@ class IMacVmSemantic {
   virtual std::vector<std::string> unsupported_semantic_devices() const = 0;
 };
 
+// Copy-only bridge for the VM_TEMPLATE raw registration catalog (TEM-0222).
+// Deliberately separate from IMacVmSemantic: semantic observe keeps its own
+// declaration catalog and does not become a fallback for this protocol.
+struct MacRawCatalogMetadata {
+  std::uint32_t schema_version = 0, slot_index = 0;
+  std::string slot_id, machine_name, config_name, device_name, region_name;
+  std::string display_name, region_kind, memory_type, canonical_form, present_condition;
+  std::uint64_t size_bytes = 0;
+  std::uint32_t element_size_bytes = 0, element_count = 0;
+  std::uint16_t alignment_bytes = 1;
+  std::uint8_t byte_order = 0, read_end_behavior = 0, write_end_behavior = 0;
+  bool readable = false, writable = false;
+  std::uint8_t atomicity = 0, write_semantics = 0;
+};
+struct MacRawCatalogTransfer {
+  std::uint32_t status = 0;
+  std::uint64_t bytes_transferred = 0, changed_units = 0, catalog_generation = 0;
+};
+class IMacVmRawCatalog {
+ public:
+  virtual ~IMacVmRawCatalog() = default;
+  virtual Generation raw_catalog_generation() const = 0;
+  virtual Status raw_catalog_metadata(Generation generation,
+                                      std::vector<MacRawCatalogMetadata>* out) const = 0;
+  virtual MacRawCatalogTransfer raw_catalog_copy_out(Generation generation,
+      const std::string& slot_id, std::uint64_t offset, ByteBuffer* out) const = 0;
+  virtual MacRawCatalogTransfer raw_catalog_copy_in(Generation generation,
+      const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input,
+      const std::string& expected_sha256_hex) = 0;
+};
+
 // Live media access / LED indicator state reported by a Mac VM backend
 // (TEM-0126). `indicator_green == false` represents X1turbo dual-color 2HD red.
 struct MacVmMediaActivity {
