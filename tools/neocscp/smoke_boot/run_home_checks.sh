@@ -18,11 +18,8 @@ c++ -std=c++20 -O1 -INeoCSCP/include -INeoCSCP \
 # --- assemble a launcher-driven app tree ---
 rm -rf "$WORK"
 mkdir -p "$WORK/apptree/config" "$WORK/apptree/home" "$WORK/apptree/logs" "$WORK/fakehome"
+# The built bundle already contains both the launcher and x1turbo-real.
 cp -R "$ROOT/$STAGE/scratch/build/x1turbo.app" "$WORK/apptree/"
-mv "$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo" \
-   "$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo-real"
-clang -O2 -o "$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo" datastore/neocscp_launcher.c \
-  || { echo "RESULT: FAIL (launcher build)"; exit 1; }
 cp NeoCSCP/config/x1turbo.ini "$WORK/apptree/config/"
 ln -s "$ROOT/persistent" "$WORK/persistent"
 LAUNCHER="$WORK/apptree/x1turbo.app/Contents/MacOS/x1turbo"
