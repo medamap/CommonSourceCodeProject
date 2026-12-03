@@ -39,6 +39,7 @@ class Step:
     payload: str
     arms: List[str]
     timeout_s: float
+    delay_s: float
     expect: Dict[str, Any]
     stem: Optional[str] = None
     artifact_kind: str = "none"
@@ -143,6 +144,7 @@ def load_scenario(path: str) -> Scenario:
                 payload=payload,
                 arms=arms,
                 timeout_s=timeout_s,
+                delay_s=float(raw_step.get("delay_s", 0.0)),
                 expect=expect,
                 stem=str(raw_step["stem"]) if "stem" in raw_step else None,
                 artifact_kind=kind,

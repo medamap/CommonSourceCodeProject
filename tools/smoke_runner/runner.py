@@ -48,6 +48,30 @@ class ArmState:
     blocked_reason: Optional[str] = None
 
 
+def _is_profile_v1(profile: Dict[str, Any]) -> bool:
+    """Whether this is the accepted profile-v1, file-mailbox launch shape."""
+    return isinstance(profile.get("launch"), dict) and isinstance(profile["launch"].get("argv_template"), list)
+
+
+def _stage_profile_v1_arm(profile: Dict[str, Any], profile_dir: str, arm: ArmState) -> None:
+    """Create one isolated profile-v1 runtime without modifying its inputs."""
+    home = os.path.join(arm.arm_dir, "home", "CommonSourceCodeProject")
+    os.makedirs(home, exist_ok=True)
+    for item in profile.get("rom", []) or []:
+        source = os.path.join(profile_dir, str(item["path"]))
+        target = os.path.join(home, os.path.basename(source))
+        shutil.copyfile(source, target)
+        if sha256_file(target) != item.get("sha256") or os.path.getsize(target) != item.get("byte_count"):
+            raise RunnerError(f"profile ROM binding failed for {item.get('path')}")
+    for key in ("config", "media"):
+        item = profile.get(key) or {}
+        source = os.path.join(profile_dir, str(item.get("path", "")))
+        target = os.path.join(arm.arm_dir, os.path.basename(source))
+        shutil.copyfile(source, target)
+        if sha256_file(target) != item.get("sha256") or os.path.getsize(target) != item.get("byte_count"):
+            raise RunnerError(f"profile {key} binding failed")
+
+
 def _substitute(text: str, values: Dict[str, str]) -> str:
     for key, value in values.items():
         text = text.replace(key, value)
@@ -102,12 +126,27 @@ def _collect_reference_files(
 
 
 def _launch_command(
-    profile: Dict[str, Any], arm: ArmState, workspace: str, run_dir: str
+    profile: Dict[str, Any], arm: ArmState, workspace: str, run_dir: str, profile_dir: Optional[str] = None
 ) -> Tuple[List[str], Optional[str], Dict[str, str]]:
     launch = profile.get("launch") or {}
     arm_override = (profile.get("arms") or {}).get(arm.name) if isinstance(profile.get("arms"), dict) else None
     if isinstance(arm_override, dict) and arm_override.get("launch"):
         launch = arm_override["launch"]
+    if _is_profile_v1(profile):
+        if not profile_dir:
+            raise RunnerError("profile-v1 launch requires a profile path")
+        values = {
+            "{workspace}": workspace, "{run_dir}": run_dir, "{arm}": arm.name,
+            "{arm_dir}": arm.arm_dir, "{profile_dir}": profile_dir,
+            "{inbox}": arm.inbox_path, "{outbox}": arm.outbox_path,
+            "{artifact_dir}": arm.artifact_dir, "{machine}": str(profile.get("machine", "")),
+        }
+        argv = [_substitute(str(part), values) for part in launch["argv_template"]]
+        environment = {
+            str(key): _substitute(str(value), values)
+            for key, value in (profile.get("environment_template") or {}).items()
+        }
+        return argv, _substitute(str(launch.get("cwd") or workspace), values), environment
     command = str(launch.get("command", "")).strip()
     args = [str(item) for item in launch.get("args", [])]
     if not command:
@@ -232,12 +271,20 @@ def run_scenario(
     copied_references, reference_records = _collect_reference_files(profile, scenario, scenario_dir, run_dir)
 
     arms: Dict[str, ArmState] = {}
+    profile_dir = os.path.dirname(os.path.abspath(profile_path)) if profile_path else None
     for arm_name in scenario.arms:
         arm_dir = os.path.join(run_dir, arm_name)
-        artifact_dir = os.path.join(arm_dir, "artifacts")
+        if _is_profile_v1(profile):
+            artifact_dir = os.path.join(arm_dir, "mailbox", "outbox", "artifacts")
+            inbox_path = os.path.join(arm_dir, "mailbox", "inbox", "commands.jsonl")
+            outbox_path = os.path.join(arm_dir, "mailbox", "outbox", "replies.jsonl")
+        else:
+            artifact_dir = os.path.join(arm_dir, "artifacts")
+            inbox_path = os.path.join(arm_dir, "inbox.jsonl")
+            outbox_path = os.path.join(arm_dir, "outbox.jsonl")
         os.makedirs(artifact_dir, exist_ok=True)
-        inbox_path = os.path.join(arm_dir, "inbox.jsonl")
-        outbox_path = os.path.join(arm_dir, "outbox.jsonl")
+        os.makedirs(os.path.dirname(inbox_path), exist_ok=True)
+        os.makedirs(os.path.dirname(outbox_path), exist_ok=True)
         for path in (inbox_path, outbox_path):
             if not os.path.exists(path):
                 with open(path, "w", encoding="utf-8", newline=""):
@@ -249,6 +296,10 @@ def run_scenario(
             outbox_path=outbox_path,
             artifact_dir=artifact_dir,
         )
+        if _is_profile_v1(profile):
+            if not profile_dir:
+                raise RunnerError("profile-v1 staging requires a profile path")
+            _stage_profile_v1_arm(profile, profile_dir, arms[arm_name])
 
     arm_results: Dict[str, List[Dict[str, Any]]] = {}
     blocked: Dict[str, str] = {}
@@ -256,7 +307,7 @@ def run_scenario(
 
     for arm_name, arm in arms.items():
         try:
-            argv, cwd, extra_env = _launch_command(profile, arm, workspace, run_dir)
+            argv, cwd, extra_env = _launch_command(profile, arm, workspace, run_dir, profile_dir)
         except RunnerError as exc:
             blocked[arm_name] = str(exc)
             arm.blocked_reason = str(exc)
@@ -314,7 +365,10 @@ def run_scenario(
                 continue
 
             request_id = stem
+            if step.delay_s:
+                time.sleep(step.delay_s)
             payload = step.resolved_payload(arm_name, stem)
+            payload = _substitute(payload, {"{arm_dir}": arm.arm_dir, "{run_dir}": run_dir})
             generation = arm.generation if arm.generation is not None else 0
             request = build_request(
                 request_id, step.command, payload, generation=generation, sequence=0, frame_index=0
@@ -411,6 +465,11 @@ def run_scenario(
                 value = reply.get("generation")
                 if isinstance(value, int):
                     arm.generation = value
+            elif step.command == "control.reset" and reply.get("status") == "ok":
+                # Profile v1 follows the accepted reset handshake: the next
+                # ping is deliberately generation zero and establishes the
+                # post-reset generation from its reply.
+                arm.generation = 0
 
             artifact_stem = step.artifact_stem or stem
             if step.artifact_kind != "none" and not STEM_PATTERN.match(artifact_stem):
@@ -493,6 +552,14 @@ def run_scenario(
                     arm.process.kill()
                 except OSError:
                     pass
+        if _is_profile_v1(profile):
+            # The raw public spool is authoritative.  Archive byte-identical
+            # copies only after the host has closed, as profile v1 specifies.
+            for source, name in ((arm.inbox_path, "inbox.jsonl"), (arm.outbox_path, "outbox.jsonl")):
+                if os.path.isfile(source):
+                    shutil.copyfile(source, os.path.join(arm.arm_dir, name))
+            if os.path.isdir(arm.artifact_dir):
+                shutil.copytree(arm.artifact_dir, os.path.join(arm.arm_dir, "artifacts"))
         if arm.client is not None:
             for violation in arm.client.audit.violations:
                 events.record(

@@ -235,24 +235,28 @@ def evaluate(
 
     region = expect.get("region")
     if region:
-        reference = str(region.get("reference", ""))
-        reference_path = reference
-        if reference_dir and os.path.isfile(os.path.join(reference_dir, os.path.basename(reference))):
-            reference_path = os.path.join(reference_dir, os.path.basename(reference))
-        elif scenario_dir:
-            candidate = os.path.join(scenario_dir, reference)
-            if os.path.isfile(candidate):
-                reference_path = candidate
+        references = region.get("references") or [region.get("reference", "")]
         rect = tuple(int(value) for value in region.get("rect", [0, 0, 0, 0]))
         tolerance = int(region.get("tolerance", 0))
         try:
-            expected_image: DecodedImage = decode_png_file(reference_path)
             actual_image: DecodedImage = decode_png_file(artifact_path) if artifact_path else None
             if actual_image is None:
                 checks.append(Check("region_compare", False, "reference present", "no image"))
             else:
-                comparison = compare_regions(expected_image, actual_image, rect, tolerance=tolerance)
-                measured["region"] = comparison.to_dict()
+                comparisons = []
+                for reference in references:
+                    reference_path = str(reference)
+                    if reference_dir and os.path.isfile(os.path.join(reference_dir, os.path.basename(reference_path))):
+                        reference_path = os.path.join(reference_dir, os.path.basename(reference_path))
+                    elif scenario_dir:
+                        candidate = os.path.join(scenario_dir, reference_path)
+                        if os.path.isfile(candidate):
+                            reference_path = candidate
+                    comparison = compare_regions(decode_png_file(reference_path), actual_image, rect, tolerance=tolerance)
+                    comparisons.append((str(reference), comparison))
+                matched_reference, comparison = next(
+                    ((name, value) for name, value in comparisons if value.equal), comparisons[0]
+                )
                 checks.append(
                     Check(
                         "region_compare",
@@ -264,6 +268,8 @@ def evaluate(
                         },
                     )
                 )
+                measured["region"] = comparison.to_dict()
+                measured["matched_reference"] = matched_reference if comparison.equal else None
         except (PngError, OSError) as exc:
             checks.append(Check("region_compare", False, "decodable PNG", str(exc)))
 
