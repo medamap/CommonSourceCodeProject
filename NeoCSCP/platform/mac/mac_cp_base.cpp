@@ -1,6 +1,7 @@
 #include "mac_cp_base.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #include <filesystem>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace neo::mac {
 namespace {
@@ -266,6 +268,86 @@ std::string resolve_target_key_for_dump(const IMacVmMemory* vm_memory,
   return requested;
 }
 
+// TEM-0204 deliberately keeps the small YAML grammar here.  Alert files are
+// app-owned contracts, not arbitrary YAML documents: accepting only scalar
+// fields makes validation deterministic and lets us reject malformed input
+// without ever losing the pending alert.
+std::string yaml_quote(const std::string& value) {
+  std::string out = "\"";
+  for (char c : value) {
+    if (c == '\\' || c == '\"') out.push_back('\\');
+    if (c == '\n') out += "\\n"; else out.push_back(c);
+  }
+  return out + "\"";
+}
+
+std::string yaml_unquote(std::string value) {
+  value = trim_copy(value);
+  if (value.size() >= 2 && value.front() == '\"' && value.back() == '\"') {
+    value = value.substr(1, value.size() - 2);
+    std::string out;
+    bool escaped = false;
+    for (char c : value) {
+      if (escaped) { out.push_back(c == 'n' ? '\n' : c); escaped = false; }
+      else if (c == '\\') escaped = true;
+      else out.push_back(c);
+    }
+    return out;
+  }
+  return value;
+}
+
+std::map<std::string, std::string> read_yaml_scalars(const std::filesystem::path& path) {
+  std::map<std::string, std::string> fields;
+  std::ifstream in(path);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == ' ' || line[0] == '-' || line[0] == '#') continue;
+    const std::size_t colon = line.find(':');
+    if (colon == std::string::npos) continue;
+    fields[trim_copy(line.substr(0, colon))] = yaml_unquote(line.substr(colon + 1));
+  }
+  return fields;
+}
+
+bool atomic_write_file(const std::filesystem::path& path, const std::string& body) {
+  const std::filesystem::path temp = path.parent_path() /
+      ("." + path.filename().string() + ".tmp." + std::to_string(::getpid()) + "." +
+       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  {
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+    out << body;
+    out.flush();
+    if (!out.good()) { std::error_code ignored; std::filesystem::remove(temp, ignored); return false; }
+  }
+  std::error_code ec;
+  std::filesystem::rename(temp, path, ec);
+  if (ec) { std::filesystem::remove(temp, ec); return false; }
+  return true;
+}
+
+bool is_alert_filename(const std::string& name) {
+  return name.size() == 24 && name.compare(0, 6, "alert_") == 0 &&
+      name.compare(19, 5, ".yaml") == 0 &&
+      std::all_of(name.begin() + 6, name.begin() + 19,
+                  [](char c) { return c >= '0' && c <= '9'; });
+}
+
+std::string sequence_from_alert_name(const std::string& name) { return name.substr(6, 13); }
+
+std::uint64_t unix_ms() {
+  return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+void append_lifecycle_outbox(const std::filesystem::path& outbox, const std::string& event,
+                             const std::string& detail) {
+  std::ofstream out(outbox / "replies.jsonl", std::ios::app);
+  if (out.is_open()) out << "{\"event\":\"" << json_escape(event)
+                         << "\",\"detail\":\"" << json_escape(detail) << "\"}\n";
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -463,6 +545,160 @@ MacAlertGatedFileSpoolControlTransport::MacAlertGatedFileSpoolControlTransport(
     : spool_(std::move(inbox_path), std::move(outbox_path)),
       alert_path_(std::move(alert_path)) {}
 
+Status MacAlertGatedFileSpoolControlTransport::raise_alert(
+    const std::string& kind, const std::string& target, const std::string& question,
+    const AlertChoices& choices) {
+  if (kind.empty() || target.empty() || question.empty() || choices.empty()) {
+    return {Status::InvalidArgument, "alert requires kind, target, question, and choices"};
+  }
+  const std::filesystem::path alert(alert_path_);
+  const std::filesystem::path mailbox = alert.parent_path();
+  std::error_code ec;
+  std::filesystem::create_directories(alert, ec);
+  if (ec) return {Status::Unavailable, "failed to create alert directory: " + ec.message()};
+  // Identity is intentionally checked from durable state, not a process-local
+  // set.  This is what prevents a restart (or a repeated condition) from
+  // turning one unresolved question into a storm of alerts.
+  for (std::filesystem::directory_iterator it(alert, ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = it->path().filename().string();
+    if (!it->is_regular_file(ec) || !is_alert_filename(name)) continue;
+    const auto fields = read_yaml_scalars(it->path());
+    if (fields.find("kind") != fields.end() && fields.find("target") != fields.end() &&
+        fields.at("kind") == kind && fields.at("target") == target) {
+      append_lifecycle_outbox(mailbox / "outbox", "alert.deduplicated", kind + ":" + target);
+      return Status{};
+    }
+  }
+  std::uint64_t stamp = unix_ms();
+  std::filesystem::path file;
+  do { file = alert / ("alert_" + std::to_string(stamp++) + ".yaml"); } while (std::filesystem::exists(file, ec));
+  const std::string id = file.filename().string();
+  std::ostringstream yaml;
+  yaml << "schema: tem-0204-alert-v1\n"
+       << "id: " << yaml_quote(id) << "\n"
+       << "kind: " << yaml_quote(kind) << "\n"
+       << "target: " << yaml_quote(target) << "\n"
+       << "question: " << yaml_quote(question) << "\n"
+       << "input_file: " << yaml_quote("input_" + sequence_from_alert_name(id) + ".yaml") << "\n"
+       << "answers:\n";
+  for (const auto& choice : choices) {
+    if (choice.first.empty()) return {Status::InvalidArgument, "alert choice id is empty"};
+    yaml << "  - id: " << yaml_quote(choice.first) << "\n"
+         << "    description: " << yaml_quote(choice.second) << "\n";
+  }
+  yaml << "input_format: \"alert_id: " << id << "; answer: one of the answers.id values\"\n";
+  if (!atomic_write_file(file, yaml.str())) {
+    return {Status::Unavailable, "failed to atomically publish alert"};
+  }
+  append_lifecycle_outbox(mailbox / "outbox", "alert.published", id);
+  return Status{};
+}
+
+Status MacAlertGatedFileSpoolControlTransport::service_alert_lifecycle() {
+  const std::filesystem::path alert(alert_path_);
+  const std::filesystem::path mailbox = alert.parent_path();
+  const std::filesystem::path inbox = mailbox / "inbox";
+  const std::filesystem::path outcome = mailbox / "outcome";
+  const std::filesystem::path outbox = mailbox / "outbox";
+  std::error_code ec;
+  std::filesystem::create_directories(outcome, ec);
+  for (const char* name : {"accepted", "canceled", "rejected", "interrupted", "archive"}) {
+    std::filesystem::create_directories(outcome / name, ec);
+  }
+  if (ec) return {Status::Unavailable, "failed to create alert outcome directories: " + ec.message()};
+
+  std::vector<std::filesystem::path> alerts;
+  for (std::filesystem::directory_iterator it(alert, ec), end; !ec && it != end; it.increment(ec)) {
+    if (it->is_regular_file(ec) && is_alert_filename(it->path().filename().string())) alerts.push_back(it->path());
+  }
+  std::sort(alerts.begin(), alerts.end());
+  for (const auto& file : alerts) {
+    const auto fields = read_yaml_scalars(file);
+    const std::string seq = sequence_from_alert_name(file.filename().string());
+    const std::string kind = fields.count("kind") ? fields.at("kind") : "";
+    const std::string target = fields.count("target") ? fields.at("target") : "";
+    const bool active = !alert_condition_ || alert_condition_(kind, target);
+    if (!startup_revalidated_ && !active) {
+      const std::filesystem::path destination = outcome / "interrupted" / file.filename();
+      std::filesystem::rename(file, destination, ec);
+      if (!ec) {
+        atomic_write_file(outcome / "interrupted" / ("reason_" + seq + ".yaml"),
+                          "reason: \"condition no longer active during startup revalidation\"\n");
+        append_lifecycle_outbox(outbox, "alert.interrupted", file.filename().string());
+      }
+      ec.clear();
+      continue;
+    }
+    const std::filesystem::path input = inbox / ("input_" + seq + ".yaml");
+    if (!std::filesystem::exists(input, ec)) continue;
+    const auto answer_fields = read_yaml_scalars(input);
+    const std::string expected_id = fields.count("id") ? fields.at("id") : file.filename().string();
+    const std::string answer_id = answer_fields.count("alert_id") ? answer_fields.at("alert_id") : "";
+    const std::string answer = answer_fields.count("answer") ? answer_fields.at("answer") : "";
+    bool allowed = false;
+    std::ifstream alert_in(file);
+    std::string line;
+    while (std::getline(alert_in, line)) {
+      const std::string needle = "- id:";
+      const std::size_t pos = line.find(needle);
+      if (pos != std::string::npos && yaml_unquote(line.substr(pos + needle.size())) == answer) allowed = true;
+    }
+    if (answer_id != expected_id || answer.empty() || !allowed) {
+      const std::filesystem::path rejected = inbox / ("input_" + seq + ".rejected." + std::to_string(unix_ms()) + ".yaml");
+      std::filesystem::rename(input, rejected, ec);
+      atomic_write_file(rejected.string() + ".reason", "reason: \"invalid input: alert_id or answer is invalid\"\n");
+      append_lifecycle_outbox(outbox, "alert.input_rejected", file.filename().string());
+      ec.clear();
+      continue;
+    }
+    const std::string resolved = (answer == "cancel" || answer == "canceled") ? "canceled" :
+        (answer == "reject" || answer == "rejected") ? "rejected" : "accepted";
+    const std::filesystem::path accept = outbox / ("accept_" + seq + ".yaml");
+    const std::string accept_body = "alert_id: " + yaml_quote(expected_id) + "\nanswer: " +
+        yaml_quote(answer) + "\noutcome: " + yaml_quote(resolved) + "\n";
+    if (!atomic_write_file(accept, accept_body)) return {Status::Unavailable, "failed to atomically write accept"};
+    // Each rename is atomic.  `accept` is the durable transaction record, so
+    // startup can finish an interrupted pair move without creating a new alert.
+    const std::filesystem::path destination = outcome / resolved;
+    std::filesystem::rename(input, destination / input.filename(), ec);
+    if (ec) return {Status::Unavailable, "failed to move resolved input: " + ec.message()};
+    std::filesystem::rename(file, destination / file.filename(), ec);
+    if (ec) return {Status::Unavailable, "failed to move resolved alert: " + ec.message()};
+    append_lifecycle_outbox(outbox, "alert.resolved", expected_id + ":" + resolved);
+    if (alert_resolved_) alert_resolved_(kind, target, resolved, answer);
+  }
+  startup_revalidated_ = true;
+
+  // mailbox/alert_lifecycle.ini: outcome_max_items=1000 and
+  // outcome_max_days=30. Rotation deletes the oldest terminal records; the
+  // outbox record remains as the durable audit trail.
+  std::size_t max_items = 1000; std::uint64_t max_days = 30;
+  std::ifstream ini(mailbox / "alert_lifecycle.ini"); std::string setting;
+  while (std::getline(ini, setting)) {
+    const std::size_t eq = setting.find('='); if (eq == std::string::npos) continue;
+    const std::string key = trim_copy(setting.substr(0, eq)); const std::string value = trim_copy(setting.substr(eq + 1));
+    if (key == "outcome_max_items") max_items = static_cast<std::size_t>(std::strtoull(value.c_str(), nullptr, 10));
+    else if (key == "outcome_max_days") max_days = std::strtoull(value.c_str(), nullptr, 10);
+  }
+  std::vector<std::filesystem::directory_entry> completed;
+  for (const char* dir : {"accepted", "canceled", "rejected", "interrupted"}) {
+    for (std::filesystem::directory_iterator it(outcome / dir, ec), end; !ec && it != end; it.increment(ec))
+      if (it->is_regular_file(ec) && it->path().extension() == ".yaml") completed.push_back(*it);
+  }
+  std::sort(completed.begin(), completed.end(), [](const auto& a, const auto& b) { return a.last_write_time() < b.last_write_time(); });
+  const auto now = std::filesystem::file_time_type::clock::now();
+  for (std::size_t i = 0; i < completed.size(); ++i) {
+    const bool too_many = completed.size() - i > max_items;
+    const bool too_old = max_days == 0 || now - completed[i].last_write_time() > std::chrono::hours(24 * max_days);
+    if (!too_many && !too_old) continue;
+    const std::filesystem::path from = completed[i].path();
+    std::filesystem::remove(from, ec);
+    if (!ec) append_lifecycle_outbox(outbox, "alert.outcome_rotated", from.filename().string());
+    ec.clear();
+  }
+  return Status{};
+}
+
 bool MacAlertGatedFileSpoolControlTransport::alert_present() const {
   std::error_code ec;
   const std::filesystem::directory_iterator end;
@@ -499,6 +735,8 @@ Status MacAlertGatedFileSpoolControlTransport::poll_inbox(
   if (out_messages == nullptr) {
     return {Status::InvalidArgument, "out_messages is null"};
   }
+  const Status lifecycle = service_alert_lifecycle();
+  if (!lifecycle.ok()) return lifecycle;
   const bool blocked = alert_present();
   if (!gate_known_ || blocked != gate_blocked_) {
     const Status recorded = record_gate_state(blocked);

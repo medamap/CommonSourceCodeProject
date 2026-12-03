@@ -156,6 +156,13 @@ class MacFileSpoolControlTransport final : public IMacControlTransport {
 // Gate transitions are appended to the same outbox as structured envelopes.
 class MacAlertGatedFileSpoolControlTransport final : public IMacControlTransport {
  public:
+  using AlertChoices = std::vector<std::pair<std::string, std::string>>;
+  using AlertCondition = std::function<bool(const std::string& kind,
+                                            const std::string& target)>;
+  using AlertResolved = std::function<void(const std::string& kind,
+                                           const std::string& target,
+                                           const std::string& outcome,
+                                           const std::string& answer)>;
   MacAlertGatedFileSpoolControlTransport(std::string inbox_path,
                                          std::string outbox_path,
                                          std::string alert_path);
@@ -170,6 +177,14 @@ class MacAlertGatedFileSpoolControlTransport final : public IMacControlTransport
   Status send_outbox(const MacControlEnvelope& reply) override;
   Status flush() override;
 
+  // Raises a durable, operator-facing question.  The identity is (kind,
+  // target): an unresolved question with that identity is a state, not a
+  // repeated notification, so this is deliberately idempotent.
+  Status raise_alert(const std::string& kind, const std::string& target,
+                     const std::string& question, const AlertChoices& choices);
+  void set_alert_condition(AlertCondition condition) { alert_condition_ = std::move(condition); }
+  void set_alert_resolved(AlertResolved resolved) { alert_resolved_ = std::move(resolved); }
+
   const std::string& inbox_path() const { return spool_.inbox_path(); }
   const std::string& outbox_path() const { return spool_.outbox_path(); }
   const std::string& alert_path() const { return alert_path_; }
@@ -177,12 +192,16 @@ class MacAlertGatedFileSpoolControlTransport final : public IMacControlTransport
  private:
   bool alert_present() const;
   Status record_gate_state(bool blocked);
+  Status service_alert_lifecycle();
 
   MacFileSpoolControlTransport spool_;
   std::string alert_path_;
   bool gate_known_ = false;
   bool gate_blocked_ = false;
   std::function<std::uint64_t()> virtual_time_provider_;
+  AlertCondition alert_condition_;
+  AlertResolved alert_resolved_;
+  bool startup_revalidated_ = false;
 };
 
 // ---------------------------------------------------------------------------

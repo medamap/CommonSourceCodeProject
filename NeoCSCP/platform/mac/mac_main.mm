@@ -741,13 +741,25 @@ Status MacMainHost::initialize() {
     impl_->mailbox_transport->set_virtual_time_provider([shell = impl_->state.shell.get()]() {
       return shell != nullptr ? shell->virtual_us() : 0;
     });
+    impl_->mailbox_transport->set_alert_condition([shell = impl_->state.shell.get()](
+        const std::string& kind, const std::string& target) {
+      // A restarted process has no in-memory dialog condition.  The lifecycle
+      // therefore moves its old pending alert to interrupted, while a live
+      // dialog remains gated until the app resolves it.
+      return shell != nullptr && kind == "dialog" && !target.empty() && shell->dialog_paused();
+    });
+    impl_->mailbox_transport->set_alert_resolved([shell = impl_->state.shell.get()](
+        const std::string& kind, const std::string&, const std::string&, const std::string&) {
+      if (shell != nullptr && kind == "dialog") shell->set_headless_dialog_paused(false);
+    });
     control_plane->set_transport(impl_->mailbox_transport.get());
     // Headless dialog contract.  Producers use this host-level event rather
     // than presenting AppKit UI: a threshold hit is durably announced before
     // the loop is stopped; a non-hit remains an auditable default action.
     MacShell* dialog_shell = impl_->state.shell.get();
+    MacAlertGatedFileSpoolControlTransport* alert_transport = impl_->mailbox_transport.get();
     (void)control_plane->register_handler("dialog.raise",
-        [dialog_shell, outbox, alert](const MacControlContext& ctx) {
+        [dialog_shell, outbox, alert_transport](const MacControlContext& ctx) {
       MacControlEnvelope reply;
       reply.request_id = ctx.request.request_id;
       reply.command = ctx.request.command;
@@ -772,11 +784,18 @@ Status MacMainHost::initialize() {
       if (stop) {
         // Level 0 is deliberately silent: it still stops, but has no alert.
         if (level != 0) {
-          const std::filesystem::path file = alert / ("alert_dialog_level_" +
-              std::to_string(level) + ".yaml");
-          std::ofstream yaml(file, std::ios::trunc);
-          yaml << "kind: dialog\nlevel: " << level << "\nthreshold: "
-               << dialog_shell->dialog_threshold(true) << "\n";
+          const Status published = alert_transport->raise_alert(
+              "dialog", "headless-level-" + std::to_string(level),
+              "The headless dialog threshold was reached at level " + std::to_string(level) +
+                  ". Choose whether to resume the emulator or cancel this request.",
+              {{"resume", "Resume the emulator after acknowledging the dialog."},
+               {"cancel", "Cancel this dialog request and resume the emulator."}});
+          if (!published.ok()) {
+            reply.status_code = published.code;
+            reply.status_detail = published.detail;
+            reply.payload = "{\"status\":\"error\"}";
+            return reply;
+          }
         }
         dialog_shell->set_headless_dialog_paused(true);
       }
