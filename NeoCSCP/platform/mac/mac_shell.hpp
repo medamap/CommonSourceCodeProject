@@ -309,6 +309,9 @@ class MacShell {
   Status set_sleep_inhibit_enabled(bool enabled);
   bool query_sleep_inhibit_state(const std::string& command, bool* enabled,
                                  bool* checked, bool* radio) const;
+  Status set_process_nice(std::int32_t value);
+  bool query_process_nice_state(const std::string& command, bool* enabled,
+                                bool* checked, bool* radio) const;
   // Whether a dialog at `level` stops the emulator in this launch mode.
   bool dialog_stops(bool headless, std::uint32_t level) const;
   // Pause sources are separate so closing a GUI menu cannot accidentally
