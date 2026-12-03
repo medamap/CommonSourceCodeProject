@@ -18,6 +18,7 @@
 #include "mac_main.hpp"
 #include "mac_cp_base.hpp"
 #include "mac_shell.hpp"
+#include "mac_quit_confirmation.hpp"
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
 #include "mac_menu_view.hpp"
@@ -66,6 +67,7 @@ struct MacHostState {
   std::uint64_t move_saves = 0;
   std::uint64_t exit_saves = 0;
   bool quit_requested = false;
+  neo::mac::MacQuitConfirmation quit_confirmation;
   bool window_opened = false;
   bool exit_saved = false;
   std::function<void(std::uint32_t, std::uint32_t, std::uint32_t, bool)> on_window_resize;
@@ -227,7 +229,18 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 
 - (void)quitFromApplicationMenu:(id)sender {
   (void)sender;
-  if (self.state != nullptr) self.state->quit_requested = true;
+  MacHostState* state = self.state;
+  if (state == nullptr || state->shell == nullptr || state->quit_requested) return;
+  state->quit_confirmation.request(
+      [] {
+        NSAlert* alert = [[NSAlert alloc] init];
+        alert.messageText = @"終了しますか";
+        [alert addButtonWithTitle:@"終了"];
+        NSButton* cancel = [alert addButtonWithTitle:@"キャンセル"];
+        cancel.keyEquivalent = @"\033";
+        return [alert runModal] == NSAlertFirstButtonReturn;
+      },
+      [state] { state->shell->request_exit(); });
 }
 
 - (void)setDialogThreshold:(id)sender {
