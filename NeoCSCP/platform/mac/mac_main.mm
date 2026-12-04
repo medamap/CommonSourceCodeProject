@@ -2126,11 +2126,12 @@ int main(int argc, char** argv) {
     resolved_home = home;
     resolved_machine = machine;
   }
-  // Missing-assets check (TEM-0173).  With a home known, the machine
-  // needs its IPL ROM and fonts in the home's CommonSourceCodeProject
-  // folder; when some are missing the user is offered the compatible
-  // set as a download, and declining (or a download that still
-  // leaves the set incomplete) quits here, before any window opens.
+  // Missing-assets check (TEM-0173, TEM-0240).  With a home known, the
+  // machine needs its own ROM and font files in the home's
+  // CommonSourceCodeProject folder; when some are missing the user is
+  // guided to the files they dumped from the machine they own, and the
+  // app quits here, before any window opens.  The compatible ROM/FONT
+  // download is not offered any more.
   {
     std::string assets_home = resolved_home;
     if (assets_home.empty()) {

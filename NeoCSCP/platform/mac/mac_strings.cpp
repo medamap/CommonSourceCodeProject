@@ -72,6 +72,12 @@ const UiString kUiStrings[] = {
     {"assets.need.info",
      "Put these files in {folder} and start again:\n\n{files}",
      "次のファイルを {folder} に入れて、もう一度起動してください:\n\n{files}"},
+    {"assets.need.generic",
+     "{machine} needs a ROM.\n\nPut the ROM/FONT files you dumped from "
+     "your own {machine} into {folder} and start again.",
+     "{machine} の ROM が必要です。\n\n"
+     "自分が 가진実機から吸い出した ROM/FONT ファイルを {folder} に"
+     "入れて、もう一度起動してください。"},
     {"assets.need.ok", "OK", "OK"},
 };
 

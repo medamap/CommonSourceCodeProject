@@ -36,6 +36,13 @@ std::string assets_folder(const std::string& home) {
   return home + "/CommonSourceCodeProject";
 }
 
+// TEM-0240: the compatible ROM/FONT download is not public any more.
+// The offer, the tool lookup and the tool run are kept below exactly
+// as they were, but they are not compiled in: the app only guides the
+// user to the ROM/FONT files they dump from the machine they own.
+// The tool itself stays in the tree (tools/neocscp/home_assets) and
+// is no longer bundled into the .app either.
+#if 0
 std::string script_path() {
   if (const char* override = std::getenv("NEOCSCP_ASSETS_SCRIPT");
       override != nullptr && override[0] != '\0') {
@@ -154,74 +161,38 @@ int run_tool(const std::string& home, bool with_progress,
   [window close];
   return status;
 }
+#endif  // TEM-0240: the compatible ROM/FONT download is not compiled in.
 
-void show_required_alert(const std::string& home,
-                         const std::vector<std::string>& missing,
+void show_required_alert(const std::string& message,
                          const std::string& locale) {
   NSAlert* alert = [[NSAlert alloc] init];
   alert.messageText = ns_string(mac_ui_string("assets.need.title", locale));
-  std::string info = fill_token(
-      mac_ui_string("assets.need.info", locale), "{folder}",
-      assets_folder(home));
-  info = fill_token(info, "{files}", join_names(missing));
-  alert.informativeText = ns_string(info);
+  alert.informativeText = ns_string(message);
   [alert addButtonWithTitle:ns_string(mac_ui_string("assets.need.ok", locale))];
   [alert runModal];
 }
 
-// The shared tail of the flow once the missing set is known: ask (or
-// follow the scripted choice), maybe download, then decide.
-bool ensure_with_choice(const std::string& home, const std::string& machine,
-                        const std::string& locale,
-                        const std::vector<std::string>& missing,
-                        const std::string& scripted, std::string* error) {
-  bool download = false;
-  if (!scripted.empty()) {
-    download = scripted == "download";
-  } else {
-    if ([NSApplication sharedApplication] == nil) {
-      if (error != nullptr) *error = "no application for the dialog";
-      return false;
-    }
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-    [NSApp activateIgnoringOtherApps:YES];
-    NSAlert* ask = [[NSAlert alloc] init];
-    ask.messageText = ns_string(mac_ui_string("assets.ask.title", locale));
-    std::string info = fill_token(
-        mac_ui_string("assets.ask.info", locale), "{folder}",
-        assets_folder(home));
-    info = fill_token(info, "{files}", join_names(missing));
-    ask.informativeText = ns_string(info);
-    [ask addButtonWithTitle:ns_string(
-        mac_ui_string("assets.ask.download", locale))];
-    [ask addButtonWithTitle:ns_string(
-        mac_ui_string("assets.ask.cancel", locale))];
-    download = [ask runModal] == NSAlertFirstButtonReturn;
-  }
+// The guidance for a machine whose own file names the derivation could
+// not establish: the machine is named, no file name is shown, so no
+// other machine's names leak into it.
+std::string generic_guidance(const std::string& home,
+                             const std::string& machine,
+                             const std::string& locale) {
+  std::string info = mac_ui_string("assets.need.generic", locale);
+  info = fill_token(info, "{machine}", machine);
+  info = fill_token(info, "{folder}", assets_folder(home));
+  return info;
+}
 
-  if (!download) {
-    if (scripted.empty()) show_required_alert(home, missing, locale);
-    if (error != nullptr) *error = "the user declined the download";
-    std::fprintf(stderr, "mac_assets: required files: %s\n",
-                 join_names(missing).c_str());
-    return false;
-  }
-
-  const int status = run_tool(home, scripted.empty(), locale);
-  const std::vector<std::string> still =
-      mac_assets_missing_files(home, machine);
-  // The launch contract is the required set alone: the tool's exit
-  // status also covers the optional OS disks, so a disk failure must
-  // not stop the machine from starting.
-  if (still.empty()) return true;
-  if (error != nullptr) {
-    *error = "the download did not complete the set (tool status " +
-             std::to_string(status) + ")";
-  }
-  std::fprintf(stderr, "mac_assets: still missing: %s\n",
-               join_names(still).c_str());
-  if (scripted.empty()) show_required_alert(home, still, locale);
-  return false;
+// The guidance for a machine whose own set is known: the files the
+// core reads and the folder they belong in.
+std::string files_guidance(const std::string& home,
+                           const std::vector<std::string>& missing,
+                           const std::string& locale) {
+  std::string info = mac_ui_string("assets.need.info", locale);
+  info = fill_token(info, "{folder}", assets_folder(home));
+  info = fill_token(info, "{files}", join_names(missing));
+  return info;
 }
 
 }  // namespace
@@ -232,16 +203,36 @@ bool mac_assets_ensure(const std::string& home, const std::string& machine,
   const std::string scripted =
       scripted_env != nullptr ? scripted_env : "";
   if (scripted == "skip") return true;
-  if (!scripted.empty() && scripted != "download" && scripted != "decline") {
+  if (!scripted.empty() && scripted != "decline") {
+    // "download" used to select the compatible ROM/FONT download.  That
+    // path is disabled (TEM-0240), so only "decline" and "skip" are
+    // left.
     if (error != nullptr) {
-      *error = "unknown NEOCSCP_ASSETS_CHOICE: " + scripted;
+      *error = "the compatible ROM/FONT download is disabled "
+               "(NEOCSCP_ASSETS_CHOICE=" + scripted + ")";
     }
     return false;
   }
+  if (!mac_assets_machine_needs_rom(machine)) return true;
+
+  const std::vector<std::string> required =
+      mac_assets_required_files(machine);
   const std::vector<std::string> missing =
       mac_assets_missing_files(home, machine);
-  if (missing.empty()) return true;
-  return ensure_with_choice(home, machine, locale, missing, scripted, error);
+  const bool known = !required.empty();
+  if (known && missing.empty()) return true;
+  if (!known && mac_assets_home_has_rom_file(home)) return true;
+
+  const std::string guidance =
+      known ? files_guidance(home, missing, locale)
+            : generic_guidance(home, machine, locale);
+  std::fprintf(stderr, "mac_assets: %s: %s\n", machine.c_str(),
+               guidance.c_str());
+  if (scripted.empty() && [NSApplication sharedApplication] != nil) {
+    show_required_alert(guidance, locale);
+  }
+  if (error != nullptr) *error = "the required ROM/FONT files are missing";
+  return false;
 }
 
 }  // namespace neo::mac

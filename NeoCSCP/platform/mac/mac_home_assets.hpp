@@ -8,22 +8,31 @@ namespace neo::mac {
 // Required asset files of a home folder (TEM-0173).
 //
 // The core reads its ROMs and fonts from the CommonSourceCodeProject
-// folder inside the home.  When any of the required files is absent
-// (or empty), the machine cannot start in a useful way, so the shell
-// checks before the host is created and offers to fetch the
-// compatible ROM and fonts (TEM-0172's home-assets tool) instead of
-// booting into a black screen.
+// folder inside the home.  When a required file is absent (or empty),
+// the machine cannot start in a useful way, so the shell checks before
+// the host is created and guides the user to the files they dumped
+// from the machine they own.
 //
-// CGROM.X1 and PCG0808.X1 are not required: the core never reads
-// them.  The tool still installs them for other tools' sake.
+// The set is per machine (TEM-0240): it comes from the generated
+// table of mac_home_assets_roms.hpp, which the derivation tool
+// (tools/neocscp/home_assets/derive_required_roms.py) builds from the
+// file names each machine's own core reads.  A machine whose set the
+// derivation could not establish keeps an empty list: the guidance
+// then names the machine only and never another machine's file names.
 
-// The IPL ROM file the machine loads: IPLROM.X1 for x1,
-// IPLROM.X1T for the turbo family.
-std::string mac_assets_ipl_file(const std::string& machine);
-
-// Every file a home must hold for `machine`, by file name.
+// Every file a home must hold for `machine`, by file name.  Empty
+// means the derivation could not establish the machine's own set.
 std::vector<std::string> mac_assets_required_files(
     const std::string& machine);
+
+// Whether `machine` needs a ROM at all (its core reads ROM files).
+bool mac_assets_machine_needs_rom(const std::string& machine);
+
+// Whether the home holds any ROM/FONT file at all.  Used for the
+// machines whose own file names the derivation could not establish:
+// the app cannot check them one by one, but it can tell that the user
+// put nothing in the folder yet.
+bool mac_assets_home_has_rom_file(const std::string& home);
 
 // The required files missing from `home` (absent or zero bytes),
 // in required order.  Empty means the home is complete.

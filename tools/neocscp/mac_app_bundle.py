@@ -658,11 +658,13 @@ def package_mac_app(
             manifest_out=None,
         )
 
-    # 4.5. Copy the home-assets tool into Resources (TEM-0173): the
-    # shell runs it when the home misses its IPL ROM or fonts.
-    assets_tool = root / "tools" / "neocscp" / "home_assets" / "neocscp_home_assets.py"
-    if assets_tool.is_file():
-        shutil.copy2(assets_tool, resources_dir / "neocscp_home_assets.py")
+    # 4.5. TEM-0240: the home-assets tool is not bundled any more.  The
+    # compatible ROM/FONT download is not public, so the distributed
+    # app must not carry a download means.  The tool stays in the tree
+    # (tools/neocscp/home_assets) and the copy is kept here, disabled.
+    # assets_tool = root / "tools" / "neocscp" / "home_assets" / "neocscp_home_assets.py"
+    # if assets_tool.is_file():
+    #     shutil.copy2(assets_tool, resources_dir / "neocscp_home_assets.py")
 
     # 5. Write Contents/Info.plist with CFBundleIconFile pointing to {icon_stem}.
     info_plist_data = {
@@ -1243,12 +1245,19 @@ def install_l89_bundle(bundle_dir: Path, destination: Path = L89_DEPLOYMENT_ROOT
     if not config_ini.is_file() or config_ini.stat().st_size == 0:
         shutil.copy2(root / "NeoCSCP" / "config" / "x1turbo.ini", config_ini)
 
+    # TEM-0240: the asset provisioner is disabled: the first release is
+    # the app only, without the compatible ROM download and without the
+    # font generation.  The user puts the ROM/FONT files they dumped
+    # from the machine they own into the home folder.  The call is kept
+    # here, disabled, so it can come back with the licence question
+    # settled.
     # The asset provisioner has its own size>0 guard for every ROM/disk file.
-    assets_tool = root / "tools" / "neocscp" / "home_assets" / "neocscp_home_assets.py"
-    assets = subprocess.run(
-        [sys.executable, str(assets_tool), "--target-dir", str(destination)],
-        capture_output=True, text=True,
-    )
+    # assets_tool = root / "tools" / "neocscp" / "home_assets" / "neocscp_home_assets.py"
+    # assets = subprocess.run(
+    #     [sys.executable, str(assets_tool), "--target-dir", str(destination)],
+    #     capture_output=True, text=True,
+    # )
+    assets = None
 
     installed_app = destination / "x1turbo.app"
     stage = destination / ".x1turbo.app.install-stage"
@@ -1284,9 +1293,9 @@ def install_l89_bundle(bundle_dir: Path, destination: Path = L89_DEPLOYMENT_ROOT
         "home_ini": str(home_ini),
         "home_ini_created": home_ini_created,
         "home_ini_repaired": home_ini_repaired,
-        "asset_provision_exit": assets.returncode,
-        "asset_provision_stdout": assets.stdout,
-        "asset_provision_stderr": assets.stderr,
+        "asset_provision_exit": assets.returncode if assets is not None else None,
+        "asset_provision_stdout": assets.stdout if assets is not None else "",
+        "asset_provision_stderr": assets.stderr if assets is not None else "",
     }
     manifest_path = destination / "build-manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
