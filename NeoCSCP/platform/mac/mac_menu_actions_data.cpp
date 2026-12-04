@@ -6,7 +6,7 @@
 // the result with this file.
 //
 // source: persistent/menu/draft-v7/menu-draft.json
-// source sha256: 6fabfe1bce0509669f03574a588d0979bc9dcab9dd0ff62f20c2629a4c432017
+// source sha256: 59ebf7e2acc7d1a0d0dcdb802d5f7e8c7509bb46b354f8f08158a916e0f1a8d5
 // dataset: persistent/resource-labels/labels.json
 // dataset sha256: c7a6ed332effa2cc21406a00b729c4e7509bd91188efa590155a8971b0d1c3e1
 // dataset: persistent/menu/draft-v7/wasm-gui-x1turbo-proposal.json
