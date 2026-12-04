@@ -2124,6 +2124,9 @@ Status MacShell::set_draw_method(const std::string& name) {
     switched = chain_->switch_to(id);
   }
   if (!switched.ok()) return switched;
+  // The chain has a new surface now: the host of the window has to show the
+  // frames of the new surface, so it is told that the presentation changed.
+  if (presentation_changed_handler_ != nullptr) presentation_changed_handler_();
   render_backend_requested_ = name;
   render_backend_source_ = "menu";
   config_.render_backend = name;

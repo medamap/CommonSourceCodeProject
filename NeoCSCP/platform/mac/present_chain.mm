@@ -56,7 +56,7 @@ const std::vector<MacChainEntry>& mac_chain() {
   static const std::vector<MacChainEntry> chain = {
       MacChainEntry{BackendId::Metal, PresentationPath::Metal, true},
       MacChainEntry{BackendId::CoreGraphicsQuartz, PresentationPath::CoreGraphics, true},
-      MacChainEntry{BackendId::Direct, PresentationPath::Direct, false},
+      MacChainEntry{BackendId::Direct, PresentationPath::Direct, true},
   };
   return chain;
 }

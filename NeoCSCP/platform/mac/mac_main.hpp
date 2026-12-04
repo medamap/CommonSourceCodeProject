@@ -38,6 +38,15 @@ class MacMainHost {
   // Opens the window and hosts the surface of the render chain in it.
   Status open_window();
 
+  // Rebinds the view of the window to the active surface of the render chain.
+  //
+  // A draw method switch replaces the surface of the chain: the content view
+  // of the window is replaced by the view of the new surface. Without the
+  // rebinding the window keeps the view of the old candidate (the CAMetalLayer
+  // of the Metal candidate) and no frame of the new candidate reaches the
+  // screen.
+  Status rebind_present_view();
+
   // Starts the display synchronization. Every tick of the display
   // synchronization drives one step of the shell.
   Status start_display_sync();

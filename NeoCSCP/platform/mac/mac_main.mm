@@ -1043,6 +1043,38 @@ Status MacMainHost::initialize() {
   }
   MacMainHost* raw_host = this;
   impl_->state.shell->set_exit_handler([raw_host]() { raw_host->request_quit(); });
+  // A draw method switch replaces the surface of the chain: the window of the
+  // host has to show the frames of the new surface, so its view is rebound to
+  // it. Without the rebinding the window keeps the view of the old candidate
+  // and no frame of the new candidate reaches the screen.
+  impl_->state.shell->set_presentation_changed_handler([raw_host]() {
+    // A mailbox launch has no window: there is nothing to rebind.
+    if (!raw_host->window_opened()) return;
+    const Status rebound = raw_host->rebind_present_view();
+    if (!rebound.ok()) {
+      std::fprintf(stderr, "mac_main: the presentation could not be rebound: %s\n",
+                   rebound.detail.c_str());
+    }
+  });
+  return Status{};
+}
+
+Status MacMainHost::rebind_present_view() {
+  MacHostState& state = impl_->state;
+  if (state.window == nil) {
+    return {Status::Unavailable, "the window of the host is not open"};
+  }
+  if (state.shell == nullptr) {
+    return {Status::Unavailable, "the shell of the host is missing"};
+  }
+  ISurfacePort* surface = state.shell->active_surface();
+  if (surface == nullptr) {
+    return {Status::NoSurface, "the render chain of the shell has no surface"};
+  }
+  NSView* view = nil;
+  const Status rebound = rebind_mac_present_view(state.window, *surface, &view);
+  if (!rebound.ok()) return rebound;
+  state.view = view;
   return Status{};
 }
 

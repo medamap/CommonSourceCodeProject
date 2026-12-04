@@ -18,6 +18,10 @@ namespace neo::mac {
 // frames are presented by Metal when the machine has a Metal device, by
 // CoreGraphics (Quartz) when it has none, and by the software path when
 // CoreGraphics cannot present either. GLES is not part of the Mac chain.
+//
+// Every candidate of the chain presents its frames in the window: the
+// software path of the Direct candidate draws the software buffer of the
+// port in the window (present_host_appkit.mm).
 enum class PresentationPath { Metal, CoreGraphics, Direct };
 
 // Name of a presentation path.
@@ -28,15 +32,15 @@ const char* to_string(PresentationPath path);
 // The chain has two halves and the candidate carries both of them: the pixel
 // generator that composes the frame and the surface the finished frame is
 // presented on. Direct is a pixel generator, not a presentation means: its
-// surface is the software buffer of the port.
+// surface is the software buffer of the port, and the view of the window
+// draws that buffer.
 struct MacChainEntry {
   // The pixel generator of the candidate.
   BackendId backend = BackendId::Direct;
   // The path the candidate presents on.
   PresentationPath path = PresentationPath::Direct;
-  // True when the frames of the candidate are shown in a window. The Direct
-  // candidate is not: its frames stay in the software buffer.
-  bool presents_in_window = false;
+  // True when the frames of the candidate are shown in a window.
+  bool presents_in_window = true;
 };
 
 // The candidates of the Mac chain, in chain order.

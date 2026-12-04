@@ -16,8 +16,9 @@ namespace neo::mac {
 //
 // The Metal surface of the chain is hosted by a plain view that carries the
 // CAMetalLayer of the surface. The CoreGraphics surface of the chain has its
-// own view. The software surface of the chain has no view: the frames stay
-// in the software buffer of the port.
+// own view. The software surface of the chain has its own view too: it draws
+// the last presented frame of the software buffer of the surface, so the
+// Direct candidate presents in the window like the other candidates.
 //
 // The caller owns the view.
 //
@@ -30,5 +31,17 @@ Result<NSView*> create_mac_present_view(ISurfacePort& surface, NSRect frame);
 // The view must be in its window: the surface is resized to the pixel size of
 // the window of the view.
 Status attach_mac_present_view(ISurfacePort& surface, NSView* view);
+
+// Rebinds the presentation of a window to a surface.
+//
+// The window of a draw method switch gets a new surface: the content view of
+// the window is replaced by the view of the new surface and the surface is
+// bound to it. The view of the window is reported through `view_out` when it
+// is not null.
+//
+// The old content view is released: the layer of the old surface (the
+// CAMetalLayer of the Metal candidate) does not stay in the window of a
+// candidate that is no longer in charge.
+Status rebind_mac_present_view(NSWindow* window, ISurfacePort& surface, NSView** view_out);
 
 } // namespace neo::mac

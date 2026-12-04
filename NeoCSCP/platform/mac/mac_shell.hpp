@@ -380,6 +380,16 @@ class MacShell {
   std::string draw_method_active() const;
   bool draw_method_available(const std::string& name) const;
   Status set_draw_method(const std::string& name);
+  // The handler that is told that the presentation path changed.
+  //
+  // A draw method switch replaces the surface of the chain: the window of the
+  // host shows the frames of the new surface, so the host has to rebind its
+  // view to it. The handler runs on the thread of the switch (the main thread
+  // of the host).
+  using PresentationChangedHandler = std::function<void()>;
+  void set_presentation_changed_handler(PresentationChangedHandler handler) {
+    presentation_changed_handler_ = std::move(handler);
+  }
   bool query_draw_method_state(const std::string& command, bool* enabled,
                                bool* checked, bool* radio,
                                std::optional<std::string>* dynamic_label) const;
@@ -598,6 +608,7 @@ class MacShell {
   UiPointerHandler ui_pointer_handler_;
   ExitHandler exit_handler_;
   SleepInhibitHandler sleep_inhibit_handler_;
+  PresentationChangedHandler presentation_changed_handler_;
   bool exit_requested_ = false;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;

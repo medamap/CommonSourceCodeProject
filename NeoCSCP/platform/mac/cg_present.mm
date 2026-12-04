@@ -38,6 +38,9 @@
 }
 - (void)setSurface:(neo::mac::CoreGraphicsSurface*)surface;
 - (neo::mac::CoreGraphicsSurface*)surface;
+// Detaches the view from its surface: the surface is going away and the
+// view must not read it any more.
+- (void)detachSurface;
 @end
 
 @implementation NeoCoreGraphicsView
@@ -77,6 +80,10 @@
 }
 
 - (neo::mac::CoreGraphicsSurface*)surface { return surface_; }
+
+- (void)detachSurface {
+  surface_ = nullptr;
+}
 
 @end
 
@@ -164,6 +171,17 @@ struct CoreGraphicsSurface::Impl {
   NSHashTable<NSView*>* views = nil;
 
   ~Impl() {
+    // The views of the surface are detached before the surface dies: a view
+    // that outlives its surface (the switch of the draw method replaces the
+    // surface while the window still shows the old view) must not read the
+    // dead surface any more.
+    if (views != nil) {
+      for (NSView* view in views) {
+        if ([view isKindOfClass:[NeoCoreGraphicsView class]]) {
+          [(NeoCoreGraphicsView*)view detachSurface];
+        }
+      }
+    }
     if (image != nullptr) CGImageRelease(image);
     if (context != nullptr) CGContextRelease(context);
     if (backing != nullptr) std::free(backing);
