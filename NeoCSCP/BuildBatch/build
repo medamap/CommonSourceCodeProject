@@ -1,5 +1,11 @@
 #!/bin/sh
-# Build driver of the NeoCSCP macOS apps (TEM-0234).
+# The single entry point of the build pipeline of the NeoCSCP macOS apps
+# (TEM-0244; the driver itself is TEM-0234).
+#
+#   NeoCSCP/BuildBatch/build
+#       the whole pipeline, unattended: the generation of every target, the
+#       frontend precheck of every machine, the build of every machine and
+#       the ledgers of the run.
 #
 #   NeoCSCP/BuildBatch/build --platform mac --machine x1turbo
 #   NeoCSCP/BuildBatch/build --platform mac --all
@@ -21,5 +27,5 @@ done
 script_dir=$(cd "$(dirname "$script_path")" && pwd)
 repo_root=$(cd "$script_dir/../../.." && pwd)
 
-exec "${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); from tools.neocscp.batch_build import main; sys.exit(main(sys.argv[2:]))' \
+exec "${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); from tools.neocscp.allexecute import main; sys.exit(main(sys.argv[2:]))' \
     "$repo_root" "$@"

@@ -332,80 +332,15 @@ def render_release_note(
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", default=str(ROOT))
-    parser.add_argument("--platform", default="mac")
-    parser.add_argument("--machine", action="append", default=[],
-                        help="machine to build (repeatable)")
-    parser.add_argument("--all", action="store_true",
-                        help="build every machine of the canonical list")
-    parser.add_argument("--out-dir", default=None,
-                        help="run directory (default: NeoCSCP/BuildBatch/{platform}_{stamp})")
-    parser.add_argument("--release", action="store_true",
-                        help="zip the built apps, write the checksums and the release note")
-    parser.add_argument("--no-sign", action="store_true", help="do not sign the bundles")
-    parser.add_argument("--no-launcher", action="store_true",
-                        help="do not install the resident-app launcher")
-    parser.add_argument("--reuse-objects", action="store_true")
+    """The command line of the driver (TEM-0244: the single entry point).
 
-    args = parser.parse_args(argv)
-    root = Path(args.root).resolve()
-    if args.platform != "mac":
-        print(json.dumps({"code": "UNSUPPORTED_PLATFORM", "platform": args.platform}))
-        return 2
+    The whole pipeline (the generation, the frontend precheck, the build and
+    the ledgers) lives in :mod:`tools.neocscp.allexecute`; this function is
+    the same command, so there is one entry point and not two.
+    """
+    from .allexecute import main as pipeline_main
 
-    machines: List[str] = list(args.machine)
-    if args.all:
-        for row in canonical_machine_list(root):
-            if row["status"] != "resolved" or not row["machine"]:
-                print(f"# canonical entry not resolved: {row}", flush=True)
-                continue
-            machines.append(str(row["machine"]))
-    if not machines:
-        print(json.dumps({"code": "NO_MACHINE_SELECTED"}))
-        return 2
-
-    if args.out_dir:
-        run_dir = Path(args.out_dir)
-        if not run_dir.is_absolute():
-            run_dir = root / run_dir
-    else:
-        run_dir = BATCH_ROOT / run_stamp(args.platform)
-    run_dir.mkdir(parents=True, exist_ok=True)
-    ledger = Ledger(run_dir)
-
-    started = time.time()
-    for index, machine in enumerate(machines, 1):
-        print(f"[{index}/{len(machines)}] {machine} ...", flush=True)
-        record = build_one_machine(
-            machine,
-            run_dir=run_dir,
-            platform=args.platform,
-            sign=not args.no_sign,
-            with_launcher=not args.no_launcher,
-            reuse_objects=args.reuse_objects,
-        )
-        ledger.append(record)
-        print(f"    {format_ledger_line(record)}", flush=True)
-
-    summary = summarize(ledger.records)
-    summary.update({
-        "run_dir": run_dir.as_posix(),
-        "platform": args.platform,
-        "started_at": datetime.now().isoformat(timespec="seconds"),
-        "duration_seconds": round(time.time() - started, 2),
-    })
-    if args.release:
-        summary["release"] = prepare_release(run_dir, ledger.records)
-    (run_dir / "summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-    print("")
-    print(f"RUN {run_dir.as_posix()}")
-    print(f"total={summary['total']} succeeded={summary['succeeded']} failed={summary['failed']}")
-    for entry in summary["failed_machines"]:
-        print(f"FAIL {entry['machine']}: {str(entry['reason']).splitlines()[0] if entry['reason'] else ''}")
-    return 0
+    return pipeline_main(argv)
 
 
 if __name__ == "__main__":
