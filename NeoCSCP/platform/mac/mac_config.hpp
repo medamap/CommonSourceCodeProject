@@ -67,7 +67,38 @@ struct MacShellConfig {
   // No key means inherit the launcher's priority, rather than forcing 0.
   bool has_process_nice = false;
   std::int32_t process_nice = 0;
+  // The magnification of the window (TEM-0193).
+  //
+  // The value is the factor the saved window size is multiplied with: 1 is
+  // the plain size, 2 is twice as large, and so on.  The emulated screen is
+  // drawn at the matching magnification, because the layout of the port
+  // scales the screen of the machine into the surface of the window.  The
+  // scale is a Mac host preference and therefore lives in [mac].
+  std::uint32_t window_scale = 1;
+  // No key means the file named no scale (the plain size is used).
+  bool has_window_scale = false;
 };
+
+// The window scales the port offers: 1x (plain) up to 4x.
+inline constexpr std::uint32_t kMacMinWindowScale = 1;
+inline constexpr std::uint32_t kMacMaxWindowScale = 4;
+
+// Normalizes a window scale.
+// The value must be kMacMinWindowScale..kMacMaxWindowScale.
+bool normalize_mac_window_scale(std::uint32_t raw, std::uint32_t* canonical_out);
+
+// The size in points of the window for a base size and a window scale.
+//
+// The base size is the size the ini file holds; the scale multiplies it.
+// A scale of 1 keeps the base size.
+std::uint32_t mac_scaled_window_size(std::uint32_t base_size, std::uint32_t scale);
+
+// The base size in points of the window for a size that a scale produced.
+//
+// The inverse of mac_scaled_window_size: the size is divided by the scale,
+// so the ini file keeps the plain size and the scale stays the only
+// multiplier of the window.
+std::uint32_t mac_unscaled_window_size(std::uint32_t scaled_size, std::uint32_t scale);
 
 // Normalizes and validates a render backend name.
 // Accepts "auto", "metal", "coregraphics" (aliases: "cg", "quartz"),

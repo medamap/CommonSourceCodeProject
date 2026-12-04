@@ -72,6 +72,8 @@ struct MacHostState {
   bool show_fps = true;
   std::uint64_t last_title_log_us = 0;
   NSMenuItem* fps_menu_item = nil;
+  // The items of the window scale menu (TEM-0193): one per scale.
+  NSMenuItem* window_scale_menu_items[neo::mac::kMacMaxWindowScale] = {nil};
   std::uint64_t resize_events = 0;
   std::uint64_t live_resize_saves = 0;
   std::uint64_t move_saves = 0;
@@ -92,6 +94,7 @@ struct MacHostState {
 - (void)quitFromApplicationMenu:(id)sender;
 - (void)setDialogThreshold:(id)sender;
 - (void)toggleFpsDisplay:(id)sender;
+- (void)setWindowScale:(id)sender;
 @end
 
 // Custom NSWindow subclass so both titled and borderless fullscreen windows
@@ -119,6 +122,7 @@ namespace {
 
 NSString* mac_apply_window_title(MacHostState* state);
 void mac_update_fps_menu_state(MacHostState* state);
+void mac_update_window_scale_menu_state(MacHostState* state);
 
 void install_application_menu(NSApplication* application, MacHostDelegate* delegate,
                               NSString* name, MacHostState* host_state) {
@@ -162,6 +166,27 @@ void install_application_menu(NSApplication* application, MacHostDelegate* deleg
     host_state->fps_menu_item = fps;
     mac_update_fps_menu_state(host_state);
   }
+  // The window scale (TEM-0193) is a Mac host preference too: the item
+  // lives in the application menu of the host, beside the other Mac only
+  // settings.  The scales are the ones the port offers (1x up to 4x).
+  NSMenuItem* scale = [app_menu addItemWithTitle:@"Window Scale"
+                                          action:nil
+                                   keyEquivalent:@""];
+  NSMenu* scale_menu = [[NSMenu alloc] initWithTitle:@"Window Scale"];
+  for (std::uint32_t value = kMacMinWindowScale; value <= kMacMaxWindowScale; ++value) {
+    NSMenuItem* item = [scale_menu addItemWithTitle:[NSString stringWithFormat:@"%ux", value]
+                                              action:@selector(setWindowScale:)
+                                       keyEquivalent:@""];
+    item.target = delegate;
+    item.tag = static_cast<NSInteger>(value);
+    if (host_state != nullptr) {
+      host_state->window_scale_menu_items[value - kMacMinWindowScale] = item;
+    }
+  }
+  scale.submenu = scale_menu;
+  if (host_state != nullptr) {
+    mac_update_window_scale_menu_state(host_state);
+  }
   root.submenu = app_menu;
   application.mainMenu = menu_bar;
 }
@@ -196,6 +221,19 @@ void mac_update_fps_menu_state(MacHostState* state) {
   if (state == nullptr || state->fps_menu_item == nil) return;
   const bool on = state->show_fps;
   [state->fps_menu_item setState:(on ? NSControlStateValueOn : NSControlStateValueOff)];
+}
+
+// Reflects the window scale (TEM-0193) in the menu: the item of the current
+// scale is marked.
+void mac_update_window_scale_menu_state(MacHostState* state) {
+  if (state == nullptr || state->shell == nullptr) return;
+  const std::uint32_t current = state->shell->window_scale();
+  for (std::uint32_t value = kMacMinWindowScale; value <= kMacMaxWindowScale; ++value) {
+    NSMenuItem* item = state->window_scale_menu_items[value - kMacMinWindowScale];
+    if (item == nil) continue;
+    const bool on = value == current;
+    [item setState:(on ? NSControlStateValueOn : NSControlStateValueOff)];
+  }
 }
 
 // Measures the frame rate and refreshes the title when the update interval
@@ -347,6 +385,35 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 //
 // The setting is persisted to the [mac] section of the ini file of the
 // machine, so the choice survives the next launch.
+// Changes the magnification of the window (TEM-0193).
+//
+// The scale is saved to the [mac] section of the ini file of the machine,
+// so the window opens with the same magnification at the next launch.
+- (void)setWindowScale:(id)sender {
+  MacHostState* state = self.state;
+  if (state == nullptr || state->shell == nullptr || sender == nil) return;
+  const NSInteger tag = [sender tag];
+  const neo::Status st =
+      state->shell->set_window_scale(static_cast<std::uint32_t>(tag));
+  if (!st.ok()) {
+    std::fprintf(stderr, "mac_main: could not save the window scale: %s\n",
+                 st.detail.c_str());
+    return;
+  }
+  // The window follows the new scale: the shell answers the plain size of
+  // the window multiplied with the scale.
+  if (state->window != nil && !state->shell->config().fullscreen) {
+    const std::uint32_t width = state->shell->window_width();
+    const std::uint32_t height = state->shell->window_height();
+    [state->window setContentSize:NSMakeSize(static_cast<CGFloat>(width),
+                                             static_cast<CGFloat>(height))];
+  }
+  neo::mac::mac_update_window_scale_menu_state(state);
+  std::fprintf(stderr, "mac_main: window scale = %u, window = %ux%u points\n",
+               state->shell->window_scale(), state->shell->window_width(),
+               state->shell->window_height());
+}
+
 - (void)toggleFpsDisplay:(id)sender {
   (void)sender;
   MacHostState* state = self.state;

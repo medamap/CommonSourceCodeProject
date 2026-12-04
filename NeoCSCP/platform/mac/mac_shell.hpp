@@ -289,6 +289,14 @@ class MacShell {
   // The size of the window in points the shell opens.
   std::uint32_t window_width() const;
   std::uint32_t window_height() const;
+  // The magnification of the window (TEM-0193): the saved window size is
+  // multiplied with it, so the emulated screen is drawn at the matching
+  // magnification.  The value is 1 when the window is shown plain.
+  std::uint32_t window_scale() const { return config_.window_scale; }
+  // Changes the magnification of the window and persists the setting to the
+  // [mac] section of the ini file of the machine (boss rule for the Mac
+  // settings), so the choice survives the next launch.
+  Status set_window_scale(std::uint32_t scale);
   bool has_saved_window_size() const;
   bool has_saved_window_position() const { return config_.has_window_position; }
   std::int32_t saved_window_x() const { return config_.window_x; }

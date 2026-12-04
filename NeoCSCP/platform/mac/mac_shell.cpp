@@ -1011,35 +1011,89 @@ bool MacShell::has_saved_window_size() const {
 }
 
 std::uint32_t MacShell::window_width() const {
-  if (has_saved_window_size()) return config_.window_width;
-  std::uint32_t width = 0;
-  std::uint32_t height = 0;
-  if (options_.geometry != nullptr &&
-      options_.geometry->host_pixel_size(config_.fullscreen, &width, &height).ok() &&
-      width != 0) {
-    return width;
+  std::uint32_t base = 0;
+  if (has_saved_window_size()) {
+    base = config_.window_width;
+  } else {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    if (options_.geometry != nullptr &&
+        options_.geometry->host_pixel_size(config_.fullscreen, &width, &height).ok() &&
+        width != 0) {
+      base = width;
+    } else {
+      base = options_.default_width;
+    }
   }
-  return options_.default_width;
+  // The window scale (TEM-0193) multiplies the plain size of the window.
+  return mac_scaled_window_size(base, config_.window_scale);
 }
 
 std::uint32_t MacShell::window_height() const {
-  if (has_saved_window_size()) return config_.window_height;
-  std::uint32_t width = 0;
-  std::uint32_t height = 0;
-  if (options_.geometry != nullptr &&
-      options_.geometry->host_pixel_size(config_.fullscreen, &width, &height).ok() &&
-      height != 0) {
-    return height;
+  std::uint32_t base = 0;
+  if (has_saved_window_size()) {
+    base = config_.window_height;
+  } else {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    if (options_.geometry != nullptr &&
+        options_.geometry->host_pixel_size(config_.fullscreen, &width, &height).ok() &&
+        height != 0) {
+      base = height;
+    } else {
+      base = options_.default_height;
+    }
   }
-  return options_.default_height;
+  // The window scale (TEM-0193) multiplies the plain size of the window.
+  return mac_scaled_window_size(base, config_.window_scale);
+}
+
+Status MacShell::set_window_scale(std::uint32_t scale) {
+  std::uint32_t canonical = 1;
+  if (!normalize_mac_window_scale(scale, &canonical)) {
+    return invalid("the window scale must be " + std::to_string(kMacMinWindowScale) +
+                   ".." + std::to_string(kMacMaxWindowScale));
+  }
+  config_.window_scale = canonical;
+  config_.has_window_scale = true;
+  // The setting belongs to the ini file of the machine (the [mac] section).
+  const std::string path = machine_ini_path_.empty() ? options_.config_path : machine_ini_path_;
+  if (path.empty()) return Status{};
+  // Preserve the machine's own [mac] settings when --config names another file.
+  MacShellConfig machine_config = config_;
+  if (path != options_.config_path) {
+    machine_config = MacShellConfig{};
+    struct stat st {};
+    if (::stat(path.c_str(), &st) == 0) {
+      std::string error;
+      const Status loaded = load_mac_shell_config(path, &machine_config, &error);
+      if (!loaded.ok()) return loaded;
+    }
+  }
+  machine_config.window_scale = canonical;
+  machine_config.has_window_scale = true;
+  std::string error;
+  const Status saved = save_mac_shell_config(path, machine_config, &error);
+  if (!saved.ok()) {
+    return {saved.code,
+            "the window scale changed but the ini file of the machine could not be saved: " +
+                (error.empty() ? saved.detail : error)};
+  }
+  if (path == options_.config_path) {
+    ++shell_config_save_count_;
+  }
+  return Status{};
 }
 
 void MacShell::record_window_geometry(std::uint32_t width_pt, std::uint32_t height_pt,
                                       bool has_position, std::int32_t x_pt, std::int32_t y_pt) {
   if (config_.fullscreen) return;
   if (width_pt > 0 && height_pt > 0) {
-    config_.window_width = width_pt;
-    config_.window_height = height_pt;
+    // The ini file keeps the plain size of the window: the window scale
+    // (TEM-0193) is the only multiplier, so the size does not drift when the
+    // scale changes.
+    config_.window_width = mac_unscaled_window_size(width_pt, config_.window_scale);
+    config_.window_height = mac_unscaled_window_size(height_pt, config_.window_scale);
     window_geometry_dirty_ = true;
   }
   if (has_position) {
@@ -1463,6 +1517,12 @@ Status MacShell::initialize() {
       if (!loaded.ok()) return loaded;
       config_.has_process_nice = machine_config.has_process_nice;
       config_.process_nice = machine_config.process_nice;
+      // The window scale (TEM-0193) is a Mac setting of the machine ini too:
+      // a machine ini that names a scale owns it.
+      if (machine_config.has_window_scale) {
+        config_.window_scale = machine_config.window_scale;
+        config_.has_window_scale = true;
+      }
     }
   }
   if (config_.has_process_nice) {

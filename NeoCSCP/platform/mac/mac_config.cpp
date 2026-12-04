@@ -124,6 +124,37 @@ bool normalize_mac_display_filter(const std::string& raw, std::string* canonical
   return false;
 }
 
+// Normalizes a window scale (TEM-0193).
+bool normalize_mac_window_scale(std::uint32_t raw, std::uint32_t* canonical_out) {
+  if (raw < kMacMinWindowScale || raw > kMacMaxWindowScale) return false;
+  if (canonical_out != nullptr) *canonical_out = raw;
+  return true;
+}
+
+// The size in points of the window for a base size and a window scale.
+std::uint32_t mac_scaled_window_size(std::uint32_t base_size, std::uint32_t scale) {
+  if (base_size == 0) return 0;
+  std::uint32_t canonical = 1;
+  if (!normalize_mac_window_scale(scale, &canonical)) canonical = 1;
+  const std::uint64_t scaled =
+      static_cast<std::uint64_t>(base_size) * static_cast<std::uint64_t>(canonical);
+  if (scaled > 0xFFFFFFFFull) return 0xFFFFFFFFu;
+  return static_cast<std::uint32_t>(scaled);
+}
+
+// The base size in points of the window for a size that a scale produced.
+std::uint32_t mac_unscaled_window_size(std::uint32_t scaled_size, std::uint32_t scale) {
+  if (scaled_size == 0) return 0;
+  std::uint32_t canonical = 1;
+  if (!normalize_mac_window_scale(scale, &canonical)) canonical = 1;
+  // Round to the nearest base size, so a size that the user dragged is kept.
+  const std::uint64_t base =
+      (static_cast<std::uint64_t>(scaled_size) + canonical / 2u) / canonical;
+  if (base == 0) return 1;
+  if (base > 0xFFFFFFFFull) return 0xFFFFFFFFu;
+  return static_cast<std::uint32_t>(base);
+}
+
 // The path of the legacy shell configuration file (mac_shell.ini) that sits
 // next to `path`.  The shell settings used to live in that file of their own;
 // they now live in the [mac] section of the machine ini (boss decision
@@ -262,6 +293,18 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         if (error != nullptr) *error = "show_fps is not a boolean: " + value;
         return {Status::InvalidArgument, "show_fps is not a boolean"};
       }
+    } else if (key == "window_scale") {
+      std::uint32_t scale = 0;
+      if (!parse_u32(value, &scale) ||
+          !normalize_mac_window_scale(scale, &scale)) {
+        if (error != nullptr) {
+          *error = "window_scale must be " + std::to_string(kMacMinWindowScale) +
+                   ".." + std::to_string(kMacMaxWindowScale) + ": " + value;
+        }
+        return {Status::InvalidArgument, "window_scale is out of range"};
+      }
+      config->window_scale = scale;
+      config->has_window_scale = true;
     } else if (key == "process_nice") {
       std::int32_t nice = 0;
       if (!parse_i32(value, &nice) || nice < -20 || nice > 19) {
@@ -362,6 +405,13 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   }
   if (config.window_height > 0) {
     out << "window_height = " << config.window_height << "\n";
+  }
+  // The window scale is always written, so the [mac] section of the ini
+  // file of the machine names the magnification of the window.
+  {
+    std::uint32_t canonical = 1;
+    if (!normalize_mac_window_scale(config.window_scale, &canonical)) canonical = 1;
+    out << "window_scale = " << canonical << "\n";
   }
   if (config.has_window_position) {
     out << "window_x = " << config.window_x << "\n";
