@@ -158,6 +158,7 @@ struct CoreGraphicsSurface::Impl {
   std::size_t backing_size = 0;
   CGImageRef image = nullptr;
   std::uint32_t width = 0, height = 0;
+  bool has_presented_frame = false;
   std::shared_ptr<FrameBufferPool> buffer_pool = std::make_shared<FrameBufferPool>();
   // The views that show the frames of this surface. The table holds them
   // weakly: the surface never keeps a view alive.
@@ -235,6 +236,7 @@ struct CoreGraphicsSurface::Impl {
     backing_size = bytes;
     width = requested_width;
     height = requested_height;
+    has_presented_frame = false;
     return true;
   }
 
@@ -357,9 +359,7 @@ Status CoreGraphicsSurface::present_cpu(ImageView image) {
     ++stats_.failed_frames;
     return status(Status::OutOfMemory, "the CoreGraphics image could not be created");
   }
-#if defined(NEO_CG_TEST_SEAM)
-  // Keep the backing store synchronized with the presented frame for test-seam
-  // readback. Because kPremultipliedRgba8 matches canonical top-down RGBA8 byte
+  // Keep the backing store synchronized with the presented frame for requested readback. Because kPremultipliedRgba8 matches canonical top-down RGBA8 byte
   // layout, a direct row copy matches CGContextClearRect + CGContextDrawImage
   // bit-for-bit without redundant CoreGraphics software rasterization.
   if (impl_->backing != nullptr) {
@@ -374,9 +374,9 @@ Status CoreGraphicsSurface::present_cpu(ImageView image) {
       }
     }
   }
-#endif
   if (impl_->image != nullptr) CGImageRelease(impl_->image);
   impl_->image = created;
+  impl_->has_presented_frame = true;
   ++stats_.presented_frames;
 
   // The views that show the frames are told that there is something new.
@@ -401,12 +401,15 @@ void* CoreGraphicsSurface::presented_image_handle() const {
   return static_cast<void*>(impl_->image);
 }
 
-#if defined(NEO_CG_TEST_SEAM)
 Result<std::vector<std::uint8_t>> CoreGraphicsSurface::read_back_last_present(
     std::uint32_t* width, std::uint32_t* height) {
   if (impl_ == nullptr || impl_->backing == nullptr) {
     return Result<std::vector<std::uint8_t>>{
         status(Status::NoSurface, "no CoreGraphics surface is open"), std::nullopt};
+  }
+  if (!impl_->has_presented_frame) {
+    return Result<std::vector<std::uint8_t>>{
+        status(Status::NoSurface, "no current frame has been presented"), std::nullopt};
   }
   std::vector<std::uint8_t> pixels;
   try {
@@ -420,7 +423,6 @@ Result<std::vector<std::uint8_t>> CoreGraphicsSurface::read_back_last_present(
   if (height != nullptr) *height = impl_->height;
   return Result<std::vector<std::uint8_t>>{Status{}, std::move(pixels)};
 }
-#endif
 
 Result<CoreGraphicsPresent> create_core_graphics_present(std::uint32_t width,
                                                           std::uint32_t height,

@@ -81,6 +81,7 @@ struct MetalSurface::Impl {
   __strong CAMetalLayer* layer = nil;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
+  bool has_presented_frame = false;
   std::vector<std::uint8_t> staging;
 
   bool open(std::uint32_t requested_width, std::uint32_t requested_height,
@@ -165,6 +166,7 @@ struct MetalSurface::Impl {
     frame_descriptor.usage = MTLTextureUsageShaderRead;
     frame_descriptor.storageMode = MTLStorageModeShared;
     frame_texture = [device newTextureWithDescriptor:frame_descriptor];
+    has_presented_frame = false;
     MTLTextureDescriptor* mirror_descriptor =
         [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
                                                              width:width
@@ -317,19 +319,17 @@ Status MetalSurface::present_metal_texture(void* mtl_texture,
       return status(Status::DeviceLost, "the Metal command buffer could not be created");
     }
 
-#if defined(NEO_METAL_TEST_SEAM)
-    // The mirror receives the same image as the drawable. It is the machine
-    // readable proof of the presented content in test seam builds.
+    // Capture the same pixels for explicit observer readback. This extra GPU
+    // pass is required because the drawable is ephemeral and may be recycled.
     MTLRenderPassDescriptor* mirror_pass = [MTLRenderPassDescriptor renderPassDescriptor];
     mirror_pass.colorAttachments[0].texture = impl_->mirror_texture;
-    mirror_pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    // The fullscreen quad overwrites the whole attachment, so skip a redundant clear.
+    mirror_pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
     mirror_pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    mirror_pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
     id<MTLRenderCommandEncoder> mirror_encoder =
         [buffer renderCommandEncoderWithDescriptor:mirror_pass];
     impl_->draw_quad(mirror_encoder, impl_->mirror_pipeline, source_texture);
     [mirror_encoder endEncoding];
-#endif
 
     MTLRenderPassDescriptor* drawable_pass = [MTLRenderPassDescriptor renderPassDescriptor];
     drawable_pass.colorAttachments[0].texture = [drawable texture];
@@ -347,6 +347,7 @@ Status MetalSurface::present_metal_texture(void* mtl_texture,
     if (buffer.error != nil) {
       return status(Status::DeviceLost, "the Metal command buffer failed");
     }
+    impl_->has_presented_frame = true;
     ++stats_.presented_frames;
   }
   return Status{};
@@ -363,12 +364,15 @@ Status MetalSurface::resize(std::uint32_t width, std::uint32_t height) {
   return Status{};
 }
 
-#if defined(NEO_METAL_TEST_SEAM)
 Result<std::vector<std::uint8_t>> MetalSurface::read_back_last_present(
     std::uint32_t* width, std::uint32_t* height) {
   if (impl_ == nullptr || impl_->mirror_texture == nil) {
     return Result<std::vector<std::uint8_t>>{
         status(Status::NoSurface, "no Metal layer is open"), std::nullopt};
+  }
+  if (!impl_->has_presented_frame) {
+    return Result<std::vector<std::uint8_t>>{
+        status(Status::NoSurface, "no current frame has been presented"), std::nullopt};
   }
   const std::size_t bytes_per_row = static_cast<std::size_t>(impl_->width) * 4;
   const std::size_t padded = aligned_stride(bytes_per_row);
@@ -417,7 +421,6 @@ destinationBytesPerImage:padded * impl_->height
   if (height != nullptr) *height = impl_->height;
   return Result<std::vector<std::uint8_t>>{Status{}, std::move(pixels)};
 }
-#endif
 
 Result<MetalPresent> create_metal_present(std::uint32_t width, std::uint32_t height,
                                           std::string* error) {

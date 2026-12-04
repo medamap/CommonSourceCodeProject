@@ -1392,41 +1392,74 @@ MacScreenshotReply MacObserveController::capture_screenshot(
         format_screenshot_reply_json(reply, request.include_inline_base64, rel_png);
   };
 
-  if (frame_provider_ == nullptr) {
-    reply.status = Status{Status::Unsupported,
-                          "no IMacFrameProvider is available for screenshot capture"};
-    finalize(std::string());
-    return reply;
+  const bool use_presented = presented_frame_enabled_ && presented_frame_enabled_();
+  Result<FramePacket> packet{Status{}, std::nullopt};
+  if (frame_provider_ != nullptr) packet = frame_provider_->frame();
+  const FrameLease* vm_lease = nullptr;
+  if (packet.status.ok() && packet.value.has_value() &&
+      packet.value->vm_frame != nullptr && packet.value->vm_frame->storage != nullptr) {
+    vm_lease = packet.value->vm_frame.get();
   }
-
-  const Result<FramePacket> packet = frame_provider_->frame();
-  if (!packet.status.ok() || !packet.value.has_value() ||
-      packet.value->vm_frame == nullptr ||
-      packet.value->vm_frame->storage == nullptr) {
-    reply.status = packet.status.ok()
-                       ? Status{Status::Unavailable, "VM frame provider returned no frame"}
-                       : packet.status;
-    finalize(std::string());
-    return reply;
+  ByteBuffer presented_pixels;
+  Bytes source_bytes{};
+  if (use_presented) {
+    if (!presented_frame_reader_) {
+      reply.status = Status{Status::NoSurface,
+                            "presented-frame readback is not available"};
+      finalize(std::string());
+      return reply;
+    }
+    std::uint32_t width = 0, height = 0;
+    Result<ByteBuffer> readback = presented_frame_reader_(&width, &height);
+    if (!readback.status.ok() || !readback.value.has_value()) {
+      reply.status = readback.status.ok()
+                         ? Status{Status::NoSurface, "presented-frame readback returned no pixels"}
+                         : readback.status;
+      finalize(std::string());
+      return reply;
+    }
+    if (width == 0 || height == 0) {
+      reply.status = Status{Status::NoSurface, "presented-frame readback has zero dimensions"};
+      finalize(std::string());
+      return reply;
+    }
+    presented_pixels = std::move(*readback.value);
+    source_bytes = Bytes{presented_pixels.data(), presented_pixels.size()};
+    reply.source_width = width;
+    reply.source_height = height;
+    reply.frame_sequence = vm_lease != nullptr ? vm_lease->sequence
+        : frame_provider_ != nullptr ? frame_provider_->frame_sequence() : 0;
+  } else {
+    if (frame_provider_ == nullptr) {
+      reply.status = Status{Status::Unsupported,
+                            "no IMacFrameProvider is available for screenshot capture"};
+      finalize(std::string());
+      return reply;
+    }
+    if (vm_lease == nullptr) {
+      reply.status = packet.status.ok()
+                         ? Status{Status::Unavailable, "VM frame provider returned no frame"}
+                         : packet.status;
+      finalize(std::string());
+      return reply;
+    }
+    if (vm_lease->format != PixelFormat::Rgba8888 ||
+        vm_lease->width == 0 || vm_lease->height == 0) {
+      reply.status = Status{Status::UnsupportedFormat,
+                            "VM frame is not non-empty RGBA8888"};
+      finalize(std::string());
+      return reply;
+    }
+    source_bytes = Bytes{vm_lease->storage->data(), vm_lease->storage->size()};
+    reply.source_width = vm_lease->width;
+    reply.source_height = vm_lease->height;
+    reply.frame_sequence = vm_lease->sequence;
   }
-
-  const FrameLease& lease = *packet.value->vm_frame;
-  if (lease.format != PixelFormat::Rgba8888 || lease.width == 0 || lease.height == 0) {
-    reply.status = Status{Status::UnsupportedFormat,
-                          "VM frame is not non-empty RGBA8888"};
-    finalize(std::string());
-    return reply;
-  }
-
-  reply.source_width = lease.width;
-  reply.source_height = lease.height;
-  reply.frame_sequence = lease.sequence;
 
   std::uint32_t scaled_w = 0;
   std::uint32_t scaled_h = 0;
   Result<ByteBuffer> scaled = downscale_rgba8888(
-      lease.width, lease.height,
-      Bytes{lease.storage->data(), lease.storage->size()},
+      reply.source_width, reply.source_height, source_bytes,
       request.scale, &scaled_w, &scaled_h);
   if (!scaled.status.ok() || !scaled.value.has_value()) {
     reply.status = scaled.status;

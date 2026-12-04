@@ -27,9 +27,11 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace neo::mac {
@@ -203,6 +205,13 @@ class MacObserveController final : public IMacStepHooks {
 
   void set_artifact_dir(const std::string& dir);
   const std::string& artifact_dir() const { return artifact_dir_; }
+  using PresentedFrameReader =
+      std::function<Result<ByteBuffer>(std::uint32_t*, std::uint32_t*)>;
+  void set_presented_frame_reader(std::function<bool()> enabled,
+                                  PresentedFrameReader reader) {
+    presented_frame_enabled_ = std::move(enabled);
+    presented_frame_reader_ = std::move(reader);
+  }
 
   // Immutable snapshot of the currently collected semantic catalog (null when
   // no semantic provider is attached). The live generation is reconciled
@@ -259,6 +268,8 @@ class MacObserveController final : public IMacStepHooks {
 
   const IMacVmMemory* vm_memory_ = nullptr;
   const IMacFrameProvider* frame_provider_ = nullptr;
+  std::function<bool()> presented_frame_enabled_;
+  PresentedFrameReader presented_frame_reader_;
   const ISemanticProvider* semantic_provider_ = nullptr;
   const IMacVmSemantic* semantic_vm_ = nullptr;
   MachineKey semantic_machine_{"mac", "x1turbo", "default"};

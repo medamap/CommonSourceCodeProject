@@ -18,8 +18,11 @@
 #include "neo/render.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace neo::mac {
@@ -216,6 +219,13 @@ class MacEventRouter {
 
   const MacEventRouterConfig& config() const { return config_; }
 
+  // Installs a modal input layer. While active, events are delivered here
+  // before the object tree and consumed regardless of the callback result.
+  void set_modal_handlers(std::function<bool()> active,
+                          std::function<bool(const MacHostKeyEvent&)> key,
+                          std::function<bool(const MacPointerEvent&)> pointer,
+                          std::function<bool(const MacScrollIntent&)> scroll);
+
   // A pointer event of the host.
   //
   // A down that is consumed captures the pointer: the move and the up of the
@@ -278,6 +288,8 @@ class MacEventRouter {
   bool deliver_key(const MacHostKeyEvent& event, WsObject** consumer);
   Status emit_scroll(std::int32_t dx, std::int32_t dy, MacScrollIntent::Source source,
                       std::uint64_t pointer_id);
+  bool modal_active() const;
+  void cancel_modal_inputs();
 
   MacEventRouterConfig config_{};
   WsObject* root_ = nullptr;
@@ -291,6 +303,12 @@ class MacEventRouter {
   std::uint64_t consumed_ = 0;
   std::uint64_t scroll_intents_ = 0;
   std::vector<std::string> trace_;
+  std::function<bool()> modal_active_;
+  std::function<bool(const MacHostKeyEvent&)> modal_key_;
+  std::function<bool(const MacPointerEvent&)> modal_pointer_;
+  std::function<bool(const MacScrollIntent&)> modal_scroll_;
+  std::set<std::pair<std::uint32_t, std::uint64_t>> modal_keys_down_;
+  std::set<std::uint64_t> modal_pointers_down_;
 };
 
 }  // namespace neo::mac

@@ -74,15 +74,13 @@ class MetalSurface final : public ISurfacePort, public metal::IMetalTextureSurfa
   // What the device confirmed.
   const MetalPresentStats& stats() const { return stats_; }
 
-#if defined(NEO_METAL_TEST_SEAM)
   // Reads back the pixels of the last presented frame from the GPU mirror
   // of the layer. The mirror holds exactly the image that was presented, so
   // this is the machine readable proof of the presented content.
   //
-  // This is a test seam. The production build has no readback path at all.
+  // Readback transfer is performed only when this method is called.
   Result<std::vector<std::uint8_t>> read_back_last_present(
       std::uint32_t* width, std::uint32_t* height);
-#endif
 
  private:
   MetalSurface();

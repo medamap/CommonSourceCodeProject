@@ -18,7 +18,6 @@
 #include "mac_main.hpp"
 #include "mac_cp_base.hpp"
 #include "mac_shell.hpp"
-#include "mac_quit_confirmation.hpp"
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
 #include "mac_menu_view.hpp"
@@ -43,7 +42,9 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 @class MacHostDelegate;
@@ -67,7 +68,6 @@ struct MacHostState {
   std::uint64_t move_saves = 0;
   std::uint64_t exit_saves = 0;
   bool quit_requested = false;
-  neo::mac::MacQuitConfirmation quit_confirmation;
   bool window_opened = false;
   bool exit_saved = false;
   std::function<void(std::uint32_t, std::uint32_t, std::uint32_t, bool)> on_window_resize;
@@ -231,16 +231,7 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
   (void)sender;
   MacHostState* state = self.state;
   if (state == nullptr || state->shell == nullptr || state->quit_requested) return;
-  state->quit_confirmation.request(
-      [] {
-        NSAlert* alert = [[NSAlert alloc] init];
-        alert.messageText = @"終了しますか";
-        [alert addButtonWithTitle:@"終了"];
-        NSButton* cancel = [alert addButtonWithTitle:@"キャンセル"];
-        cancel.keyEquivalent = @"\033";
-        return [alert runModal] == NSAlertFirstButtonReturn;
-      },
-      [state] { state->shell->request_exit(); });
+  state->shell->request_exit();
 }
 
 - (void)setDialogThreshold:(id)sender {
@@ -662,16 +653,33 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
     const int legacy_code = MacInput::legacy_for_native(event.native_code, &location);
     if (legacy_code < 0) return false;
     if (event.phase == neo::KeyPhase::Down) {
-      return ctrl->vm_key_down(legacy_code, event.repeat).ok();
+      const bool sent = ctrl->vm_key_down(legacy_code, event.repeat).ok();
+      if (sent) held_keys_.insert({event.native_code, event.source_id});
+      return sent;
     }
     if (event.phase == neo::KeyPhase::Up || event.phase == neo::KeyPhase::Cancel) {
-      return ctrl->vm_key_up(legacy_code).ok();
+      const bool sent = ctrl->vm_key_up(legacy_code).ok();
+      held_keys_.erase({event.native_code, event.source_id});
+      return sent;
     }
     return false;
   }
 
+  void release_held_keys() {
+    if (shell_ == nullptr || shell_->vm_control() == nullptr) return;
+    std::set<std::uint32_t> native_codes;
+    for (const auto& held : held_keys_) native_codes.insert(held.first);
+    for (const std::uint32_t native_code : native_codes) {
+      neo::KeyLocation location = neo::KeyLocation::Standard;
+      const int legacy_code = MacInput::legacy_for_native(native_code, &location);
+      if (legacy_code >= 0) (void)shell_->vm_control()->vm_key_up(legacy_code);
+    }
+    held_keys_.clear();
+  }
+
  private:
   neo::mac::MacShell* shell_ = nullptr;
+  std::set<std::pair<std::uint32_t, std::uint64_t>> held_keys_;
 };
 
 struct MacMainHost::Impl {
@@ -1031,7 +1039,35 @@ Status MacMainHost::initialize() {
         [raw_router](const MacPointerEvent& event) { return raw_router->pointer(event); });
   }
   MacMainHost* raw_host = this;
-  impl_->state.shell->set_exit_handler([raw_host]() { raw_host->request_quit(); });
+  MacShell* raw_shell = impl_->state.shell.get();
+  if (impl_->router) {
+    impl_->router->set_modal_handlers(
+        [raw_shell]() { return raw_shell->quit_confirmation_open(); },
+        [raw_shell](const MacHostKeyEvent& event) {
+          return raw_shell->handle_quit_confirmation_key(event);
+        },
+        [raw_shell](const MacPointerEvent& event) {
+          return raw_shell->handle_quit_confirmation_pointer(event);
+        },
+        [raw_shell](const MacScrollIntent& intent) {
+          return raw_shell->handle_quit_confirmation_scroll(intent);
+        });
+  }
+  if (MacControlController* control = raw_shell->control()) {
+    control->set_ui_key_handler([raw_shell](const MacHostKeyEvent& event) {
+      return raw_shell->handle_quit_confirmation_key(event);
+    });
+  }
+  raw_shell->set_quit_dialog_started_handler([raw_host, raw_shell]() {
+    if (raw_host->impl_->event_root != nullptr) {
+      auto* handler = dynamic_cast<MacVmKeyHandler*>(raw_host->impl_->event_root->handler());
+      if (handler != nullptr) handler->release_held_keys();
+    }
+    if (MacControlController* control = raw_shell->control()) {
+      (void)control->release_all_keys();
+    }
+  });
+  raw_shell->set_exit_handler([raw_host]() { raw_host->request_quit(); });
   return Status{};
 }
 

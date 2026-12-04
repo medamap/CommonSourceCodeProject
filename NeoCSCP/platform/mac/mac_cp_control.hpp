@@ -25,12 +25,14 @@
 
 #include "mac_step.hpp"
 #include "mac_vm.hpp"
+#include "mac_events.hpp"
 #include "osd_input.hpp"
 #include "neo/input.hpp"
 #include "neo/types.hpp"
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -173,6 +175,11 @@ class MacControlController final : public IMacStepHooks {
   // Releases every key currently held by control-plane operations through the
   // shared `MacInput` / `InputRouter` path. Returns the number of keys released.
   std::uint64_t release_all_keys();
+  // Events are offered only after native-code resolution and generation checks.
+  // Returning true consumes the event instead of routing it to the VM.
+  void set_ui_key_handler(std::function<bool(const MacHostKeyEvent&)> handler) {
+    ui_key_handler_ = std::move(handler);
+  }
 
   // Returns true if `topic` belongs to the control command family:
   //   "control.key", "key.send", "control.key_send",
@@ -244,6 +251,9 @@ class MacControlController final : public IMacStepHooks {
 
   std::uint64_t next_source_id_ = 0x4350000000000001ULL;  // "CP" control-plane domain
   std::map<std::string, HeldKeyState> held_keys_;
+  // GUI-owned keys remain consumed through matching and automatic releases.
+  std::map<std::string, HeldKeyState> ui_held_keys_;
+  std::function<bool(const MacHostKeyEvent&)> ui_key_handler_;
   std::deque<MacControlMessage> pending_replies_;
   std::uint64_t handled_key_commands_ = 0;
   std::uint64_t handled_reset_commands_ = 0;
