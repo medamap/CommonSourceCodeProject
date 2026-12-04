@@ -313,6 +313,11 @@ class MacShell {
   Status set_sleep_inhibit_enabled(bool enabled);
   bool query_sleep_inhibit_state(const std::string& command, bool* enabled,
                                  bool* checked, bool* radio) const;
+  // Whether the measured frame rate is shown in the title bar of the window.
+  bool show_fps_enabled() const { return config_.show_fps; }
+  // Turns the frame rate display on or off and persists the setting to the
+  // [mac] section of the ini file of the machine.
+  Status set_show_fps_enabled(bool enabled);
   Status set_process_nice(std::int32_t value);
   bool query_process_nice_state(const std::string& command, bool* enabled,
                                 bool* checked, bool* radio) const;

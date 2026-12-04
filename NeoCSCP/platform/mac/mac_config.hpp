@@ -61,6 +61,9 @@ struct MacShellConfig {
   // Prevent display sleep while emulation is running.  This is a Mac host
   // preference and therefore lives beside the dialog thresholds in [mac].
   bool sleep_inhibit = true;
+  // Show the measured frame rate in the title bar of the window.  The
+  // setting is a Mac host preference and therefore lives in [mac].
+  bool show_fps = true;
   // No key means inherit the launcher's priority, rather than forcing 0.
   bool has_process_nice = false;
   std::int32_t process_nice = 0;

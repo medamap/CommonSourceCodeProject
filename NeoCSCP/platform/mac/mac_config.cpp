@@ -257,6 +257,11 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         if (error != nullptr) *error = "sleep_inhibit is not a boolean: " + value;
         return {Status::InvalidArgument, "sleep_inhibit is not a boolean"};
       }
+    } else if (key == "show_fps") {
+      if (!parse_bool(value, &config->show_fps)) {
+        if (error != nullptr) *error = "show_fps is not a boolean: " + value;
+        return {Status::InvalidArgument, "show_fps is not a boolean"};
+      }
     } else if (key == "process_nice") {
       std::int32_t nice = 0;
       if (!parse_i32(value, &nice) || nice < -20 || nice > 19) {
@@ -383,6 +388,7 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   out << "dialog_threshold_gui = " << config.dialog_threshold_gui << "\n";
   out << "dialog_threshold_headless = " << config.dialog_threshold_headless << "\n";
   out << "sleep_inhibit = " << (config.sleep_inhibit ? "true" : "false") << "\n";
+  out << "show_fps = " << (config.show_fps ? "true" : "false") << "\n";
   if (config.has_process_nice) {
     out << "process_nice = " << config.process_nice << "\n";
   }

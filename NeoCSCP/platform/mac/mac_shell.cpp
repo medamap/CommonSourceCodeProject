@@ -1096,6 +1096,35 @@ bool MacShell::query_sleep_inhibit_state(const std::string& command,
   return true;
 }
 
+Status MacShell::set_show_fps_enabled(bool enabled) {
+  config_.show_fps = enabled;
+  // The setting belongs to the ini file of the machine (the [mac] section).
+  const std::string path = machine_ini_path_.empty() ? options_.config_path : machine_ini_path_;
+  if (path.empty()) return Status{};
+  // Preserve the machine's own [mac] settings when --config names another file.
+  MacShellConfig machine_config = config_;
+  if (path != options_.config_path) {
+    machine_config = MacShellConfig{};
+    struct stat st {};
+    if (::stat(path.c_str(), &st) == 0) {
+      std::string error;
+      const Status loaded = load_mac_shell_config(path, &machine_config, &error);
+      if (!loaded.ok()) return loaded;
+    }
+  }
+  machine_config.show_fps = enabled;
+  std::string error;
+  const Status saved = save_mac_shell_config(path, machine_config, &error);
+  if (!saved.ok()) {
+    return {saved.code, "the FPS display changed but the ini file of the machine could not be saved: " +
+                            (error.empty() ? saved.detail : error)};
+  }
+  if (path == options_.config_path) {
+    ++shell_config_save_count_;
+  }
+  return Status{};
+}
+
 Status MacShell::set_process_nice(std::int32_t value) {
   if (machine_ini_path_.empty()) {
     return {Status::Unavailable, "machine ini path is not resolved; priority not changed"};

@@ -26,6 +26,7 @@
 #include "mac_home.hpp"
 #include "mac_home_appkit.hpp"
 #include "mac_assets_appkit.hpp"
+#include "mac_fps_title.hpp"
 #include "mac_strings.hpp"
 #include "mac_locale_appkit.hpp"
 #include "osd_input.hpp"
@@ -63,6 +64,14 @@ struct MacHostState {
   std::atomic<bool> cv_tick_pending{false};
   std::uint64_t ticks = 0;
   std::uint64_t step_failures = 0;
+  // The measured frame rate and the throttle of the title updates
+  // (TEM-0192).  The meter counts the frames the machine produced; the
+  // window title is refreshed at most once per update interval.
+  neo::mac::MacFpsTitleMeter fps_meter;
+  std::uint64_t measured_frames = 0;
+  bool show_fps = true;
+  std::uint64_t last_title_log_us = 0;
+  NSMenuItem* fps_menu_item = nil;
   std::uint64_t resize_events = 0;
   std::uint64_t live_resize_saves = 0;
   std::uint64_t move_saves = 0;
@@ -82,6 +91,7 @@ struct MacHostState {
 @property(nonatomic, assign) MacHostState* state;
 - (void)quitFromApplicationMenu:(id)sender;
 - (void)setDialogThreshold:(id)sender;
+- (void)toggleFpsDisplay:(id)sender;
 @end
 
 // Custom NSWindow subclass so both titled and borderless fullscreen windows
@@ -107,8 +117,11 @@ struct MacHostState {
 namespace neo::mac {
 namespace {
 
+NSString* mac_apply_window_title(MacHostState* state);
+void mac_update_fps_menu_state(MacHostState* state);
+
 void install_application_menu(NSApplication* application, MacHostDelegate* delegate,
-                              NSString* name) {
+                              NSString* name, MacHostState* host_state) {
   NSMenu* menu_bar = [[NSMenu alloc] initWithTitle:@""];
   NSMenuItem* root = [[NSMenuItem alloc] initWithTitle:name action:nil keyEquivalent:@""];
   [menu_bar addItem:root];
@@ -139,8 +152,77 @@ void install_application_menu(NSApplication* application, MacHostDelegate* deleg
     mode_item.submenu = values;
   }
   dialogs.submenu = dialog_menu;
+  // The FPS display is a Mac host preference: the item lives in the
+  // application menu of the host, beside the other Mac only settings.
+  NSMenuItem* fps = [app_menu addItemWithTitle:@"FPS Display"
+                                         action:@selector(toggleFpsDisplay:)
+                                  keyEquivalent:@""];
+  fps.target = delegate;
+  if (host_state != nullptr) {
+    host_state->fps_menu_item = fps;
+    mac_update_fps_menu_state(host_state);
+  }
   root.submenu = app_menu;
   application.mainMenu = menu_bar;
+}
+
+// The monotonic clock of the host, in microseconds.
+std::uint64_t mac_steady_now_us() {
+  const auto since = std::chrono::steady_clock::now().time_since_epoch();
+  return static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(since).count());
+}
+
+// The text of the title of the window: the base form, with the measured
+// frame rate appended while the FPS display is on.
+std::string mac_window_title_text_of(MacHostState* state) {
+  if (state == nullptr || !state->fps_meter.has_fps()) {
+    return std::string(neo::mac::mac_window_title_base());
+  }
+  return neo::mac::mac_window_title_text(state->fps_meter.fps(), state->show_fps);
+}
+
+// Writes the title of the window and returns the title the window holds
+// afterwards, so the diagnostic line shows the title AppKit really has.
+NSString* mac_apply_window_title(MacHostState* state) {
+  if (state == nullptr || state->window == nil) return nil;
+  const std::string title = mac_window_title_text_of(state);
+  [state->window setTitle:[NSString stringWithUTF8String:title.c_str()]];
+  return [state->window title];
+}
+
+// Reflects the FPS display in the menu.
+void mac_update_fps_menu_state(MacHostState* state) {
+  if (state == nullptr || state->fps_menu_item == nil) return;
+  const bool on = state->show_fps;
+  [state->fps_menu_item setState:(on ? NSControlStateValueOn : NSControlStateValueOff)];
+}
+
+// Measures the frame rate and refreshes the title when the update interval
+// of the meter elapsed.
+//
+// The measured frames are the frames the emulated machine produced, so the
+// value in the title is the frame rate of the machine itself.  The title is
+// refreshed twice a second at most, which is fast enough to look alive and
+// slow enough that the title bar does not flicker.
+void mac_update_window_title(MacHostState* state) {
+  if (state == nullptr || state->shell == nullptr || state->window == nil) return;
+  const std::uint64_t frames = state->shell->frame_count();
+  const std::uint64_t produced =
+      frames >= state->measured_frames ? frames - state->measured_frames : 0;
+  state->measured_frames = frames;
+  const std::uint64_t now_us = mac_steady_now_us();
+  if (!state->fps_meter.note_frames(now_us, produced)) return;
+  mac_apply_window_title(state);
+  // The diagnostic line is rate limited: the title itself is refreshed
+  // twice a second, the log once every thirty seconds.
+  if (state->last_title_log_us == 0 ||
+      now_us - state->last_title_log_us >= 30000000) {
+    state->last_title_log_us = now_us;
+    NSString* title = [state->window title];
+    const char* utf8 = title != nil ? [title UTF8String] : "";
+    std::fprintf(stderr, "mac_main: window title = %s\n", utf8);
+  }
 }
 
 Status mailbox_reply_status(const std::string& payload) {
@@ -207,6 +289,10 @@ void mac_host_tick(MacHostState* state) {
   state->shell->set_gui_dialog_paused(pause);
   const Status status = state->shell->tick();
   if (!status.ok()) ++state->step_failures;
+  // The frame rate of the machine is measured on the ticks of the display
+  // synchronization, and the title of the window is refreshed when the
+  // update interval of the meter elapsed.
+  mac_update_window_title(state);
 }
 
 // The display synchronization of the machines that have no AppKit display
@@ -255,6 +341,28 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
       headless, static_cast<std::uint32_t>(tag % 10));
   if (!st.ok()) std::fprintf(stderr, "mac_main: could not save dialog threshold: %s\n",
                              st.detail.c_str());
+}
+
+// Turns the frame rate display of the title bar on or off.
+//
+// The setting is persisted to the [mac] section of the ini file of the
+// machine, so the choice survives the next launch.
+- (void)toggleFpsDisplay:(id)sender {
+  (void)sender;
+  MacHostState* state = self.state;
+  if (state == nullptr || state->shell == nullptr) return;
+  const bool enabled = !state->shell->show_fps_enabled();
+  const neo::Status st = state->shell->set_show_fps_enabled(enabled);
+  if (!st.ok()) {
+    std::fprintf(stderr, "mac_main: could not save the FPS display setting: %s\n",
+                 st.detail.c_str());
+    return;
+  }
+  state->show_fps = enabled;
+  neo::mac::mac_update_fps_menu_state(state);
+  NSString* title = neo::mac::mac_apply_window_title(state);
+  const char* utf8 = title != nil ? [title UTF8String] : "";
+  std::fprintf(stderr, "mac_main: window title = %s\n", utf8);
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
@@ -1137,6 +1245,12 @@ Status MacMainHost::open_window() {
     return {Status::NoSurface, "the render chain of the shell has no surface"};
   }
 
+  // The FPS display of the title comes from the [mac] section of the ini
+  // file of the machine; the measurement starts with the window.
+  state.show_fps = state.shell->show_fps_enabled();
+  state.measured_frames = state.shell->frame_count();
+  state.fps_meter.reset(mac_steady_now_us());
+
   NSApplication* application = [NSApplication sharedApplication];
   if (state.delegate == nil) {
     state.delegate = [[MacHostDelegate alloc] init];
@@ -1148,7 +1262,7 @@ Status MacMainHost::open_window() {
     NSBundle* main_bundle = [NSBundle mainBundle];
     NSString* app_name = [main_bundle objectForInfoDictionaryKey:@"CFBundleName"];
     if (app_name.length > 0) {
-      install_application_menu(application, state.delegate, app_name);
+      install_application_menu(application, state.delegate, app_name, &state);
     }
     static bool app_launched = false;
     if (!app_launched) {
@@ -1260,6 +1374,10 @@ Status MacMainHost::open_window() {
   state.window_opened = true;
   state.exit_saved = false;
   [window setDelegate:state.delegate];
+  // The title of the window: the base form of the machine, with the
+  // measured frame rate appended once the first measurement is published.
+  mac_apply_window_title(&state);
+  mac_update_fps_menu_state(&state);
 
   // Activate the application and promote the window to key/first-responder.
   // For unbundled CLI binaries, setActivationPolicy(Regular) completes
