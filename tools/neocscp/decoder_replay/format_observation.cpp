@@ -534,16 +534,63 @@ int main(int argc, char** argv) {
 
   // Previous exact integer spellings for compatibility with changed_fields.
   std::map<std::string, std::pair<std::string, std::string>> previous;
-  std::uint64_t previous_generation = 0;
   bool have_previous = false;
   if (argc == 3) {
-    std::string prev_text, prev_acq_text;
-    Json prev, prev_acq;
+    std::string prev_text, prev_acq_text, prev_catalog_text, prev_bin_text;
+    Json prev, prev_acq, prev_catalog;
     if (read_file(std::string(argv[2]) + "/decoded-live.json", &prev_text) &&
         read_file(std::string(argv[2]) + "/acquisition.json", &prev_acq_text) &&
-        parse_json(prev_text, &prev) && parse_json(prev_acq_text, &prev_acq)) {
+        read_file(std::string(argv[2]) + "/catalog.json", &prev_catalog_text) &&
+        read_file(std::string(argv[2]) + "/dump.bin", &prev_bin_text) &&
+        parse_json(prev_text, &prev) && parse_json(prev_acq_text, &prev_acq) &&
+        parse_json(prev_catalog_text, &prev_catalog)) {
       have_previous = true;
-      previous_generation = prev_acq.u64("generation");
+      const std::vector<std::uint8_t> prev_bytes(prev_bin_text.begin(),
+                                                  prev_bin_text.end());
+      const std::string prev_sha = neo::semantic_sha256_hex(
+          neo::Bytes{prev_bytes.data(), prev_bytes.size()});
+      if (prev_acq.str("source_command", prev.str("command")) != "catalog.dump") {
+        std::cerr << "comparison refused: previous source is not catalog.dump\n";
+        return 3;
+      }
+      if (prev_acq.u64("generation") != acq.u64("generation")) {
+        std::cerr << "comparison refused: generation mismatch (reset/state-load boundary)\n";
+        return 3;
+      }
+      if (prev_acq.str("catalog_digest") != acq.str("catalog_digest")) {
+        std::cerr << "comparison refused: catalog digest mismatch\n";
+        return 3;
+      }
+      if (prev_acq.str("device_key") != acq.str("device_key") ||
+          prev_acq.str("target_kind") != acq.str("target_kind") ||
+          prev_acq.str("target_key") != acq.str("target_key")) {
+        std::cerr << "comparison refused: target mismatch\n";
+        return 3;
+      }
+      if (prev_acq.str("raw_sha256") != prev_sha ||
+          prev.str("raw_sha256") != prev_sha ||
+          prev_acq.u64("byte_count", prev_bytes.size()) != prev_bytes.size()) {
+        std::cerr << "comparison refused: previous raw provenance mismatch\n";
+        return 3;
+      }
+      if (prev_catalog.u64("generation") != prev_acq.u64("generation") ||
+          prev_catalog.str("digest") != prev_acq.str("catalog_digest") ||
+          prev.str("request_id") != prev_acq.str("request_id") ||
+          prev.u64("generation") != prev_acq.u64("generation") ||
+          prev.str("catalog_digest") != prev_acq.str("catalog_digest") ||
+          prev.str("device_key") != prev_acq.str("device_key") ||
+          prev.str("target_kind") != prev_acq.str("target_kind") ||
+          prev.str("target_key") != prev_acq.str("target_key") ||
+          prev.u64("offset_bytes") != prev_acq.u64("offset_bytes") ||
+          prev.u64("logical_length_bytes") !=
+              prev_acq.u64("logical_length_bytes") ||
+          prev_acq.find("valid_ranges") == nullptr ||
+          prev.find("valid_ranges") == nullptr ||
+          !json_equal(*prev_acq.find("valid_ranges"),
+                      *prev.find("valid_ranges"))) {
+        std::cerr << "comparison refused: previous bundle provenance mismatch\n";
+        return 3;
+      }
       if (const Json* entries = prev.find("entries")) {
         for (const auto& entry : entries->items) {
           const Json* coords = entry.find("coords");
@@ -555,10 +602,10 @@ int main(int argc, char** argv) {
           }
         }
       }
+    } else {
+      std::cerr << "comparison refused: previous bundle is invalid\n";
+      return 3;
     }
-  }
-  if (have_previous && previous_generation != acq.u64("generation")) {
-    warnings.items.push_back(jstr("generation_changed_since_previous"));
   }
 
   Json normalized_entries = jarr();

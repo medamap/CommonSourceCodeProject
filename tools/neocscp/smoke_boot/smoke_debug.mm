@@ -405,6 +405,9 @@ int main(int argc, char** argv) {
     }
     std::ofstream acq(join_path(bundle, "acquisition.json"));
     acq << "{\n"
+        << "  \"schema\": \"cscp.decoder.acquisition/v1\",\n"
+        << "  \"source_command\": \"catalog.dump\",\n"
+        << "  \"machine\": {\"platform\":\"mac\",\"variant\":\"x1turbo\",\"configuration\":\"default\"},\n"
         << "  \"device_key\": \"" << extract_json_string(p, "device_key")
         << "\",\n  \"target_kind\": \"" << extract_json_string(p, "target_kind")
         << "\",\n  \"target_key\": \"" << extract_json_string(p, "target_key")
@@ -416,13 +419,21 @@ int main(int argc, char** argv) {
         << "\",\n  \"sidecar_path\": \""
         << extract_json_string(p, "sidecar_path")
         << "\",\n  \"provider_status\": \"" << provider_status
-        << "\",\n  \"frame_index\": " << envelope_frame
+        << "\",\n  \"outer_acquisition_status\": {\"code\":\"" << provider_status
+        << "\",\"detail\":\"\"}"
+        << ",\n  \"inner_acquisition_status\": {\"code\":\"" << provider_status
+        << "\",\"detail\":\"\"}"
+        << ",\n  \"frame_index\": " << envelope_frame
         << ",\n  \"sequence\": " << envelope_sequence
         << ",\n  \"raw_sha256\": \"" << raw_sha
         << "\",\n  \"offset_bytes\": " << extract_number(p, "offset_bytes")
         << ",\n  \"logical_length_bytes\": "
         << extract_number(p, "logical_length_bytes")
+        << ",\n  \"byte_count\": " << bin.size()
         << ",\n  \"valid_ranges\": " << extract_array(p, "valid_ranges")
+        << ",\n  \"artifact_refs\": {\"dump_bin\":\"acquisition/"
+        << bundle_name << "/dump.bin\",\"decoded_live\":\"acquisition/"
+        << bundle_name << "/decoded-live.json\"}"
         << "\n}\n";
   };
 
