@@ -273,19 +273,95 @@ def _resolve_icon_target(machine: str, root: Path, rc_dir: Path) -> str:
     return resources.pop()
 
 
-def compile_x1turbo_bare(
+MAC_COMPAT_INCLUDE = "NeoCSCP/platform/mac/compat/include"
+MAC_OSD_PRELUDE = "NeoCSCP/platform/mac/compat/include/neo_mac_core_osd.h"
+MAC_CONFIG_PRELUDE = "NeoCSCP/platform/mac/compat/include/neo_mac_core_config.h"
+MAC_CORE_DEFINES: Sequence[str] = ("-D_ftprintf=fprintf",)
+MAC_CORE_UNDEFINES: Sequence[str] = (
+    "-U_USE_AGAR",
+    "-U_USE_QT",
+    "-UUSE_SHARED_DLL",
+    "-U__ANDROID__",
+    "-U_WIN32",
+)
+
+
+def mac_machine_plan(root: Path, machine: str):
+    """Derive the build plan of a machine for the mac frontend."""
+    from .machine_plan import build_machine_plan
+
+    return build_machine_plan(
+        root,
+        machine,
+        MAC_NEO_SOURCES,
+        MAC_MM_SOURCES,
+        mac_defines=MAC_CORE_DEFINES,
+        mac_undefines=MAC_CORE_UNDEFINES,
+        compat_include=MAC_COMPAT_INCLUDE,
+    )
+
+
+def _config_prelude(plan, root: Path, work_dir: Optional[Path]) -> Optional[str]:
+    """Return the force included config prelude of a machine.
+
+    The prelude puts the config header of the machine in front of the
+    protected core: the generated config of the M4 pipeline defines
+    ``_CONFIG_H_``, so the legacy ``src/config.h`` of the core contributes
+    nothing.  The prelude of the repository is used as it is when it already
+    carries the generated config of this machine (that is the x1turbo case);
+    otherwise an equivalent prelude is written next to the build.
+    """
+    config = plan.config
+    if config is None or config.mode != "generated":
+        return None
+    repository_prelude = root / MAC_CONFIG_PRELUDE
+    if repository_prelude.is_file():
+        text = repository_prelude.read_text(encoding="utf-8", errors="replace")
+        if config.header in text:
+            return MAC_CONFIG_PRELUDE
+    if work_dir is None:
+        raise ValueError(
+            f"{plan.machine}: a generated config needs a prelude directory")
+    work_dir.mkdir(parents=True, exist_ok=True)
+    prelude = work_dir / f"neo_mac_core_config_{plan.machine}.h"
+    prelude.write_text(
+        "\n".join([
+            "#ifndef _NEO_CSCP_MAC_CORE_CONFIG_H_",
+            "#define _NEO_CSCP_MAC_CORE_CONFIG_H_",
+            "",
+            f'#include "{config.header}"',
+            "",
+            "#ifndef _CONFIG_H_",
+            '#error "Generated config.h failed to define _CONFIG_H_"',
+            "#endif",
+            "",
+            "#define NEO_MAC_USING_GENERATED_CONFIG 1",
+            f'#define NEO_MAC_GENERATED_CONFIG_PATH "{config.header}"',
+            "",
+            "#endif",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    return prelude.as_posix()
+
+
+def compile_machine_bare(
+    plan,
     obj_dir: Path,
     bare_out: Path,
     log_out: Optional[Path] = None,
     reuse_objects: bool = False,
     arch: Optional[str] = None,
     min_macos: Optional[str] = None,
+    jobs: int = 1,
+    work_dir: Optional[Path] = None,
 ) -> Dict[str, object]:
-    """Compile production x1turbo bare executable (no test seams, generated config).
+    """Compile the bare executable of one machine (TEM-0234).
 
-    ``arch``/``min_macos`` select one Universal 2 slice: the slice's own
-    ``MACOSX_DEPLOYMENT_TARGET`` is applied to every compile and link step
-    (TEM-0169).
+    The source composition and the definitions of the machine come from the
+    plan, which is derived mechanically from ``vc++2017/{machine}.vcxproj``
+    and ``src/vm/{machine}``.  Nothing here names a machine.
     """
     obj_dir.mkdir(parents=True, exist_ok=True)
     bare_out.parent.mkdir(parents=True, exist_ok=True)
@@ -301,39 +377,37 @@ def compile_x1turbo_bare(
         "-INeoCSCP/render",
         "-INeoCSCP/platform/mac",
     ]
+
+    config = plan.config
+    core_includes: List[str] = []
+    if config is not None and config.include_dir:
+        core_includes.append(f"-I{config.include_dir}")
+    core_includes += ["-Isrc", f"-I{MAC_COMPAT_INCLUDE}"]
+
     core_common = [
         "-std=c++17",
         "-Wno-register",
         *target_flags,
-        "-D_X1TURBO=1",
-        "-D_ftprintf=fprintf",
-        "-DNEO_MAC_GENERATED_CONFIG=1",
-        "-U_USE_AGAR",
-        "-U_USE_QT",
-        "-UUSE_SHARED_DLL",
-        "-U__ANDROID__",
-        "-U_WIN32",
-        "-INeoCSCP/src/wasm/x1turbo/src",
-        "-Isrc",
-        "-INeoCSCP/platform/mac/compat/include",
+        *plan.defines,
+        *plan.undefines,
+        *core_includes,
         "-include",
-        "NeoCSCP/platform/mac/compat/include/neo_mac_core_osd.h",
+        MAC_OSD_PRELUDE,
     ]
-    core_flags = core_common + [
-        "-include",
-        "NeoCSCP/platform/mac/compat/include/neo_mac_core_config.h",
-    ]
-    core_bridge_extra = [
-        *target_flags,
-        "-D_X1TURBO=1",
-        "-DNEO_MAC_GENERATED_CONFIG=1",
-        "-INeoCSCP/src/wasm/x1turbo/src",
-        "-Isrc",
-        "-INeoCSCP/platform/mac/compat/include",
-    ]
+    prelude = _config_prelude(plan, Path(__file__).resolve().parents[2], work_dir)
+    core_flags = core_common + (["-include", prelude] if prelude else [])
+    bridge_extra = [*target_flags, *plan.bridge_defines, *core_includes]
 
     log_lines: List[str] = []
     link_objs: List[str] = []
+    used_names: Dict[str, int] = {}
+
+    def object_name(prefix: str, source: str) -> Path:
+        stem = Path(source).stem
+        count = used_names.get(f"{prefix}{stem}", 0)
+        used_names[f"{prefix}{stem}"] = count + 1
+        suffix = "" if count == 0 else f"_{count}"
+        return obj_dir / f"{prefix}{stem}{suffix}.o"
 
     def compile_one(cmd: List[str], out_obj: Path) -> None:
         if reuse_objects and out_obj.is_file():
@@ -342,57 +416,66 @@ def compile_x1turbo_bare(
             _run_checked(cmd + ["-o", str(out_obj)], log_lines, env=env)
         link_objs.append(str(out_obj))
 
-    gen_cfg_obj = obj_dir / "generated_config.o"
-    compile_one(
-        ["clang++", *core_common, "-c", "NeoCSCP/src/wasm/x1turbo/src/config.cpp"],
-        gen_cfg_obj,
-    )
+    try:
+        if config is not None and config.source:
+            compile_one(
+                ["clang++", *core_common, "-c", config.source],
+                object_name("config_", config.source),
+            )
 
-    for src in X1TURBO_CORE_SOURCES:
-        obj = obj_dir / f"core_{Path(src).stem}.o"
-        compile_one(["clang++", *core_flags, "-c", src], obj)
+        for source in plan.core_sources:
+            compile_one(
+                ["clang++", *core_flags, "-c", source],
+                object_name("core_", source),
+            )
 
-    for src in MAC_NEO_SOURCES:
-        stem = Path(src).stem
-        extra = core_bridge_extra if stem in ("mac_core_osd", "mac_vm_x1", "mac_vm_device_catalog") else []
-        obj = obj_dir / f"{stem}.o"
-        compile_one(["clang++", *cxxflags, *neo_includes, *extra, "-c", src], obj)
+        for source in plan.frontend_sources:
+            text = (Path(__file__).resolve().parents[2] / source).read_bytes().decode(
+                "utf-8", errors="replace")
+            extra = bridge_extra if "mac_core_bridge.hpp" in text else []
+            compile_one(
+                ["clang++", *cxxflags, *neo_includes, *extra, "-c", source],
+                object_name("neo_", source),
+            )
 
-    for src in MAC_MM_SOURCES:
-        stem = Path(src).stem
-        if stem == "mac_main":
-            # Also build the no-entry object so fixtures can link without main().
-            no_entry_obj = obj_dir / "mac_main.o"
-            if not (reuse_objects and no_entry_obj.is_file()):
-                _run_checked(
-                    [
-                        "clang++",
-                        *objcxxflags,
-                        *neo_includes,
-                        "-DNEO_MAC_MAIN_NO_ENTRY",
-                        "-c",
-                        src,
-                        "-o",
-                        str(no_entry_obj),
-                    ],
-                    log_lines,
-                    env=env,
+        for source in plan.objcxx_sources:
+            stem = Path(source).stem
+            if stem == "mac_main":
+                no_entry_obj = object_name("neo_", source)
+                if not (reuse_objects and no_entry_obj.is_file()):
+                    _run_checked(
+                        [
+                            "clang++",
+                            *objcxxflags,
+                            *neo_includes,
+                            "-DNEO_MAC_MAIN_NO_ENTRY",
+                            "-c",
+                            source,
+                            "-o",
+                            str(no_entry_obj),
+                        ],
+                        log_lines,
+                        env=env,
+                    )
+                entry_obj = object_name("neo_entry_", source)
+                compile_one(["clang++", *objcxxflags, *neo_includes, "-c", source], entry_obj)
+            else:
+                compile_one(
+                    ["clang++", *objcxxflags, *neo_includes, "-c", source],
+                    object_name("neo_", source),
                 )
-            entry_obj = obj_dir / "mac_main_entry.o"
-            compile_one(["clang++", *objcxxflags, *neo_includes, "-c", src], entry_obj)
-        else:
-            obj = obj_dir / f"{stem}.o"
-            compile_one(["clang++", *objcxxflags, *neo_includes, "-c", src], obj)
 
-    _run_checked(
-        ["clang++", *objcxxflags, *link_objs, *MAC_FRAMEWORKS, "-o", str(bare_out)],
-        log_lines,
-        env=env,
-    )
-
-    if log_out is not None:
-        log_out.parent.mkdir(parents=True, exist_ok=True)
-        log_out.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
+        _run_checked(
+            ["clang++", *objcxxflags, *link_objs, *MAC_FRAMEWORKS, "-o", str(bare_out)],
+            log_lines,
+            env=env,
+        )
+    finally:
+        # The log of a failed compilation is written too: the reason of the
+        # failure belongs to the ledger of the run.
+        if log_out is not None:
+            log_out.parent.mkdir(parents=True, exist_ok=True)
+            log_out.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
 
     return {
         "bare_binary": bare_out.as_posix(),
@@ -401,7 +484,43 @@ def compile_x1turbo_bare(
         "object_count": len(link_objs),
         "arch": arch,
         "min_macos": min_macos,
+        "machine": plan.machine,
+        "core_source_count": len(plan.core_sources),
+        "frontend_source_count": len(plan.frontend_sources),
     }
+
+
+def compile_x1turbo_bare(
+    obj_dir: Path,
+    bare_out: Path,
+    log_out: Optional[Path] = None,
+    reuse_objects: bool = False,
+    arch: Optional[str] = None,
+    min_macos: Optional[str] = None,
+) -> Dict[str, object]:
+    """Compile production x1turbo bare executable (no test seams, generated config).
+
+    ``arch``/``min_macos`` select one Universal 2 slice: the slice's own
+    ``MACOSX_DEPLOYMENT_TARGET`` is applied to every compile and link step
+    (TEM-0169).
+
+    The compilation itself is the machine generic one (TEM-0234): the plan of
+    x1turbo is derived from ``vc++2017/x1turbo.vcxproj`` and ``src/vm/x1``,
+    and it yields the same source list, the same definitions and the same
+    flags as the fixed x1turbo procedure this function used to carry.
+    """
+    root = Path(__file__).resolve().parents[2]
+    plan = mac_machine_plan(root, "x1turbo")
+    return compile_machine_bare(
+        plan,
+        obj_dir=obj_dir,
+        bare_out=bare_out,
+        log_out=log_out,
+        reuse_objects=reuse_objects,
+        arch=arch,
+        min_macos=min_macos,
+        work_dir=obj_dir / "prelude",
+    )
 
 
 def package_mac_app(
@@ -788,6 +907,167 @@ def codesign_app_bundle(
     }
 
 
+def build_machine_app(
+    machine: str,
+    out_dir: Path,
+    obj_dir: Optional[Path] = None,
+    rc_dir: Path = Path("src/res"),
+    app_name: Optional[str] = None,
+    executable_name: Optional[str] = None,
+    bundle_id: Optional[str] = None,
+    display_name: Optional[str] = None,
+    icns_file: Optional[Path] = None,
+    log_dir: Optional[Path] = None,
+    manifest_out: Optional[Path] = None,
+    png_out: Optional[Path] = None,
+    launcher_source: Optional[Path] = None,
+    sign: bool = True,
+    reuse_objects: bool = False,
+    slices: Sequence[tuple] = UNIVERSAL2_SLICES,
+) -> Dict[str, object]:
+    """Build the .app bundle of one machine as Universal 2 (TEM-0234).
+
+    The source composition and the definitions of the machine are derived
+    mechanically; the packaging steps (lipo, bundle, ad-hoc signature, slice
+    verification) are the ones of the x1turbo procedure.
+    """
+    root = Path(__file__).resolve().parents[2]
+    out_dir = Path(out_dir)
+    obj_dir = Path(obj_dir) if obj_dir is not None else (out_dir / "obj")
+    log_dir = Path(log_dir) if log_dir is not None else (out_dir / "logs")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    plan = mac_machine_plan(root, machine)
+    app_base = app_name or machine
+    exec_name = executable_name or machine
+
+    slice_records: List[Dict[str, object]] = []
+    slice_binaries: List[Path] = []
+    for arch, min_macos in slices:
+        slice_out = out_dir / "slices" / f"{exec_name}-{arch}"
+        info = compile_machine_bare(
+            plan,
+            obj_dir=obj_dir / arch,
+            bare_out=slice_out,
+            log_out=log_dir / f"compile-{arch}.log",
+            reuse_objects=reuse_objects,
+            arch=arch,
+            min_macos=min_macos,
+            work_dir=obj_dir / arch / "prelude",
+        )
+        slice_binaries.append(slice_out)
+        slice_records.append({
+            "arch": arch,
+            "min_macos": min_macos,
+            "path": slice_out.as_posix(),
+            "sha256": info["bare_binary_sha256"],
+        })
+
+    fat_binary = out_dir / "bin" / exec_name
+    fat_binary.parent.mkdir(parents=True, exist_ok=True)
+    _run_checked([
+        "lipo",
+        "-create",
+        *[str(path) for path in slice_binaries],
+        "-output",
+        str(fat_binary),
+    ])
+    fat_info = _lipo_info(fat_binary)
+
+    launcher_binary: Optional[Path] = None
+    launcher_slices: List[Dict[str, object]] = []
+    if launcher_source is not None:
+        launcher_source = Path(launcher_source)
+        if not launcher_source.is_file():
+            raise FileNotFoundError(f"launcher source not found: {launcher_source}")
+        launcher_slice_bins: List[Path] = []
+        for arch, min_macos in slices:
+            slice_out = out_dir / "slices" / f"launcher-{arch}"
+            slice_out.parent.mkdir(parents=True, exist_ok=True)
+            _run_checked([
+                "clang",
+                "-O2",
+                "-arch",
+                arch,
+                f"-mmacosx-version-min={min_macos}",
+                str(launcher_source),
+                "-o",
+                str(slice_out),
+            ])
+            launcher_slice_bins.append(slice_out)
+            launcher_slices.append({
+                "arch": arch,
+                "min_macos": min_macos,
+                "path": slice_out.as_posix(),
+            })
+        launcher_binary = out_dir / "bin" / f"{exec_name}-launcher"
+        launcher_binary.parent.mkdir(parents=True, exist_ok=True)
+        _run_checked([
+            "lipo",
+            "-create",
+            *[str(path) for path in launcher_slice_bins],
+            "-output",
+            str(launcher_binary),
+        ])
+
+    bundle_dir = out_dir / f"{app_base}.app"
+    if bundle_dir.exists():
+        raise RuntimeError(
+            f"ABORT: the bundle directory already exists and is never deleted here: {bundle_dir}")
+
+    manifest = package_mac_app(
+        machine=machine,
+        binary=fat_binary,
+        out_dir=out_dir,
+        rc_dir=rc_dir,
+        app_name=app_base,
+        executable_name=exec_name,
+        bundle_id=bundle_id or f"jp.neocscp.mac.{machine}",
+        display_name=display_name,
+        icns_file=icns_file,
+        png_out=Path(png_out) if png_out else None,
+        manifest_out=None,
+        launcher_binary=launcher_binary,
+    )
+
+    sign_record: Optional[Dict[str, object]] = None
+    if sign:
+        sign_record = codesign_app_bundle(bundle_dir)
+
+    bundle_exec = bundle_dir / "Contents" / "MacOS" / exec_name
+    app_exec = bundle_dir / "Contents" / "MacOS" / f"{exec_name}-real"
+    verification = verify_universal2_binary(app_exec, slices)
+    launcher_verification: Optional[Dict[str, object]] = None
+    if launcher_binary is not None:
+        launcher_verification = verify_universal2_binary(launcher_binary, slices)
+
+    record: Dict[str, object] = {
+        "schema": "neocscp-mac-universal2/1",
+        "machine": machine,
+        "plan": plan.as_dict(),
+        "slices": slice_records,
+        "fat_binary": {
+            "path": fat_binary.as_posix(),
+            "sha256": sha256_file(fat_binary),
+            "lipo_info": fat_info["output"],
+            "architectures": fat_info["architectures"],
+        },
+        "bundle": manifest["bundle"],
+        "codesign": sign_record,
+        "verification": verification,
+        "launcher_slices": launcher_slices,
+        "launcher_verification": launcher_verification,
+    }
+    if manifest_out is not None:
+        manifest_out = Path(manifest_out)
+        manifest_out.parent.mkdir(parents=True, exist_ok=True)
+        manifest_out.write_text(
+            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+    return record
+
+
 def build_x1turbo_universal2(
     out_dir: Path,
     obj_dir: Optional[Path] = None,
@@ -813,138 +1093,29 @@ def build_x1turbo_universal2(
       3. package the .app bundle;
       4. sign it;
       5. mechanically verify the fat header and the per-slice minimum OS.
+
+    The machine generic builder (TEM-0234) carries the steps; the plan of
+    x1turbo is derived from ``vc++2017/x1turbo.vcxproj`` and ``src/vm/x1``
+    and yields the source list, the definitions and the flags of the fixed
+    x1turbo procedure.
     """
-    out_dir = Path(out_dir)
-    obj_dir = Path(obj_dir) if obj_dir is not None else (out_dir / "obj")
-    log_dir = Path(log_dir) if log_dir is not None else (out_dir / "logs")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    log_dir.mkdir(parents=True, exist_ok=True)
-
-    slice_records: List[Dict[str, object]] = []
-    slice_binaries: List[Path] = []
-    for arch, min_macos in UNIVERSAL2_SLICES:
-        slice_out = out_dir / "slices" / f"{executable_name}-{arch}"
-        info = compile_x1turbo_bare(
-            obj_dir=obj_dir / arch,
-            bare_out=slice_out,
-            log_out=log_dir / f"compile-{arch}.log",
-            reuse_objects=reuse_objects,
-            arch=arch,
-            min_macos=min_macos,
-        )
-        slice_binaries.append(slice_out)
-        slice_records.append(
-            {
-                "arch": arch,
-                "min_macos": min_macos,
-                "path": slice_out.as_posix(),
-                "sha256": info["bare_binary_sha256"],
-            }
-        )
-
-    fat_binary = out_dir / "bin" / executable_name
-    fat_binary.parent.mkdir(parents=True, exist_ok=True)
-    _run_checked(
-        [
-            "lipo",
-            "-create",
-            *[str(path) for path in slice_binaries],
-            "-output",
-            str(fat_binary),
-        ]
-    )
-    fat_info = _lipo_info(fat_binary)
-
-    launcher_binary: Optional[Path] = None
-    launcher_slices: List[Dict[str, object]] = []
-    if launcher_source is not None:
-        launcher_source = Path(launcher_source)
-        if not launcher_source.is_file():
-            raise FileNotFoundError(f"launcher source not found: {launcher_source}")
-        launcher_slice_bins: List[Path] = []
-        for arch, min_macos in UNIVERSAL2_SLICES:
-            slice_out = out_dir / "slices" / f"launcher-{arch}"
-            slice_out.parent.mkdir(parents=True, exist_ok=True)
-            _run_checked(
-                [
-                    "clang",
-                    "-O2",
-                    "-arch",
-                    arch,
-                    f"-mmacosx-version-min={min_macos}",
-                    str(launcher_source),
-                    "-o",
-                    str(slice_out),
-                ]
-            )
-            launcher_slice_bins.append(slice_out)
-            launcher_slices.append(
-                {"arch": arch, "min_macos": min_macos, "path": slice_out.as_posix()}
-            )
-        launcher_binary = out_dir / "bin" / f"{executable_name}-launcher"
-        launcher_binary.parent.mkdir(parents=True, exist_ok=True)
-        _run_checked(
-            [
-                "lipo",
-                "-create",
-                *[str(path) for path in launcher_slice_bins],
-                "-output",
-                str(launcher_binary),
-            ]
-        )
-
-    manifest = package_mac_app(
-        machine="x1turbo",
-        binary=fat_binary,
-        out_dir=out_dir,
+    return build_machine_app(
+        "x1turbo",
+        out_dir=Path(out_dir),
+        obj_dir=Path(obj_dir) if obj_dir is not None else None,
         rc_dir=rc_dir,
         app_name=app_name,
         executable_name=executable_name,
         bundle_id=bundle_id,
         display_name=display_name,
         icns_file=icns_file,
+        log_dir=Path(log_dir) if log_dir is not None else None,
+        manifest_out=Path(manifest_out) if manifest_out is not None else None,
         png_out=Path(png_out) if png_out else None,
-        manifest_out=None,
-        launcher_binary=launcher_binary,
+        launcher_source=Path(launcher_source) if launcher_source is not None else None,
+        sign=sign,
+        reuse_objects=reuse_objects,
     )
-
-    bundle_dir = out_dir / f"{app_name}.app"
-    sign_record: Optional[Dict[str, object]] = None
-    if sign:
-        sign_record = codesign_app_bundle(bundle_dir)
-
-    bundle_exec = bundle_dir / "Contents" / "MacOS" / executable_name
-    app_exec = bundle_dir / "Contents" / "MacOS" / f"{executable_name}-real"
-    verification = verify_universal2_binary(app_exec, UNIVERSAL2_SLICES)
-    launcher_verification: Optional[Dict[str, object]] = None
-    if launcher_binary is not None:
-        launcher_verification = verify_universal2_binary(
-            launcher_binary, UNIVERSAL2_SLICES
-        )
-
-    record: Dict[str, object] = {
-        "schema": "neocscp-mac-universal2/1",
-        "machine": "x1turbo",
-        "slices": slice_records,
-        "fat_binary": {
-            "path": fat_binary.as_posix(),
-            "sha256": sha256_file(fat_binary),
-            "lipo_info": fat_info["output"],
-            "architectures": fat_info["architectures"],
-        },
-        "bundle": manifest["bundle"],
-        "codesign": sign_record,
-        "verification": verification,
-        "launcher_slices": launcher_slices,
-        "launcher_verification": launcher_verification,
-    }
-    if manifest_out is not None:
-        manifest_out = Path(manifest_out)
-        manifest_out.parent.mkdir(parents=True, exist_ok=True)
-        manifest_out.write_text(
-            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-    return record
 
 
 L89_DEPLOYMENT_ROOT = Path.home() / "Documents" / "Legacy89DiskKit" / "x1turboROM"
