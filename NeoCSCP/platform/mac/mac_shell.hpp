@@ -7,6 +7,8 @@
 #include "mac_cp_device_catalog.hpp"
 #include "mac_cp_media.hpp"
 #include "mac_cp_observe.hpp"
+#include "mac_cp_raw_catalog.hpp"
+#include "mac_cp_vblank.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
@@ -380,6 +382,16 @@ class MacShell {
   std::string draw_method_active() const;
   bool draw_method_available(const std::string& name) const;
   Status set_draw_method(const std::string& name);
+  // The handler that is told that the presentation path changed.
+  //
+  // A draw method switch replaces the surface of the chain: the window of the
+  // host shows the frames of the new surface, so the host has to rebind its
+  // view to it. The handler runs on the thread of the switch (the main thread
+  // of the host).
+  using PresentationChangedHandler = std::function<void()>;
+  void set_presentation_changed_handler(PresentationChangedHandler handler) {
+    presentation_changed_handler_ = std::move(handler);
+  }
   bool query_draw_method_state(const std::string& command, bool* enabled,
                                bool* checked, bool* radio,
                                std::optional<std::string>* dynamic_label) const;
@@ -445,6 +457,12 @@ class MacShell {
   // implements IMacVmSemantic (TEM-0098).
   IMacVmSemantic* vm_semantic() { return vm_semantic_; }
   const IMacVmSemantic* vm_semantic() const { return vm_semantic_; }
+  IMacVmRawCatalog* vm_raw_catalog() { return vm_raw_catalog_; }
+  MacRawCatalogController* raw_catalog() { return raw_catalog_.get(); }
+
+  // TEM-0229: the VBlank acquisition seam of the VM and its controller.
+  IMacVmVBlank* vm_vblank() { return vm_vblank_; }
+  MacVBlankController* vblank() { return vblank_.get(); }
 
   // Access to the VM operation seam when the VM implements IMacVmControl (TEM-0097).
   IMacVmControl* vm_control() { return vm_control_; }
@@ -564,6 +582,9 @@ class MacShell {
   IMacVmConfig* vm_config_ = nullptr;
   IMacVmMemory* vm_memory_ = nullptr;
   IMacVmSemantic* vm_semantic_ = nullptr;
+  IMacVmRawCatalog* vm_raw_catalog_ = nullptr;
+  // TEM-0229: the VBlank seam of the VM and its control-plane controller.
+  IMacVmVBlank* vm_vblank_ = nullptr;
   IMacVmControl* vm_control_ = nullptr;
   IMacVmMedia* vm_media_ = nullptr;
   IMacVmSound* vm_sound_ = nullptr;
@@ -578,7 +599,9 @@ class MacShell {
   std::unique_ptr<MacControlPlane> control_plane_;
   std::unique_ptr<MacCommonOpsController> common_ops_;
   std::unique_ptr<MacDeviceCatalogController> device_catalog_;
+  std::unique_ptr<MacRawCatalogController> raw_catalog_;
   std::unique_ptr<MacObserveController> observe_;
+  std::unique_ptr<MacVBlankController> vblank_;
   std::unique_ptr<MacControlController> control_;
   std::unique_ptr<MacMediaControlController> media_control_;
   std::unique_ptr<VmMediaActivityAdapter> media_activity_adapter_;
@@ -598,6 +621,7 @@ class MacShell {
   QuitDialogStartedHandler quit_dialog_started_handler_;
   MacQuitConfirmation quit_confirmation_;
   SleepInhibitHandler sleep_inhibit_handler_;
+  PresentationChangedHandler presentation_changed_handler_;
   bool exit_requested_ = false;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;

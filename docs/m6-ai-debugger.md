@@ -1,30 +1,53 @@
-# AI-assisted debugger 経路（TEM-0112）
+# AI-assisted debugger 経路（phase 4）
 
-デバッガの実行コアは制御面側に置く（M5 の決定）。AI クライアントはファイルスプール経由で制御面コマンドを送り、decode 済みの内部状態を [cscp.debug.observation/v1](m6-observation-format.md) で受け取る。本チケットで接続した経路は読み取りと変化の追跡で、書き込みや実行制御は従来の control.* の経路を使う。
+AI debugger は read-only の public client である。VM pointer や host file を受け取らず、VM の状態取得は public inbox/outbox の `catalog.dump` だけを authoritative route とする。
 
-## 経路
+```text
+public inbox/outbox
+  -> catalog.dump
+  -> acquisition bundle (catalog.json, dump.bin, decoded-live.json, acquisition.json)
+  -> cscp.debug.observation/v1
+  -> cscp.debug.explanation/v1
+```
 
-1. 列挙: `catalog.devices` で観測できるデバイスと対象（レジスタ／領域）の一覧とカタログ digest を得る。
-2. 状態の読み取り: `catalog.dump`（device_key／target_kind／target_key、必要なら write_artifact=true）で [取得バンドル](m6-dump-replay.md)を得る。
-3. 整形: バンドルを format_observation で v1 観測へ。意味ラベル・単位・倍率つきの値が relevant_fields に、読めなかったものは unknown_fields に理由つきで入る。
-4. 変化の追跡: 同じ対象の前回バンドルを一緒に渡すと changed_fields に before／after が出る。セッション全体では観測を並べ、変化だけを集めた一覧（cscp.debug.session/v1 の changes）で追跡する。
-5. 実行の前進: `control.step_frames` 等の従来経路で機械を進め、2〜4 を繰り返す。
+`dump.*` は legacy `raw_only` のままであり、意味 descriptor を推測で割り当てない。`machine-catalog.*` と既存 outbox protocol v1 の意味論も変更しない。
 
-世代の扱いは [接続の確定事項](m6-dump-replay.md)に従う（generation と catalog_digest の照合、リセットを跨ぐ比較はしない）。
+## 状態読取と説明
 
-## 実働証拠（smoke_debug シナリオ）
+取得 bundle は `tools/neocscp/decoder_replay/run_format_observation.sh` で `cscp.debug.observation/v1` にする。formatter は同一 snapshot descriptor、generation、catalog digest、request/device/target、range、valid ranges、raw SHA-256 を照合し、raw bytes と absolute host path を observation に含めない。
 
-`tools/neocscp/smoke_boot/run_smoke_debug.sh` が毎回、実機シェルに対して次を行う（39チェック）:
+説明は次で生成する。
 
-- catalog の列挙（7デバイス、digest あり）
-- Z80 の pc を読む → 30フレーム進める → もう一度読む: 値が動き、セッションの changes に before／after で記録される
-- CRTC のレジスタ領域を読む: relevant_fields 18件
-- IPL ページ領域（ipl.page0、256バイト）を読む: バイト列の sha が返信と一致
-- 存在しないデバイスの dump はエラーで拒否される
+```sh
+tools/neocscp/ai_debugger/run_explain.sh current-observation.json
+tools/neocscp/ai_debugger/run_explain.sh after-observation.json before-observation.json
+```
 
-成果物は evidence の debug-session.json（観測3件と changes の一覧）。
+出力 `cscp.debug.explanation/v1` は decoded field の値と意味、before/after の変化、次観測候補を持つ。各 state/change は次まで逆追跡できる。
 
-## 範囲外
+- public request ID と `catalog.dump`
+- x1turbo、generation、canonical catalog digest
+- device、target kind/key、resolved target、descriptor version
+- field key と coordinates
+- offset/logical length/valid ranges
+- 元 `dump.bin` の SHA-256 と artifact-root-relative ref
 
-- 状態の書き換え、ブレークポイント等の実行制御の拡張は本経路に含めない（読み取りと追跡が範囲）。
-- ライブの常駐アプリへの接続は対象外で、経路は制御面（スプール）経由に一本化する。
+次観測候補は `execute:false` の `catalog.dump` template であり、自動実行しない。同じ generation/catalog digest と `read_effect=none` を constraint として返す。
+
+## 比較 gate
+
+before/after 比較は両 observation が次を満たす場合だけ行う。
+
+- schema が `cscp.debug.observation/v1`、status が `ok` または `partial`
+- source command が `catalog.dump`、machine variant が x1turbo
+- acquisition が ok、raw SHA-256 と安全な artifact ref がある
+- device/target、generation、canonical catalog digest が同一
+- lifecycle boundary (`reset` / `state_load`) がない
+
+generation 不一致は reset/state-load または stale snapshot として拒否し、digest 不一致、target 不一致も非0終了で拒否する。reset/state-load 後は新しい baseline を取得する。bundle を直接比較する formatter も previous bundle の bytes/hash/catalog/decoded provenance を検証してから `changed_fields` を作る。
+
+## 非公開・禁止境界
+
+説明器は `permit_side_effects=true`、VM pointer、host path/file、sidecar path、raw bytes/Base64 を拒否する。出力 policy は常に read-only、`permit_side_effects:false`、`automatic_execution:false` である。
+
+状態 write、自動実行、有効 breakpoint、命令 step、core debugger 移植はこの経路にない。従来の control command を説明器から呼ぶこともない。

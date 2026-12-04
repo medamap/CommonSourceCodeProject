@@ -252,6 +252,31 @@ public:
 	void unlock_vm();
 	void force_unlock_vm();
 	bool is_vm_locked();
+
+	// Registration-protocol host boundary. These methods copy values and bytes
+	// only; they never expose a VM/device pointer to a frontend.
+	uint64_t raw_catalog_generation() const;
+	raw_transfer_status_t raw_catalog_slot_count(uint64_t generation, uint32_t* count) const;
+	raw_transfer_status_t raw_catalog_metadata(uint64_t generation, uint32_t slot_index,
+		raw_region_metadata_t* out) const;
+	raw_transfer_result_t raw_catalog_copy_out(uint64_t generation, const char* slot_id,
+		uint64_t offset, uint8_t* destination, size_t requested, size_t capacity);
+	raw_transfer_result_t raw_catalog_copy_in(uint64_t generation, const char* slot_id,
+		uint64_t offset, const uint8_t* source, size_t requested,
+		const raw_write_options_t& options = raw_write_options_t());
+
+	// TEM-0224 direct access mode (UNSUPPORTED / NO GUARANTEE). The mode is
+	// disabled by default and becomes reachable only through an explicit
+	// opt-in. It never changes the copy path semantics.
+	void raw_catalog_set_direct_access(bool enabled);
+	bool raw_catalog_direct_access_enabled() const;
+	raw_transfer_status_t raw_catalog_direct_acquire(uint64_t generation, const char* slot_id,
+		raw_direct_handle_t* out) const;
+	bool raw_catalog_direct_valid(const raw_direct_handle_t& handle) const;
+	raw_transfer_result_t raw_catalog_direct_read(const raw_direct_handle_t& handle,
+		uint64_t offset, uint8_t* destination, size_t requested) const;
+	raw_transfer_result_t raw_catalog_direct_write(const raw_direct_handle_t& handle,
+		uint64_t offset, const uint8_t* source, size_t requested) const;
 	
 	// input
 	void key_down(int code, bool extended, bool repeat);

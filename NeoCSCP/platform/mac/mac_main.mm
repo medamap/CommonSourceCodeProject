@@ -145,11 +145,18 @@ void install_application_menu(NSApplication* application, MacHostDelegate* deleg
 
 Status mailbox_reply_status(const std::string& payload) {
   if (payload.find("\"status\":\"ok\"") != std::string::npos) return Status{};
+  if (payload.find("\"status\":\"timeout\"") != std::string::npos) {
+    return {Status::Unavailable, "the VBlank edge did not arrive within the timeout"};
+  }
   if (payload.find("stale_generation") != std::string::npos) {
     return {Status::StaleGeneration, "mailbox controller reported stale generation"};
   }
   if (payload.find("unsupported") != std::string::npos) {
     return {Status::Unsupported, "mailbox controller reported unsupported command"};
+  }
+  if (payload.find("direct_disabled") != std::string::npos) {
+    return {Status::Unsupported,
+            "direct access mode is disabled; opt in with machine-catalog.direct-mode"};
   }
   return {Status::InvalidArgument, "mailbox controller reported an error"};
 }
@@ -163,12 +170,18 @@ void register_mailbox_topics(MacControlPlane* control_plane, Controller* control
     (void)control_plane->register_handler(
         command, [controller, command](const MacControlContext& ctx) {
           const MacControlMessage message = controller->dispatch_message(
-              MacControlMessage{command, ctx.request.payload}, ctx.frame.index);
+              MacControlMessage{command, ctx.request.payload, ctx.request.request_id,
+                                ctx.request.sequence},
+              ctx.frame.index);
           MacControlEnvelope reply;
           reply.command = ctx.request.command;
           reply.status_code = mailbox_reply_status(message.payload).code;
           reply.status_detail = mailbox_reply_status(message.payload).detail;
           reply.payload = message.payload;
+          // TEM-0229: a deferred acquisition (a VBlank wait) produces its
+          // reply later; the producer of the reply delivers it through the
+          // control plane.
+          reply.is_deferred = message.deferred;
           return reply;
         });
   }
@@ -986,6 +999,17 @@ Status MacMainHost::initialize() {
         std::array<const char*, 5>{"observe.memory", "memory.read", "observe.screenshot",
                                    "screenshot", "observe.targets"});
     register_mailbox_topics(
+        control_plane, impl_->state.shell->raw_catalog(),
+        std::array<const char*, 6>{"machine-catalog.list", "machine-catalog.read",
+                                   "machine-catalog.write", "machine-catalog.direct-mode",
+                                   "machine-catalog.direct.read",
+                                   "machine-catalog.direct.write"});
+    // TEM-0229: the VBlank wait of the mailbox (the evidence line of the
+    // acquisition; the gRPC subscription is the primary line).
+    register_mailbox_topics(
+        control_plane, impl_->state.shell->vblank(),
+        std::array<const char*, 1>{"control.wait_vblank"});
+    register_mailbox_topics(
         control_plane, impl_->state.shell->control(),
         std::array<const char*, 5>{"control.key", "key.send", "control.key_send",
                                    "control.reset", "vm.reset"});
@@ -1068,6 +1092,38 @@ Status MacMainHost::initialize() {
     }
   });
   raw_shell->set_exit_handler([raw_host]() { raw_host->request_quit(); });
+  // A draw method switch replaces the surface of the chain: the window of the
+  // host has to show the frames of the new surface, so its view is rebound to
+  // it. Without the rebinding the window keeps the view of the old candidate
+  // and no frame of the new candidate reaches the screen.
+  impl_->state.shell->set_presentation_changed_handler([raw_host]() {
+    // A mailbox launch has no window: there is nothing to rebind.
+    if (!raw_host->window_opened()) return;
+    const Status rebound = raw_host->rebind_present_view();
+    if (!rebound.ok()) {
+      std::fprintf(stderr, "mac_main: the presentation could not be rebound: %s\n",
+                   rebound.detail.c_str());
+    }
+  });
+  return Status{};
+}
+
+Status MacMainHost::rebind_present_view() {
+  MacHostState& state = impl_->state;
+  if (state.window == nil) {
+    return {Status::Unavailable, "the window of the host is not open"};
+  }
+  if (state.shell == nullptr) {
+    return {Status::Unavailable, "the shell of the host is missing"};
+  }
+  ISurfacePort* surface = state.shell->active_surface();
+  if (surface == nullptr) {
+    return {Status::NoSurface, "the render chain of the shell has no surface"};
+  }
+  NSView* view = nil;
+  const Status rebound = rebind_mac_present_view(state.window, *surface, &view);
+  if (!rebound.ok()) return rebound;
+  state.view = view;
   return Status{};
 }
 

@@ -24,6 +24,17 @@ void CZ8RB::initialize()
 		fio->Fclose();
 	}
 	delete fio;
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata, "rom_basic", "CZ-8RB ROM BASIC", "CZ-8RB", "rom", "firmware",
+		"raw_bytes", sizeof(data_buffer), 1, sizeof(data_buffer), false, RAW_ATOMICITY_READ_ONLY, RAW_WRITE_NONE, "always for X1 family");
+	register_raw_region("rom_basic", metadata, 0, raw_read);
+}
+
+raw_transfer_status_t CZ8RB::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	CZ8RB* self = (CZ8RB*)owner;
+	if(size != 0) memcpy(dst, self->data_buffer + (size_t)offset, size);
+	return RAW_TRANSFER_OK;
 }
 
 void CZ8RB::reset()

@@ -12,7 +12,16 @@ Status status(Status::Code code, const char* detail) { return Status{code, detai
 } // namespace
 
 SoftwareSurface::SoftwareSurface() = default;
-SoftwareSurface::~SoftwareSurface() = default;
+
+SoftwareSurface::~SoftwareSurface() {
+  // The listeners are told that the surface is gone: the view of the surface
+  // detaches itself and does not read the dead surface any more.
+  for (const auto& entry : detach_listeners_) {
+    if (entry.second) entry.second();
+  }
+  detach_listeners_.clear();
+  listeners_.clear();
+}
 
 std::unique_ptr<SoftwareSurface> SoftwareSurface::create(std::uint32_t width,
                                                          std::uint32_t height,
@@ -65,7 +74,43 @@ Status SoftwareSurface::present_cpu(ImageView image) {
                 row_bytes);
   }
   ++presented_frames_;
+  // The views that show the buffer are told that there is something new.
+  for (const auto& entry : listeners_) {
+    if (entry.second) entry.second();
+  }
   return Status{};
+}
+
+std::uint64_t SoftwareSurface::add_presented_listener(PresentedListener listener) {
+  if (!listener) return 0;
+  const std::uint64_t id = next_listener_id_++;
+  listeners_.emplace_back(id, std::move(listener));
+  return id;
+}
+
+void SoftwareSurface::remove_presented_listener(std::uint64_t id) {
+  for (auto it = listeners_.begin(); it != listeners_.end(); ++it) {
+    if (it->first == id) {
+      listeners_.erase(it);
+      return;
+    }
+  }
+}
+
+std::uint64_t SoftwareSurface::add_detach_listener(DetachListener listener) {
+  if (!listener) return 0;
+  const std::uint64_t id = next_listener_id_++;
+  detach_listeners_.emplace_back(id, std::move(listener));
+  return id;
+}
+
+void SoftwareSurface::remove_detach_listener(std::uint64_t id) {
+  for (auto it = detach_listeners_.begin(); it != detach_listeners_.end(); ++it) {
+    if (it->first == id) {
+      detach_listeners_.erase(it);
+      return;
+    }
+  }
 }
 
 Status SoftwareSurface::resize(std::uint32_t width, std::uint32_t height) {

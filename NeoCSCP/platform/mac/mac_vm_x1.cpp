@@ -13,6 +13,7 @@
 #pragma clang diagnostic ignored "-Wsign-compare"
 #include "vm/device.h"
 #include "vm/disk.h"
+#include "vm/hd46505.h"
 #include "vm/mb8877.h"
 #pragma clang diagnostic pop
 
@@ -747,6 +748,58 @@ void on_core_osd_update_sound(void* user_data, int* extra_frames) {
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// TEM-0229: the VBlank edge observer of the guest display
+// ---------------------------------------------------------------------------
+
+// The observer is a host side DEVICE that the CRTC of the core notifies when
+// the vertical blank of the guest display starts.
+//
+// The core is not modified: the observer is added as a second receiver of the
+// existing vertical-blank output signal of the CRTC (HD46505::set_context_vblank
+// registers one receiver per context, MAX_OUTPUT is 16). The observer is
+// detached from the device chain of the VM right after its creation, so the
+// device inventory, the semantic catalog and the registration catalog of the
+// VM are exactly the same as before.
+class VBlankWatcherDevice final : public DEVICE {
+ public:
+  // The signal id of the observer. It is private to the observer: the CRTC
+  // writes it only to this receiver.
+  static constexpr int kSignalId = 0x5642;  // 'VB'
+
+  VBlankWatcherDevice(VM_TEMPLATE* parent_vm, EMU* parent_emu)
+      : DEVICE(parent_vm, parent_emu) {
+    set_device_name(_T("Neo VBlank Observer"));
+  }
+
+  // The callback of the vertical-blank edge. It runs inside the emulated
+  // frame, at the exact instant of the edge.
+  std::function<void()> on_vblank;
+
+  void write_signal(int id, std::uint32_t data, std::uint32_t mask) override {
+    if (id != kSignalId) return;
+    // The vertical blank output of the CRTC is active low: the transition to
+    // the blank is written as 0 (the same convention the display device uses
+    // for SIG_DISPLAY_VBLANK).
+    if ((data & mask) != 0) return;
+    if (on_vblank) on_vblank();
+  }
+};
+
+// Detaches a device from the device chain of the VM. The observer is created
+// after the VM was built, so it is the last device of the chain; detaching it
+// restores the chain exactly as it was.
+void detach_device_from_vm(VM_TEMPLATE* vm, DEVICE* device) {
+  if (vm == nullptr || device == nullptr) return;
+  if (device->prev_device != nullptr) {
+    device->prev_device->next_device = device->next_device;
+  }
+  if (vm->first_device == device) vm->first_device = device->next_device;
+  if (vm->last_device == device) vm->last_device = device->prev_device;
+  device->prev_device = nullptr;
+  device->next_device = nullptr;
+}
+
 struct MacX1Vm::Impl {
   std::unique_ptr<EMU> emu;
   OSD* osd = nullptr;
@@ -774,6 +827,16 @@ struct MacX1Vm::Impl {
   std::uint32_t fdc_access_mask = 0;
   std::chrono::steady_clock::time_point fdc_access_at{};
   bool fdc_access_valid = false;
+  // TEM-0229: the observation of the VBlank edge of the guest display.
+  // The CRTC and the observer are found in the device chain of the core at
+  // creation; the observer is detached from the chain right after its
+  // creation, so the device inventory of the VM does not change.
+  HD46505* crtc = nullptr;
+  VBlankWatcherDevice* vblank_watcher = nullptr;
+  std::uint64_t vblank_sequence = 0;
+  std::uint32_t vblank_clock = 0;
+  std::uint64_t vblank_token = 0;
+  std::map<std::uint64_t, std::function<void(const MacVBlankEdge&)>> vblank_armed;
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -833,6 +896,45 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
     }
   }
   vm->impl_->device = vm->impl_->emu->get_vm()->device_name();
+  // TEM-0229: the VBlank edge observer. The CRTC of the core is found in the
+  // device chain; the observer is registered as a second receiver of the
+  // vertical-blank output signal of the CRTC and is detached from the chain
+  // immediately, so nothing else of the VM changes.
+  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+       dev = dev->next_device) {
+    if (auto* crtc = dynamic_cast<HD46505*>(dev)) {
+      vm->impl_->crtc = crtc;
+      break;
+    }
+  }
+  if (vm->impl_->crtc != nullptr) {
+    VM_TEMPLATE* core_vm = vm->impl_->emu->get_vm();
+    vm->impl_->vblank_watcher =
+        new VBlankWatcherDevice(core_vm, vm->impl_->emu.get());
+    vm->impl_->crtc->set_context_vblank(vm->impl_->vblank_watcher,
+                                         VBlankWatcherDevice::kSignalId, 1);
+    vm->impl_->vblank_watcher->on_vblank = [vm_ptr = vm.get()]() {
+      Impl* impl = vm_ptr->impl_.get();
+      ++impl->vblank_sequence;
+      impl->vblank_clock =
+          impl->crtc != nullptr ? impl->crtc->get_current_clock() : 0u;
+      MacVBlankEdge edge;
+      edge.sequence = impl->vblank_sequence;
+      edge.clock = impl->vblank_clock;
+      // The callbacks are copied out first: a callback may arm or cancel
+      // another arming while it runs.
+      std::vector<std::function<void(const MacVBlankEdge&)>> callbacks;
+      callbacks.reserve(impl->vblank_armed.size());
+      for (const auto& entry : impl->vblank_armed) {
+        callbacks.push_back(entry.second);
+      }
+      impl->vblank_armed.clear();
+      for (const auto& callback : callbacks) {
+        callback(edge);
+      }
+    };
+    detach_device_from_vm(core_vm, vm->impl_->vblank_watcher);
+  }
   (void)vm->impl_->device_catalog.collect_from_vm(
       vm->impl_->emu->get_vm(),
       MachineKey{"mac", std::string(CONFIG_NAME), "default"},
@@ -908,6 +1010,44 @@ Status MacX1Vm::step() {
 
 std::string MacX1Vm::state_config_name() const { return std::string(CONFIG_NAME); }
 
+// ---------------------------------------------------------------------------
+// TEM-0229: the VBlank edge seam of the X1 backend
+// ---------------------------------------------------------------------------
+
+bool MacX1Vm::vblank_available() const {
+  return impl_ != nullptr && impl_->crtc != nullptr && impl_->vblank_watcher != nullptr;
+}
+
+std::uint64_t MacX1Vm::vblank_sequence() const {
+  return impl_ != nullptr ? impl_->vblank_sequence : 0u;
+}
+
+std::uint32_t MacX1Vm::vblank_clock() const {
+  return impl_ != nullptr ? impl_->vblank_clock : 0u;
+}
+
+std::uint64_t MacX1Vm::arm_vblank_edge(
+    std::function<void(const MacVBlankEdge&)> callback) {
+  if (!vblank_available() || !callback) return 0u;
+  const std::uint64_t token = ++impl_->vblank_token;
+  impl_->vblank_armed[token] = std::move(callback);
+  return token;
+}
+
+void MacX1Vm::cancel_vblank_edge(std::uint64_t token) {
+  if (impl_ == nullptr || token == 0u) return;
+  impl_->vblank_armed.erase(token);
+}
+
+void MacX1Vm::refresh_frame_snapshot() {
+  if (impl_ == nullptr || impl_->emu == nullptr) return;
+  // Recompose the picture of the core into the framebuffer of the OSD and
+  // take the host snapshot of it. At a VBlank edge the core has drawn every
+  // visible line of the frame, so the recomposed picture is the picture of
+  // that frame.
+  impl_->emu->draw_screen();
+  (void)refresh_snapshot();
+}
 std::string MacX1Vm::default_state_file_path(int slot) const {
   if (impl_->emu == nullptr || slot < 0) return std::string();
 #ifdef USE_STATE
@@ -1066,6 +1206,137 @@ MachineKey MacX1Vm::semantic_machine_key() const {
 
 std::vector<std::string> MacX1Vm::unsupported_semantic_devices() const {
   return impl_->device_catalog.unsupported_devices();
+}
+
+Generation MacX1Vm::raw_catalog_generation() const {
+  return impl_->emu != nullptr ? impl_->emu->raw_catalog_generation() : 0;
+}
+
+Status MacX1Vm::raw_catalog_metadata(Generation generation,
+                                      std::vector<MacRawCatalogMetadata>* out) const {
+  if (impl_->emu == nullptr || out == nullptr) return invalid("raw catalog is unavailable");
+  std::uint32_t count = 0;
+  if (impl_->emu->raw_catalog_slot_count(generation, &count) != RAW_TRANSFER_OK) {
+    return Status{Status::StaleGeneration, "raw catalog generation mismatch"};
+  }
+  out->clear(); out->reserve(count);
+  for (std::uint32_t i = 0; i < count; ++i) {
+    raw_region_metadata_t raw{};
+    if (impl_->emu->raw_catalog_metadata(generation, i, &raw) != RAW_TRANSFER_OK) {
+      return Status{Status::Unavailable, "raw catalog metadata enumeration failed"};
+    }
+    MacRawCatalogMetadata m;
+    m.schema_version=raw.schema_version; m.slot_index=raw.slot_index; m.slot_id=raw.slot_id;
+    m.machine_name=raw.machine_name; m.config_name=raw.config_name; m.device_name=raw.device_name;
+    m.region_name=raw.region_name; m.display_name=raw.display_name; m.region_kind=raw.region_kind;
+    m.memory_type=raw.memory_type; m.canonical_form=raw.canonical_form;
+    m.present_condition=raw.present_condition; m.size_bytes=raw.size_bytes;
+    m.element_size_bytes=raw.element_size_bytes; m.element_count=raw.element_count;
+    m.alignment_bytes=raw.alignment_bytes; m.byte_order=raw.byte_order;
+    m.read_end_behavior=raw.read_end_behavior; m.write_end_behavior=raw.write_end_behavior;
+    m.readable=raw.readable != 0; m.writable=raw.writable != 0;
+    m.atomicity=raw.atomicity; m.write_semantics=raw.write_semantics;
+    m.direct_accessible=raw.direct_accessible != 0; out->push_back(std::move(m));
+  }
+  return Status{};
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_copy_out(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, std::uint64_t requested_bytes,
+    ByteBuffer* out) const {
+  MacRawCatalogTransfer reply; if (impl_->emu == nullptr || out == nullptr) { reply.status=RAW_TRANSFER_INVALID_REQUEST; return reply; }
+  std::vector<MacRawCatalogMetadata> entries; const Status listed=raw_catalog_metadata(generation,&entries);
+  if (!listed.ok()) { reply.status=RAW_TRANSFER_STALE_GENERATION; reply.catalog_generation=raw_catalog_generation(); return reply; }
+  for (const auto& e : entries) if (e.slot_id == slot_id) {
+    if (offset >= e.size_bytes || requested_bytes > e.size_bytes - offset) { reply.status=RAW_TRANSFER_OUT_OF_RANGE; reply.catalog_generation=generation; return reply; }
+    out->assign(static_cast<std::size_t>(requested_bytes), 0);
+    const raw_transfer_result_t r=impl_->emu->raw_catalog_copy_out(generation,slot_id.c_str(),offset,out->empty()?nullptr:out->data(),out->size(),out->size());
+    reply.status=r.status; reply.bytes_transferred=r.bytes_transferred; reply.changed_units=r.changed_units; reply.catalog_generation=r.catalog_generation; if (r.status != RAW_TRANSFER_OK) out->clear(); return reply;
+  }
+  reply.status=RAW_TRANSFER_NOT_FOUND; reply.catalog_generation=generation; return reply;
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_copy_in(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input,
+    const std::string& expected_sha256_hex) {
+  MacRawCatalogTransfer reply; uint8_t hash[32]; raw_write_options_t options;
+  std::vector<MacRawCatalogMetadata> entries;
+  const Status listed=raw_catalog_metadata(generation,&entries);
+  if (!listed.ok()) { reply.status=RAW_TRANSFER_STALE_GENERATION; reply.catalog_generation=raw_catalog_generation(); return reply; }
+  bool found=false;
+  for (const auto& entry : entries) if (entry.slot_id == slot_id) {
+    found=true;
+    if (offset >= entry.size_bytes || input.size() > entry.size_bytes-offset) { reply.status=RAW_TRANSFER_OUT_OF_RANGE; reply.catalog_generation=generation; return reply; }
+    break;
+  }
+  if (!found) { reply.status=RAW_TRANSFER_NOT_FOUND; reply.catalog_generation=generation; return reply; }
+  if (!expected_sha256_hex.empty()) {
+    if (expected_sha256_hex.size() != 64) { reply.status=RAW_TRANSFER_INVALID_REQUEST; return reply; }
+    for (std::size_t i=0;i<32;++i) { const char a=expected_sha256_hex[i*2], b=expected_sha256_hex[i*2+1];
+      auto nibble=[](char c)->int { return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1; };
+      int hi=nibble(a), lo=nibble(b); if(hi<0||lo<0){reply.status=RAW_TRANSFER_INVALID_REQUEST;return reply;} hash[i]=(uint8_t)((hi<<4)|lo); }
+    options.expected_sha256=hash;
+  }
+  const raw_transfer_result_t r=impl_->emu != nullptr ? impl_->emu->raw_catalog_copy_in(generation,slot_id.c_str(),offset,input.empty()?nullptr:input.data(),input.size(),options) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+  reply.status=r.status; reply.bytes_transferred=r.bytes_transferred; reply.changed_units=r.changed_units; reply.catalog_generation=r.catalog_generation; return reply;
+}
+
+// TEM-0224 direct access mode.
+//
+// Unsupported / no guarantee. The mode is disabled by default and becomes
+// reachable only through an explicit opt-in. The copy path above is
+// untouched and remains the formal path.
+bool MacX1Vm::raw_catalog_set_direct_access(bool enabled) {
+  if (impl_->emu == nullptr) return false;
+  impl_->emu->raw_catalog_set_direct_access(enabled);
+  return impl_->emu->raw_catalog_direct_access_enabled() == enabled;
+}
+
+bool MacX1Vm::raw_catalog_direct_access_enabled() const {
+  return impl_->emu != nullptr && impl_->emu->raw_catalog_direct_access_enabled();
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_direct_read(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, std::uint64_t requested_bytes,
+    ByteBuffer* out) const {
+  MacRawCatalogTransfer reply;
+  if (impl_->emu == nullptr || out == nullptr) { reply.status = kMacRawTransferInvalidRequest; return reply; }
+  if (!impl_->emu->raw_catalog_direct_access_enabled()) {
+    reply.status = kMacRawTransferDirectDisabled; reply.catalog_generation = generation; return reply;
+  }
+  raw_direct_handle_t handle;
+  const raw_transfer_status_t acquired =
+      impl_->emu->raw_catalog_direct_acquire(generation, slot_id.c_str(), &handle);
+  if (acquired != RAW_TRANSFER_OK) {
+    reply.status = acquired; reply.catalog_generation = impl_->emu->raw_catalog_generation(); return reply;
+  }
+  out->assign(static_cast<std::size_t>(requested_bytes), 0);
+  const raw_transfer_result_t r = impl_->emu->raw_catalog_direct_read(handle, offset,
+      out->empty() ? nullptr : out->data(), out->size());
+  reply.status = r.status; reply.bytes_transferred = r.bytes_transferred;
+  reply.changed_units = r.changed_units; reply.catalog_generation = r.catalog_generation;
+  if (r.status != RAW_TRANSFER_OK) out->clear();
+  return reply;
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_direct_write(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input) {
+  MacRawCatalogTransfer reply;
+  if (impl_->emu == nullptr) { reply.status = kMacRawTransferInvalidRequest; return reply; }
+  if (!impl_->emu->raw_catalog_direct_access_enabled()) {
+    reply.status = kMacRawTransferDirectDisabled; reply.catalog_generation = generation; return reply;
+  }
+  raw_direct_handle_t handle;
+  const raw_transfer_status_t acquired =
+      impl_->emu->raw_catalog_direct_acquire(generation, slot_id.c_str(), &handle);
+  if (acquired != RAW_TRANSFER_OK) {
+    reply.status = acquired; reply.catalog_generation = impl_->emu->raw_catalog_generation(); return reply;
+  }
+  const raw_transfer_result_t r = impl_->emu->raw_catalog_direct_write(handle, offset,
+      input.empty() ? nullptr : input.data(), input.size());
+  reply.status = r.status; reply.bytes_transferred = r.bytes_transferred;
+  reply.changed_units = r.changed_units; reply.catalog_generation = r.catalog_generation;
+  return reply;
 }
 
 media::MediaMachineProfile MacX1Vm::media_profile() const {

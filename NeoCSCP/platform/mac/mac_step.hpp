@@ -72,6 +72,17 @@ struct MacControlMessage {
   std::string topic;
   // The body of the message. The format is the one of the control plane.
   std::string payload;
+  // TEM-0229: the identity of the request the message belongs to. It is
+  // empty for the messages that are not bound to a request. A deferred
+  // acquisition (a VBlank wait) uses it to correlate its late reply with
+  // the request that armed it.
+  std::string request_id = "";
+  // TEM-0229: the sequence number of the request (0 when unknown).
+  std::uint64_t sequence = 0;
+  // TEM-0229: true when the reply of the message is produced later (a
+  // deferred VBlank acquisition). The producer of the deferred reply
+  // delivers it through the control plane.
+  bool deferred = false;
 };
 
 // The queue of the control plane.

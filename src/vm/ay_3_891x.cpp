@@ -30,6 +30,36 @@ void AY_3_891X::initialize()
 		d_debugger->set_context_io(vm->dummy);
 	}
 #endif
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata, "registers", "PSG Registers", "AY-3-891X PSG", "registers", "psg",
+		"canonical_fields/ay-3-891x-v1", 16, 1, 16, true, RAW_ATOMICITY_WHOLE_REQUEST,
+		RAW_WRITE_DEVICE_REGISTER, "always for X1 family");
+	for(int i = 0; i < 16; i++) { char name[8]; snprintf(name, sizeof(name), "r%d", i); add_raw_field(&metadata, name, (uint16_t)i, 1, true, 0xff); }
+	register_raw_region("registers", metadata, 0, raw_read, raw_validate, raw_write);
+}
+
+raw_transfer_status_t AY_3_891X::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	AY_3_891X* self = (AY_3_891X*)owner;
+	for(size_t i = 0; i < size; i++) dst[i] = (uint8_t)self->read_via_debugger_data8((uint32_t)offset + (uint32_t)i);
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t AY_3_891X::raw_validate(void*, uint32_t, uint64_t, const uint8_t*, size_t)
+{
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t AY_3_891X::raw_write(void* owner, uint32_t, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed)
+{
+	AY_3_891X* self = (AY_3_891X*)owner;
+	*changed = 0;
+	for(size_t i = 0; i < size; i++) {
+		uint32_t index = (uint32_t)offset + (uint32_t)i;
+		if(self->read_via_debugger_data8(index) != src[i]) (*changed)++;
+		self->write_via_debugger_data8(index, src[i]);
+	}
+	return RAW_TRANSFER_OK;
 }
 
 void AY_3_891X::release()

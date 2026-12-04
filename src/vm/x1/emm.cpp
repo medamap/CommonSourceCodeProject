@@ -29,6 +29,33 @@ void EMM::initialize()
 		fio->Fclose();
 	}
 	delete fio;
+
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata, "ram", "EMM RAM", "EMM", "ram", "expanded_memory",
+		"raw_bytes", EMM_BUFFER_SIZE, 1, EMM_BUFFER_SIZE, true, RAW_ATOMICITY_RANGE, RAW_WRITE_STORAGE, "always for X1 family");
+	register_raw_region("ram", metadata, 0, raw_read, raw_validate, raw_write);
+}
+
+raw_transfer_status_t EMM::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	EMM* self = (EMM*)owner;
+	if(size != 0) memcpy(dst, self->data_buffer + (size_t)offset, size);
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t EMM::raw_validate(void*, uint32_t, uint64_t, const uint8_t*, size_t)
+{
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t EMM::raw_write(void* owner, uint32_t, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed)
+{
+	EMM* self = (EMM*)owner;
+	*changed = 0;
+	for(size_t i = 0; i < size; i++) if(self->data_buffer[(size_t)offset + i] != src[i]) (*changed)++;
+	if(size != 0) memcpy(self->data_buffer + (size_t)offset, src, size);
+	if(*changed != 0) self->modified = true;
+	return RAW_TRANSFER_OK;
 }
 
 void EMM::release()

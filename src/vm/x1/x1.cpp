@@ -461,9 +461,27 @@ VM::VM(EMU* parent_emu) : VM_TEMPLATE(parent_emu)
 #endif
 	
 	// initialize all devices
+	begin_raw_catalog_generation(DEVICE_NAME, CONFIG_NAME);
+	memory->set_raw_slot_prefix("memory");
+	emm->set_raw_slot_prefix("emm");
+	display->set_raw_slot_prefix("display");
+	iobus->set_raw_slot_prefix("iobus");
+	cz8rb->set_raw_slot_prefix("cz8rb");
+	crtc->set_raw_slot_prefix("crtc");
+	psg->set_raw_slot_prefix("psg");
+	cpu->set_raw_slot_prefix("cpu.z80");
+	ctc->set_raw_slot_prefix("ctc.main");
+	sio->set_raw_slot_prefix("sio.main");
+	if(sound_type >= 1) ctc1->set_raw_slot_prefix("ctc.sound1");
+	if(sound_type == 2) ctc2->set_raw_slot_prefix("ctc.sound2");
+#ifdef _X1TURBO_FEATURE
+	dma->set_raw_slot_prefix("dma");
+#endif
+	display->register_raw_catalog();
 	for(DEVICE* device = first_device; device; device = device->next_device) {
 		device->initialize();
 	}
+	finalize_raw_catalog_generation();
 	if(!pseudo_sub_cpu) {
 		// load rom images after cpustate is allocated
 		cpu_sub->load_rom_image(create_local_path(SUB_ROM_FILE_NAME));
@@ -497,6 +515,16 @@ VM::VM(EMU* parent_emu) : VM_TEMPLATE(parent_emu)
 			create_local_path(config.last_hard_disk_path[drv], _MAX_PATH, _T("SASI%d.DAT"), drv);
 		}
 	}
+}
+
+void VM::lock_raw_catalog()
+{
+	emu->lock_vm();
+}
+
+void VM::unlock_raw_catalog()
+{
+	emu->unlock_vm();
 }
 
 VM::~VM()

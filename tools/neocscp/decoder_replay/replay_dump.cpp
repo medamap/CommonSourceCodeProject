@@ -200,7 +200,9 @@ struct JsonParser {
 
 bool parse_json(const std::string& text, Json* out) {
   JsonParser parser{text.data(), text.data() + text.size()};
-  return parser.parse_value(out);
+  if (!parser.parse_value(out)) return false;
+  parser.skip_ws();
+  return parser.p == parser.end;
 }
 
 bool read_file(const std::string& path, std::string* out) {
@@ -251,6 +253,46 @@ int refuse(const std::string& why) {
   return 2;
 }
 
+bool has_nonempty_string(const Json& object, const std::string& key) {
+  const Json* value = object.find(key);
+  return value != nullptr && value->kind == Json::Kind::String && !value->text.empty();
+}
+
+bool validate_packed_ranges(const Json& acquisition, std::size_t byte_count,
+                            std::vector<neo::ValidRange>* out) {
+  const Json* ranges = acquisition.find("valid_ranges");
+  if (ranges == nullptr || ranges->kind != Json::Kind::Array || ranges->items.empty()) {
+    return false;
+  }
+  const std::uint64_t logical_length = acquisition.u64("logical_length_bytes");
+  if (logical_length == 0 || acquisition.u64("byte_count") != byte_count) return false;
+
+  std::uint64_t packed_count = 0;
+  std::uint64_t previous_end = 0;
+  bool first = true;
+  for (const Json& item : ranges->items) {
+    if (item.kind != Json::Kind::Object) return false;
+    const Json* offset = item.find("offset");
+    const Json* length = item.find("length");
+    if (offset == nullptr || length == nullptr || offset->kind != Json::Kind::Number ||
+        length->kind != Json::Kind::Number || length->number < 0 || offset->number < 0) {
+      return false;
+    }
+    const std::uint64_t begin = item.u64("offset");
+    const std::uint64_t length_value = item.u64("length");
+    if (length_value == 0 || begin > logical_length ||
+        length_value > logical_length - begin || (!first && begin < previous_end) ||
+        packed_count > UINT64_MAX - length_value) {
+      return false;
+    }
+    previous_end = begin + length_value;
+    packed_count += length_value;
+    out->push_back(neo::ValidRange{begin, length_value});
+    first = false;
+  }
+  return packed_count == byte_count;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -270,9 +312,21 @@ int main(int argc, char** argv) {
     return refuse("bundle JSON unparsable");
   }
 
+  if (acq.kind != Json::Kind::Object || catalog.kind != Json::Kind::Object ||
+      !has_nonempty_string(acq, "request_id") ||
+      !has_nonempty_string(acq, "device_key") ||
+      !has_nonempty_string(acq, "target_key") ||
+      !has_nonempty_string(acq, "catalog_digest") ||
+      !has_nonempty_string(acq, "raw_sha256")) {
+    return refuse("bundle acquisition provenance incomplete");
+  }
+
   // Consistency: the acquisition must belong to this catalog and bytes.
   if (acq.str("catalog_digest") != catalog.str("digest")) {
     return refuse("catalog digest mismatch (stale catalog)");
+  }
+  if (acq.u64("generation") == 0 || acq.u64("generation") != catalog.u64("generation")) {
+    return refuse("catalog generation mismatch (stale provenance)");
   }
   const std::vector<std::uint8_t> bytes(bin_text.begin(), bin_text.end());
   if (neo::semantic_sha256_hex(
@@ -280,15 +334,27 @@ int main(int argc, char** argv) {
     return refuse("dump.bin sha256 mismatch (bytes tampered or truncated)");
   }
 
-  // Locate the device and the target descriptor.
+  std::vector<neo::ValidRange> ranges;
+  if (!validate_packed_ranges(acq, bytes.size(), &ranges)) {
+    return refuse("invalid packed valid_ranges or byte_count");
+  }
+
+  // Locate the device and the target descriptor.  Unknown kinds are never
+  // coerced to register: doing so could turn a malformed request into a decode.
   const Json* devices = catalog.find("devices");
-  if (devices == nullptr) return refuse("catalog has no devices");
+  if (devices == nullptr || devices->kind != Json::Kind::Array) {
+    return refuse("catalog has no devices");
+  }
   const Json* device = nullptr;
   for (const auto& d : devices->items) {
     if (d.str("instance_key") == acq.str("device_key")) device = &d;
   }
   if (device == nullptr) return refuse("device not in catalog");
-  const bool is_region = acq.str("target_kind") == "region";
+  const std::string target_kind = acq.str("target_kind");
+  if (target_kind != "region" && target_kind != "register") {
+    return refuse("unknown target kind");
+  }
+  const bool is_region = target_kind == "region";
   const Json* targets = device->find(is_region ? "regions" : "registers");
   if (targets == nullptr) return refuse("device has no such target kind");
   const Json* target = nullptr;
@@ -296,13 +362,6 @@ int main(int argc, char** argv) {
     if (t.str("key") == acq.str("target_key")) target = &t;
   }
   if (target == nullptr) return refuse("target not in catalog");
-
-  std::vector<neo::ValidRange> ranges;
-  if (const Json* vr = acq.find("valid_ranges")) {
-    for (const auto& r : vr->items) {
-      ranges.push_back(neo::ValidRange{r.u64("offset"), r.u64("length")});
-    }
-  }
 
   neo::DecodedDump decoded;
   if (is_region) {
@@ -315,6 +374,12 @@ int main(int argc, char** argv) {
     region.read_effect = parse_read_effect(target->str("read_effect"));
     region.readable = target->boolean_or("readable");
     region.writable = target->boolean_or("writable");
+    const std::uint64_t offset = acq.u64("offset_bytes");
+    const std::uint64_t length = acq.u64("logical_length_bytes");
+    if (!region.readable || region.read_effect != neo::ReadEffect::None ||
+        offset >= region.byte_length || length > region.byte_length - offset) {
+      return refuse("region target or logical range is not replayable");
+    }
     if (const Json* axes = target->find("axes")) {
       for (const auto& a : axes->items) {
         region.axes.push_back(
@@ -340,6 +405,11 @@ int main(int argc, char** argv) {
     reg.allowed_write_mask = target->u64("allowed_write_mask");
     if (const Json* fields = target->find("fields")) {
       for (const auto& f : fields->items) reg.fields.push_back(parse_field(f));
+    }
+    if (!reg.readable || reg.read_effect != neo::ReadEffect::None ||
+        acq.u64("offset_bytes") != 0 ||
+        acq.u64("logical_length_bytes") != (reg.width_bits + 7u) / 8u) {
+      return refuse("register target or logical range is not replayable");
     }
     decoded = neo::decode_semantic_register(
         reg, neo::Bytes{bytes.data(), bytes.size()}, ranges,

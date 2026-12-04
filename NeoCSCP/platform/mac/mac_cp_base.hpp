@@ -65,6 +65,10 @@ struct MacControlEnvelope {
   std::uint64_t virtual_time_us = 0;
   Generation generation = 0;
   bool is_reply = false;
+  // TEM-0229: a deferred reply is not delivered with the reply queue of the
+  // frame it was produced in. The producer of the deferred reply delivers it
+  // later through `MacControlPlane::deliver_deferred_reply`.
+  bool is_deferred = false;
   Status::Code status_code = Status::Ok;
   std::string status_detail;
 };
@@ -325,6 +329,13 @@ class MacControlPlane final : public IMacStepHooks {
   // Direct synchronous dispatch (also used internally at frame boundaries).
   MacControlEnvelope dispatch(const MacControlEnvelope& request,
                               const MacStepFrame& frame);
+
+  // TEM-0229: delivers a reply that was produced outside the frame boundary
+  // dispatch (a deferred VBlank acquisition) through the same reply path:
+  // the outbox of the step and the active transport. The reply is queued and
+  // flushed at the next frame end, so the ordering with the ordinary replies
+  // of the frame is kept.
+  void deliver_deferred_reply(MacControlEnvelope reply);
 
   // Access to the control-plane debugger execution core.
   MacDebuggerCore& debugger() { return debugger_; }

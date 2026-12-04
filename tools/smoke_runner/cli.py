@@ -3,8 +3,15 @@
 Usage::
 
     python -m tools.smoke_runner.cli run --profile <profile.json> \\
-        --scenario <scenario.json> --out <evidence-root>
+        --scenario <scenario.json> --workspace "$PWD" \\
+        --out <evidence-root> --run-id <new-run-id>
     python -m tools.smoke_runner.cli verify --run <run-directory>
+    python -m tools.smoke_runner.cli claims \\
+        --claims MewMew/Staging/<ticket>/claims.json --root "$PWD"
+
+The exit code is 0 only when the aggregate verdict is ``pass``.  A fixed run
+id whose directory already exists is never overwritten: the command refuses
+and exits with a non-zero status.
 """
 
 from __future__ import annotations
@@ -16,6 +23,8 @@ import sys
 from typing import Any, Dict, List
 
 from .evidence import sha256_file, verify_manifest
+from .provenance import build_provenance
+from .recheck import recheck_run
 from .runner import RunnerError, run_scenario
 from .scenario import ScenarioError, load_profile, load_scenario
 
@@ -30,8 +39,13 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", required=True, help="evidence root directory (new run directory is created inside)")
     run.add_argument("--workspace", default=os.getcwd(), help="working directory of the launched host")
     run.add_argument("--run-id", default=None, help="fixed run identifier")
+    run.add_argument("--ticket", default="", help="ticket the attempt belongs to")
+    run.add_argument("--stage", default="", help="workflow stage of the attempt (worker|stage1|audit)")
+    run.add_argument("--actor", default="", help="actor that executed the attempt")
+    run.add_argument("--session", default="", help="workflow session of the attempt")
+    run.add_argument("--claims", default=None, help="product claims document of the ticket")
 
-    verify = sub.add_parser("verify", help="verify the manifest of a stored attempt")
+    verify = sub.add_parser("verify", help="recompute the manifest and the result of a stored attempt")
     verify.add_argument("--run", required=True, help="run directory")
 
     claims = sub.add_parser("claims", help="verify the file_hash claims of a ticket")
@@ -46,6 +60,36 @@ def _run(args: argparse.Namespace) -> int:
     profile_path = os.path.abspath(args.profile)
     profile = load_profile(profile_path)
     scenario = load_scenario(scenario_path)
+    run_id = args.run_id
+    if run_id and os.path.exists(os.path.join(os.path.abspath(args.out), run_id)):
+        print(
+            json.dumps(
+                {
+                    "error": "fixed run id already exists: the run directory is never overwritten",
+                    "run_id": run_id,
+                    "out": os.path.abspath(args.out),
+                },
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 2
+    provenance: Dict[str, Any] = {}
+    if args.ticket or args.stage or args.actor or args.session or args.claims:
+        root = os.path.abspath(args.workspace)
+        provenance = build_provenance(
+            root=root,
+            ticket=args.ticket,
+            stage=args.stage,
+            actor=args.actor,
+            session=args.session,
+            run_id=run_id or "",
+            profile_path=profile_path,
+            profile=profile,
+            scenario_paths=[scenario_path],
+            claims_path=args.claims,
+            baseline_actor=args.actor or None,
+        )
     outcome = run_scenario(
         profile,
         scenario,
@@ -53,7 +97,9 @@ def _run(args: argparse.Namespace) -> int:
         scenario_dir=scenario_dir,
         workspace=os.path.abspath(args.workspace),
         profile_path=profile_path,
-        run_id=args.run_id,
+        run_id=run_id,
+        provenance=provenance,
+        scenario_document=scenario.raw,
     )
     summary: Dict[str, Any] = {
         "run_dir": outcome["run_dir"],
@@ -65,6 +111,8 @@ def _run(args: argparse.Namespace) -> int:
         },
         "reason_codes": outcome["result"]["reason_codes"],
     }
+    if outcome.get("run_record"):
+        summary["run_record"] = os.path.join(outcome["run_dir"], "run_record.json")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0 if outcome["verdict"] == "pass" else 1
 
@@ -83,29 +131,76 @@ def _verify(args: argparse.Namespace) -> int:
     else:
         summary["verdict"] = "missing_result"
     summary["manifest"] = verify_manifest(run_dir)
+    recomputed = recheck_run(run_dir)
+    summary["recheck"] = {
+        "ok": recomputed.get("ok"),
+        "stored_verdict": recomputed.get("stored_verdict"),
+        "recomputed_verdict": recomputed.get("recomputed_verdict"),
+        "verdict_matches": recomputed.get("verdict_matches"),
+        "observations": recomputed.get("observations"),
+        "mismatches": recomputed.get("mismatches"),
+        "reason_codes": recomputed.get("reason_codes"),
+    }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    ok = summary.get("verdict") == "pass" and summary["manifest"].get("ok")
+    ok = (
+        summary.get("verdict") == "pass"
+        and bool(summary["manifest"].get("ok"))
+        and bool(recomputed.get("ok"))
+    )
     return 0 if ok else 1
 
 
 def _claims(args: argparse.Namespace) -> int:
     with open(args.claims, "r", encoding="utf-8") as handle:
         document = json.load(handle)
+    if not isinstance(document, list):
+        print(
+            json.dumps({"error": "the claims document must be an array of claim objects"}),
+            file=sys.stderr,
+        )
+        return 2
     root = os.path.abspath(args.root)
     rows: List[Dict[str, Any]] = []
-    for claim in document:
-        path = os.path.join(root, claim["path"])
-        actual = sha256_file(path) if os.path.isfile(path) else None
+    schema_errors: List[str] = []
+    for index, claim in enumerate(document):
+        if not isinstance(claim, dict):
+            schema_errors.append(f"claims[{index}]: the claim is not an object")
+            continue
+        kind = claim.get("kind")
+        path = claim.get("path")
+        expected = claim.get("expected_sha256")
+        if kind != "file_hash":
+            schema_errors.append(f"claims[{index}]: kind {kind!r} is not 'file_hash'")
+        if not isinstance(path, str) or not path:
+            schema_errors.append(f"claims[{index}]: the path is missing")
+            continue
+        if not isinstance(expected, str) or len(expected) != 64 or expected != expected.lower():
+            schema_errors.append(f"claims[{index}]: expected_sha256 is not 64 lowercase hex characters")
+            continue
+        absolute = os.path.join(root, path)
+        actual = sha256_file(absolute) if os.path.isfile(absolute) else None
         rows.append(
             {
-                "path": claim["path"],
-                "expected_sha256": claim["expected_sha256"],
+                "path": path,
+                "expected_sha256": expected,
                 "actual_sha256": actual,
-                "matches": actual == claim["expected_sha256"],
+                "matches": actual == expected,
             }
         )
-    print(json.dumps({"claims": rows, "all_match": all(row["matches"] for row in rows)}, indent=2))
-    return 0 if all(row["matches"] for row in rows) else 1
+    all_match = bool(rows) and all(row["matches"] for row in rows) and not schema_errors
+    print(
+        json.dumps(
+            {
+                "claims": rows,
+                "claims_sha256": sha256_file(os.path.abspath(args.claims)),
+                "schema_errors": schema_errors,
+                "all_match": all_match,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0 if all_match else 1
 
 
 def main(argv: List[str] | None = None) -> int:

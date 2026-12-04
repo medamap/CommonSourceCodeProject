@@ -37,6 +37,9 @@ private:
 	int m1_cycle;
 #endif
 	void update_map();
+	static raw_transfer_status_t raw_read(void* owner, uint32_t cookie, uint64_t offset, uint8_t* dst, size_t size);
+	static raw_transfer_status_t raw_validate(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size);
+	static raw_transfer_status_t raw_write(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed);
 	
 public:
 	MEMORY(VM_TEMPLATE* parent_vm, EMU* parent_emu) : DEVICE(parent_vm, parent_emu)

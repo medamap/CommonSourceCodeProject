@@ -59,6 +59,9 @@ private:
 	void write_port8(uint32_t addr, uint32_t data, bool is_dma, int* wait);
 	uint32_t read_port8(uint32_t addr, bool is_dma, int* wait);
 	int get_vram_wait();
+	static raw_transfer_status_t raw_read(void* owner, uint32_t cookie, uint64_t offset, uint8_t* dst, size_t size);
+	static raw_transfer_status_t raw_validate(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size);
+	static raw_transfer_status_t raw_write(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed);
 	
 public:
 	IOBUS(VM_TEMPLATE* parent_vm, EMU* parent_emu) : DEVICE(parent_vm, parent_emu)

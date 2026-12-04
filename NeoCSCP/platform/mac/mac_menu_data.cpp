@@ -8,7 +8,7 @@
 // source: persistent/menu/draft-v7/wasm-gui-x1turbo-proposal.json
 // source sha256: 6198672c78729251a0bd48c4e789bfc9c79158000e05093cd90e101bd95ed190
 // dataset: persistent/menu/draft-v7/menu-draft.json
-// dataset sha256: 6fabfe1bce0509669f03574a588d0979bc9dcab9dd0ff62f20c2629a4c432017
+// dataset sha256: 59ebf7e2acc7d1a0d0dcdb802d5f7e8c7509bb46b354f8f08158a916e0f1a8d5
 
 #include "mac_menu_data.hpp"
 
@@ -299,6 +299,12 @@ const MacMenuNodeData kMenuNodes[] = {
     {"mac-menu-node:ui-locale-en", "English", MacMenuNodeKind::Command, "ui_locale_en", 273, 2, true},
     {"mac-menu-node:open-home-folder", "Open Home Folder", MacMenuNodeKind::Command, "open_home_folder", 0, 999, true},
     {"mac-menu-node:sleep-inhibit", "Sleep Inhibit On / Off", MacMenuNodeKind::Command, "sleep_inhibit_toggle", 145, 13, true},
+    {"mac-menu-node:process-priority", "Process Priority (nice)", MacMenuNodeKind::Popup, "", 261, 2, true},
+    {"mac-menu-node:process-nice-minus5", "High (-5)", MacMenuNodeKind::Command, "process_nice_minus5", 279, 0, true},
+    {"mac-menu-node:process-nice-0", "Normal (0)", MacMenuNodeKind::Command, "process_nice_0", 279, 1, true},
+    {"mac-menu-node:process-nice-5", "Low (5)", MacMenuNodeKind::Command, "process_nice_5", 279, 2, true},
+    {"mac-menu-node:process-nice-10", "Lower (10)", MacMenuNodeKind::Command, "process_nice_10", 279, 3, true},
+    {"mac-menu-node:process-nice-19", "Lowest (19)", MacMenuNodeKind::Command, "process_nice_19", 279, 4, true},
 };
 
 const int kMenuRootIndices[] = {
@@ -318,33 +324,6 @@ const char* mac_platform_menu_name() {
 const std::vector<MacMenuNodeData>& mac_menu_nodes() {
   static const std::vector<MacMenuNodeData> nodes = [] {
     std::vector<MacMenuNodeData> all(std::begin(kMenuNodes), std::end(kMenuNodes));
-    // The M6 generated table already contains the platform menu and the
-    // sleep-inhibition row. Add TEM-0191's Mac-only priority submenu beneath
-    // that existing platform root, without duplicating generated menu rows.
-    std::int32_t platform_root = -1;
-    std::int32_t node_index = 0;
-    for (const auto& node : all) {
-      if (node.id == "mac-menu-node:platform-root") {
-        platform_root = node_index;
-        break;
-      }
-      ++node_index;
-    }
-    if (platform_root >= 0) {
-      const std::int32_t priority_group = static_cast<std::int32_t>(all.size());
-      all.push_back({"mac-menu-node:process-priority", "Process Priority (nice)",
-                     MacMenuNodeKind::Popup, "", platform_root, 2, true});
-      all.push_back({"mac-menu-node:process-nice-minus5", "High (-5)",
-                     MacMenuNodeKind::Command, "process_nice_minus5", priority_group, 0, true});
-      all.push_back({"mac-menu-node:process-nice-0", "Normal (0)",
-                     MacMenuNodeKind::Command, "process_nice_0", priority_group, 1, true});
-      all.push_back({"mac-menu-node:process-nice-5", "Low (5)",
-                     MacMenuNodeKind::Command, "process_nice_5", priority_group, 2, true});
-      all.push_back({"mac-menu-node:process-nice-10", "Lower (10)",
-                     MacMenuNodeKind::Command, "process_nice_10", priority_group, 3, true});
-      all.push_back({"mac-menu-node:process-nice-19", "Lowest (19)",
-                     MacMenuNodeKind::Command, "process_nice_19", priority_group, 4, true});
-    }
     for (auto& node : all) {
       if (node.label == "{platform}") node.label = mac_platform_menu_name();
     }

@@ -16,6 +16,7 @@ from .evidence import (
     EventLog,
     build_manifest,
     sha256_file,
+    utc_now_iso,
     utc_now_run_id,
     write_json,
     write_manifest,
@@ -24,6 +25,7 @@ from .protocol import ProtocolError, SpoolClient, build_request, parse_inner_pay
 from .scenario import Scenario, Step
 
 RESULT_SCHEMA_VERSION = 1
+RUN_RECORD_SCHEMA_VERSION = 1
 
 STEM_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -79,27 +81,49 @@ def _substitute(text: str, values: Dict[str, str]) -> str:
 
 
 def _collect_reference_files(
-    profile: Dict[str, Any], scenario: Scenario, scenario_dir: str, run_dir: str
+    profile: Dict[str, Any],
+    scenario: Scenario,
+    scenario_dir: str,
+    run_dir: str,
+    profile_path: Optional[str] = None,
 ) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
-    """Copies approved comparison images into the run directory."""
+    """Copies approved comparison images into the run directory.
+
+    The reference images are bound by the profile (relative to the profile
+    directory) and by the scenario (relative to the scenario directory).  The
+    copies make the comparison reproducible from the stored run directory
+    alone.
+    """
     reference_dir = os.path.join(run_dir, "reference")
     os.makedirs(reference_dir, exist_ok=True)
     copied: Dict[str, str] = {}
     records: List[Dict[str, Any]] = []
-    sources: List[Tuple[str, Optional[str]]] = []
-    for entry in profile.get("references", []) or []:
+    sources: List[Tuple[str, Optional[str], str]] = []
+    profile_entries = profile.get("references")
+    if not profile_entries:
+        profile_entries = profile.get("reference")
+    for entry in profile_entries or []:
         if isinstance(entry, str):
-            sources.append((entry, None))
+            sources.append((entry, None, "profile"))
         elif isinstance(entry, dict):
-            sources.append((str(entry.get("source", "")), entry.get("sha256")))
+            path = str(entry.get("source") or entry.get("path") or "")
+            sources.append((path, entry.get("sha256"), "profile"))
     for step in scenario.steps:
         region = (step.expect or {}).get("region")
-        if isinstance(region, dict) and region.get("reference"):
-            sources.append((str(region["reference"]), None))
-    for source, expected_hash in sources:
+        if not isinstance(region, dict):
+            continue
+        single = region.get("reference")
+        if isinstance(single, str) and single:
+            sources.append((single, None, "scenario"))
+        for item in region.get("references") or []:
+            if isinstance(item, str) and item:
+                sources.append((item, None, "scenario"))
+    profile_dir = os.path.dirname(os.path.abspath(profile_path)) if profile_path else scenario_dir
+    for source, expected_hash, base in sources:
         if not source:
             continue
-        candidate = source if os.path.isabs(source) else os.path.join(scenario_dir, source)
+        base_dir = profile_dir if base == "profile" else scenario_dir
+        candidate = source if os.path.isabs(source) else os.path.join(base_dir, source)
         if not os.path.isfile(candidate):
             continue
         basename = os.path.basename(candidate)
@@ -115,7 +139,7 @@ def _collect_reference_files(
         records.append(
             {
                 "reference": basename,
-                "source": os.path.relpath(candidate, scenario_dir)
+                "source": os.path.relpath(candidate, base_dir)
                 if not os.path.isabs(source)
                 else source,
                 "sha256": digest,
@@ -250,12 +274,16 @@ def run_scenario(
     workspace: str,
     profile_path: Optional[str] = None,
     run_id: Optional[str] = None,
+    provenance: Optional[Dict[str, Any]] = None,
+    scenario_document: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Runs one scenario and stores the evidence of the attempt."""
     run_id = run_id or utc_now_run_id()
     run_dir = os.path.join(out_dir, run_id)
     if os.path.exists(run_dir):
-        raise RunnerError(f"run directory {run_dir} already exists")
+        raise RunnerError(
+            f"run directory {run_dir} already exists: a fixed run id is never overwritten"
+        )
     os.makedirs(run_dir, exist_ok=False)
 
     machine = str(profile.get("machine", scenario.machine))
@@ -268,7 +296,15 @@ def run_scenario(
         profile_record["profile_sha256"] = sha256_file(os.path.abspath(profile_path))
     write_json(os.path.join(run_dir, "profile.json"), profile_record)
 
-    copied_references, reference_records = _collect_reference_files(profile, scenario, scenario_dir, run_dir)
+    # The scenario document is copied into the run directory so that a later
+    # verification can recompute the expectations from the stored evidence
+    # without trusting the stored result document.
+    scenario_copy = scenario_document if scenario_document is not None else scenario.raw
+    write_json(os.path.join(run_dir, "scenario.json"), scenario_copy)
+
+    copied_references, reference_records = _collect_reference_files(
+        profile, scenario, scenario_dir, run_dir, profile_path
+    )
 
     arms: Dict[str, ArmState] = {}
     profile_dir = os.path.dirname(os.path.abspath(profile_path)) if profile_path else None
@@ -620,7 +656,33 @@ def run_scenario(
     }
     write_json(os.path.join(run_dir, "result.json"), result)
 
+    record: Dict[str, Any] = {
+        "schema_version": RUN_RECORD_SCHEMA_VERSION,
+        "ticket": (provenance or {}).get("ticket", ""),
+        "stage": (provenance or {}).get("stage", ""),
+        "actor": (provenance or {}).get("actor", ""),
+        "session": (provenance or {}).get("session", ""),
+        "run_id": run_id,
+        "machine": machine,
+        "scenario_id": scenario.scenario_id,
+        "verdict": verdict,
+        "reason_codes": result["reason_codes"],
+        "observations": {name: entry["verdict"] for name, entry in observations.items()},
+        "started_utc": (provenance or {}).get("started_utc"),
+        "ended_utc": utc_now_iso(),
+    }
+    if provenance:
+        record["provenance"] = provenance
+    write_json(os.path.join(run_dir, "run_record.json"), record)
+
     manifest = build_manifest(run_dir, run_id, machine)
     manifest_hash = write_manifest(run_dir, manifest)
 
-    return {"run_dir": run_dir, "run_id": run_id, "verdict": verdict, "result": result, "manifest_sha256": manifest_hash}
+    return {
+        "run_dir": run_dir,
+        "run_id": run_id,
+        "verdict": verdict,
+        "result": result,
+        "manifest_sha256": manifest_hash,
+        "run_record": record,
+    }
