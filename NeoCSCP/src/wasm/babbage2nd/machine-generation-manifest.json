@@ -1,0 +1,80 @@
+{
+  "build_options": {
+    "device_macros": {
+      "babbage2nd/babbage2nd": "NEO_MACHINE_DEVICE_BABBAGE2ND_BABBAGE2ND",
+      "babbage2nd/display": "NEO_MACHINE_DEVICE_BABBAGE2ND_DISPLAY",
+      "babbage2nd/keyboard": "NEO_MACHINE_DEVICE_BABBAGE2ND_KEYBOARD",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO"
+    },
+    "device_set": [
+      "babbage2nd/babbage2nd",
+      "babbage2nd/display",
+      "babbage2nd/keyboard",
+      "event",
+      "io",
+      "memory",
+      "z80",
+      "z80ctc",
+      "z80pio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 21,
+    "defines": [
+      "-D_BABBAGE2ND=1"
+    ],
+    "resource_scripts": [
+      "src/res/babbage2nd.rc"
+    ],
+    "vm_sources": [
+      "src/vm/babbage2nd/babbage2nd.cpp",
+      "src/vm/babbage2nd/display.cpp",
+      "src/vm/babbage2nd/keyboard.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80pio.cpp"
+    ]
+  },
+  "config_name": "\"babbage2nd\"",
+  "device_name": "\"GIJUTSU HYORON SHA Babbage-2nd\"",
+  "generated_at": "2026-12-04T23:31:08",
+  "machine": "babbage2nd",
+  "output_sha256": {
+    "src/config.cpp": "ed5d2d19e807b6aaa021bf8da1af307bd6794aead0ef81a086ec0a314af8199d",
+    "src/config.h": "414d61e6b44f32642c4849cf57da479b511c2a6dd8edfdee58ff96db91c84a45",
+    "src/machine_devices.h": "00d50a4c19f590bd256d1814852c59c5f4648f85dc5822c68f6aa7c95773913b"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 124,
+      "kept_lines": 80
+    },
+    "config_source": {
+      "dropped_lines": 366,
+      "kept_lines": 147
+    },
+    "macro_count": 4817
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/babbage2nd.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

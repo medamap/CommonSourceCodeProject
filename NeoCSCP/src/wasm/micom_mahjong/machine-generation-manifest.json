@@ -1,0 +1,71 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "micom_mahjong/keyboard": "NEO_MACHINE_DEVICE_MICOM_MAHJONG_KEYBOARD",
+      "micom_mahjong/memory": "NEO_MACHINE_DEVICE_MICOM_MAHJONG_MEMORY",
+      "micom_mahjong/micom_mahjong": "NEO_MACHINE_DEVICE_MICOM_MAHJONG_MICOM_MAHJONG",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "event",
+      "micom_mahjong/keyboard",
+      "micom_mahjong/memory",
+      "micom_mahjong/micom_mahjong",
+      "pcm1bit",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 18,
+    "defines": [
+      "-D_MICOM_MAHJONG=1"
+    ],
+    "resource_scripts": [
+      "src/res/micom_mahjong.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/micom_mahjong/keyboard.cpp",
+      "src/vm/micom_mahjong/memory.cpp",
+      "src/vm/micom_mahjong/micom_mahjong.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"micom_mahjong\"",
+  "device_name": "\"MICOM MAHJONG\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "micom_mahjong",
+  "output_sha256": {
+    "src/config.cpp": "01322c512b8d0c36ee8a64319f23b87c1e2165b9d4e92b5cd41460f5fe1c0a81",
+    "src/config.h": "393e553f8130c17cf1ca7497c98e5c79183250daf8907e0851f9d069d3419b84",
+    "src/machine_devices.h": "ea03a5535c386419fc45992ae74149c74a77e06bf5d8c92ee3a320d7ea37b8b2"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 119,
+      "kept_lines": 85
+    },
+    "config_source": {
+      "dropped_lines": 347,
+      "kept_lines": 165
+    },
+    "macro_count": 4818
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/micom_mahjong.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

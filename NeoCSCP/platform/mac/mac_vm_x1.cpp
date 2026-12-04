@@ -13,8 +13,12 @@
 #pragma clang diagnostic ignored "-Wsign-compare"
 #include "vm/device.h"
 #include "vm/disk.h"
+#if defined(NEO_MACHINE_DEVICE_HD46505)
 #include "vm/hd46505.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_MB8877)
 #include "vm/mb8877.h"
+#endif
 #pragma clang diagnostic pop
 
 #include <cctype>
@@ -34,8 +38,8 @@ namespace {
 constexpr const char* kRomHomeVariable = "NEO_CSCP_X1_ROM_HOME";
 constexpr const char* kConfigPathVariable = "NEO_CSCP_X1_CONFIG_PATH";
 
-bool parse_indexed_field(const std::string& field, const char* prefix,
-                         int count, int* out_index) {
+[[maybe_unused]] bool parse_indexed_field(const std::string& field, const char* prefix,
+                                           int count, int* out_index) {
   const std::size_t prefix_len = std::strlen(prefix);
   if (field.size() <= prefix_len || field.compare(0, prefix_len, prefix) != 0) {
     return false;
@@ -52,11 +56,14 @@ bool parse_indexed_field(const std::string& field, const char* prefix,
 }
 
 // Core EMU::save_state header version (src/emu.cpp:3078) and end sentinel.
+#ifdef USE_STATE
 constexpr std::uint32_t kCoreStateVersion = 3u;
 constexpr std::int32_t kCoreStateEndSentinel = -1;
+#endif
 
 Status invalid(const char* detail) { return Status{Status::InvalidArgument, detail}; }
 
+#ifdef USE_STATE
 Status validate_core_state_envelope(const std::string& file_path) {
   FILEIO fio;
   if (!fio.Fopen(file_path.c_str(), FILEIO_READ_BINARY)) {
@@ -83,6 +90,7 @@ Status validate_core_state_envelope(const std::string& file_path) {
   }
   return Status{};
 }
+#endif
 
 // Validates that `path` exists as a non-empty regular file and fits in `_MAX_PATH`.
 Status validate_media_file_path(const std::string& path, std::uint64_t* out_size) {
@@ -108,6 +116,7 @@ Status validate_media_file_path(const std::string& path, std::uint64_t* out_size
   return Status{};
 }
 
+#ifdef USE_FLOPPY_DISK
 bool is_d88_family_extension(const std::string& ext) {
   return ext == ".d88" || ext == ".d8e" || ext == ".d77" || ext == ".1dd";
 }
@@ -165,6 +174,7 @@ Status validate_d88_container(const std::string& path,
   }
   return Status{};
 }
+#endif
 
 // Concrete IMediaPort wired directly to core EMU media entry points according
 // to neo::media::MediaCatalog bindings (TEM-0126).
@@ -821,7 +831,9 @@ struct MacX1Vm::Impl {
   std::unique_ptr<MacX1SoundSource> sound_source;
   // The core FDC, found in the device chain at creation (TEM-0144).  The
   // lamp rule reads the medium class and the access pulse from it.
+#if defined(NEO_MACHINE_DEVICE_MB8877)
   MB8877* fdc = nullptr;
+#endif
   // Reading the FDC access signal clears it, so one read is shared by all
   // slot queries inside a short window (one frame of the shell).
   std::uint32_t fdc_access_mask = 0;
@@ -831,7 +843,9 @@ struct MacX1Vm::Impl {
   // The CRTC and the observer are found in the device chain of the core at
   // creation; the observer is detached from the chain right after its
   // creation, so the device inventory of the VM does not change.
+#if defined(NEO_MACHINE_DEVICE_HD46505)
   HD46505* crtc = nullptr;
+#endif
   VBlankWatcherDevice* vblank_watcher = nullptr;
   std::uint64_t vblank_sequence = 0;
   std::uint32_t vblank_clock = 0;
@@ -888,6 +902,7 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   }
   vm->impl_->sound_source.reset(
       new MacX1SoundSource(vm->impl_->emu.get(), vm->impl_->osd));
+#if defined(NEO_MACHINE_DEVICE_MB8877)
   for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
        dev = dev->next_device) {
     if (auto* fdc = dynamic_cast<MB8877*>(dev)) {
@@ -895,11 +910,13 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
       break;
     }
   }
+#endif
   vm->impl_->device = vm->impl_->emu->get_vm()->device_name();
   // TEM-0229: the VBlank edge observer. The CRTC of the core is found in the
   // device chain; the observer is registered as a second receiver of the
   // vertical-blank output signal of the CRTC and is detached from the chain
   // immediately, so nothing else of the VM changes.
+#if defined(NEO_MACHINE_DEVICE_HD46505)
   for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
        dev = dev->next_device) {
     if (auto* crtc = dynamic_cast<HD46505*>(dev)) {
@@ -935,6 +952,7 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
     };
     detach_device_from_vm(core_vm, vm->impl_->vblank_watcher);
   }
+#endif
   (void)vm->impl_->device_catalog.collect_from_vm(
       vm->impl_->emu->get_vm(),
       MachineKey{"mac", std::string(CONFIG_NAME), "default"},
@@ -1015,7 +1033,11 @@ std::string MacX1Vm::state_config_name() const { return std::string(CONFIG_NAME)
 // ---------------------------------------------------------------------------
 
 bool MacX1Vm::vblank_available() const {
+#if defined(NEO_MACHINE_DEVICE_HD46505)
   return impl_ != nullptr && impl_->crtc != nullptr && impl_->vblank_watcher != nullptr;
+#else
+  return false;
+#endif
 }
 
 std::uint64_t MacX1Vm::vblank_sequence() const {
@@ -1389,11 +1411,12 @@ MacVmMediaActivity MacX1Vm::query_media_activity(media::MediaKind kind,
                                                  std::uint32_t slot) const {
   MacVmMediaActivity act;
   if (impl_->emu == nullptr || slot >= 32u) return act;
-  const std::uint32_t bit = 1u << slot;
+  [[maybe_unused]] const std::uint32_t bit = 1u << slot;
   switch (kind) {
     case media::MediaKind::Floppy: {
 #ifdef USE_FLOPPY_DISK
       if (slot < static_cast<std::uint32_t>(USE_FLOPPY_DISK)) {
+#if defined(NEO_MACHINE_DEVICE_MB8877)
         if (impl_->fdc != nullptr) {
           // The medium class is the core FDC's own classification of the
           // inserted image, and the access state is the FDC access pulse:
@@ -1425,7 +1448,9 @@ MacVmMediaActivity MacX1Vm::query_media_activity(media::MediaKind kind,
           act.accessed = (impl_->fdc_access_mask & bit) != 0u;
           act.loading = act.accessed;
           act.indicator_green = true;
-        } else {
+        } else
+#endif
+        {
           act.loading = (impl_->emu->is_floppy_disk_accessed() & bit) != 0u;
           act.indicator_green =
               (impl_->emu->floppy_disk_indicator_color() & bit) == 0u;
@@ -1650,7 +1675,7 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
   if (field == "print_statistics") { *value = config.print_statistics ? 1 : 0; return true; }
   if (field == "special_debug_fdc") { *value = config.special_debug_fdc ? 1 : 0; return true; }
 
-  int idx = 0;
+  [[maybe_unused]] int idx = 0;
 #ifdef USE_FLOPPY_DISK
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     *value = config.correct_disk_timing[idx] ? 1 : 0;
@@ -1751,7 +1776,7 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
   if (field == "print_statistics") { config.print_statistics = (value != 0); return true; }
   if (field == "special_debug_fdc") { config.special_debug_fdc = (value != 0); return true; }
 
-  int idx = 0;
+  [[maybe_unused]] int idx = 0;
 #ifdef USE_FLOPPY_DISK
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     config.correct_disk_timing[idx] = (value != 0);
@@ -1795,7 +1820,7 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
   return false;
 }
 
-bool MacX1Vm::read_core_config_string(const std::string& field,
+bool MacX1Vm::read_core_config_string([[maybe_unused]] const std::string& field,
                                       std::string* value) const {
   if (value == nullptr) return false;
 #ifdef USE_FLOPPY_DISK
@@ -1809,7 +1834,7 @@ bool MacX1Vm::read_core_config_string(const std::string& field,
     *value = config.initial_hard_disk_dir;
     return true;
   }
-  int idx = 0;
+  [[maybe_unused]] int idx = 0;
   if (parse_indexed_field(field, "last_hard_disk_path_", USE_HARD_DISK, &idx)) {
     *value = config.last_hard_disk_path[idx];
     return true;
@@ -1830,8 +1855,8 @@ bool MacX1Vm::read_core_config_string(const std::string& field,
   return false;
 }
 
-bool MacX1Vm::write_core_config_string(const std::string& field,
-                                       const std::string& value) {
+bool MacX1Vm::write_core_config_string([[maybe_unused]] const std::string& field,
+                                       [[maybe_unused]] const std::string& value) {
 #ifdef USE_FLOPPY_DISK
   if (field == "initial_floppy_disk_dir") {
     std::snprintf(config.initial_floppy_disk_dir, _MAX_PATH, "%s", value.c_str());
@@ -1843,7 +1868,7 @@ bool MacX1Vm::write_core_config_string(const std::string& field,
     std::snprintf(config.initial_hard_disk_dir, _MAX_PATH, "%s", value.c_str());
     return true;
   }
-  int idx = 0;
+  [[maybe_unused]] int idx = 0;
   if (parse_indexed_field(field, "last_hard_disk_path_", USE_HARD_DISK, &idx)) {
     std::snprintf(config.last_hard_disk_path[idx], _MAX_PATH, "%s", value.c_str());
     return true;

@@ -1,0 +1,89 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "m5/cmt": "NEO_MACHINE_DEVICE_M5_CMT",
+      "m5/keyboard": "NEO_MACHINE_DEVICE_M5_KEYBOARD",
+      "m5/m5": "NEO_MACHINE_DEVICE_M5_M5",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "io",
+      "m5/cmt",
+      "m5/keyboard",
+      "m5/m5",
+      "memory",
+      "noise",
+      "sn76489an",
+      "tms9918a",
+      "z80",
+      "z80ctc"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 24,
+    "defines": [
+      "-D_M5=1"
+    ],
+    "resource_scripts": [
+      "src/res/m5.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/m5/cmt.cpp",
+      "src/vm/m5/keyboard.cpp",
+      "src/vm/m5/m5.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp"
+    ]
+  },
+  "config_name": "\"m5\"",
+  "device_name": "\"SORD m5\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "m5",
+  "output_sha256": {
+    "src/config.cpp": "67967951dc7811592c1a49a41b7483012e708874b6a36df9262bec9d59b8f7c0",
+    "src/config.h": "7b6746d792306e1d5ffe5cebfe571164b22aad1573b65831900e10528c9861ba",
+    "src/machine_devices.h": "29278d7eeb8c427b6b979161d86e6ed2a4ceaff7579dd535994b45fecf99d87f"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 107,
+      "kept_lines": 97
+    },
+    "config_source": {
+      "dropped_lines": 270,
+      "kept_lines": 241
+    },
+    "macro_count": 4821
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/m5.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

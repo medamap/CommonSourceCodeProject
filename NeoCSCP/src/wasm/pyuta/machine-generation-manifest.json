@@ -1,0 +1,77 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pyuta/memory": "NEO_MACHINE_DEVICE_PYUTA_MEMORY",
+      "pyuta/pyuta": "NEO_MACHINE_DEVICE_PYUTA_PYUTA",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "tms9995": "NEO_MACHINE_DEVICE_TMS9995"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "noise",
+      "pyuta/memory",
+      "pyuta/pyuta",
+      "sn76489an",
+      "tms9918a",
+      "tms9995"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 20,
+    "defines": [
+      "-D_PYUTA=1"
+    ],
+    "resource_scripts": [
+      "src/res/pyuta.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pyuta/memory.cpp",
+      "src/vm/pyuta/pyuta.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/tms9995.cpp"
+    ]
+  },
+  "config_name": "\"pyuta\"",
+  "device_name": "\"TOMY PyuTa\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "pyuta",
+  "output_sha256": {
+    "src/config.cpp": "67967951dc7811592c1a49a41b7483012e708874b6a36df9262bec9d59b8f7c0",
+    "src/config.h": "7b6746d792306e1d5ffe5cebfe571164b22aad1573b65831900e10528c9861ba",
+    "src/machine_devices.h": "e814dff2ef187098c4de2f3341a6ff80b4a7cf0eb8fb2236e4f1a602afc4083a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 107,
+      "kept_lines": 97
+    },
+    "config_source": {
+      "dropped_lines": 270,
+      "kept_lines": 241
+    },
+    "macro_count": 4822
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pyuta.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

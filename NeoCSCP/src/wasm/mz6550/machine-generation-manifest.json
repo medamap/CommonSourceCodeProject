@@ -1,0 +1,140 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i286": "NEO_MACHINE_DEVICE_I286",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8237": "NEO_MACHINE_DEVICE_I8237",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "ls393": "NEO_MACHINE_DEVICE_LS393",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "mz1p17": "NEO_MACHINE_DEVICE_MZ1P17",
+      "mz5500/display": "NEO_MACHINE_DEVICE_MZ5500_DISPLAY",
+      "mz5500/keyboard": "NEO_MACHINE_DEVICE_MZ5500_KEYBOARD",
+      "mz5500/membus": "NEO_MACHINE_DEVICE_MZ5500_MEMBUS",
+      "mz5500/mz5500": "NEO_MACHINE_DEVICE_MZ5500_MZ5500",
+      "mz5500/sysport": "NEO_MACHINE_DEVICE_MZ5500_SYSPORT",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "rp5c01": "NEO_MACHINE_DEVICE_RP5C01",
+      "upd7220": "NEO_MACHINE_DEVICE_UPD7220",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC",
+      "z80sio": "NEO_MACHINE_DEVICE_Z80SIO"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i286",
+      "i386_dasm",
+      "i8237",
+      "i8255",
+      "i8259",
+      "io",
+      "ls393",
+      "memory",
+      "mz1p17",
+      "mz5500/display",
+      "mz5500/keyboard",
+      "mz5500/membus",
+      "mz5500/mz5500",
+      "mz5500/sysport",
+      "noise",
+      "not",
+      "prnfile",
+      "rp5c01",
+      "upd7220",
+      "upd765a",
+      "z80ctc",
+      "z80sio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 41,
+    "defines": [
+      "-D_MZ6550=1"
+    ],
+    "resource_scripts": [
+      "src/res/mz6550.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i286.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ls393.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/mz1p17.cpp",
+      "src/vm/mz5500/display.cpp",
+      "src/vm/mz5500/keyboard.cpp",
+      "src/vm/mz5500/membus.cpp",
+      "src/vm/mz5500/mz5500.cpp",
+      "src/vm/mz5500/sysport.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/rp5c01.cpp",
+      "src/vm/upd7220.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80sio.cpp"
+    ]
+  },
+  "config_name": "\"mz6550\"",
+  "device_name": "\"SHARP MZ-6550\"",
+  "generated_at": "2026-12-04T23:31:12",
+  "machine": "mz6550",
+  "output_sha256": {
+    "src/config.cpp": "7d77c9c29ef9653d4cc80d91db12b460a8b5fb70069d50c1e2e0f355ba09cc34",
+    "src/config.h": "2e2bde245bc50c7820f70b8b34cf17557065ab8b5d931ec7454b19d44180698d",
+    "src/machine_devices.h": "73c2d8dc4d7f22db7f3c81ff21b005bacabaeb3288c1df15a5980db5a695dc1f"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 112,
+      "kept_lines": 92
+    },
+    "config_source": {
+      "dropped_lines": 310,
+      "kept_lines": 199
+    },
+    "macro_count": 4831
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/mz6550.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

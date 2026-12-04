@@ -1,0 +1,125 @@
+{
+  "build_options": {
+    "device_macros": {
+      "and": "NEO_MACHINE_DEVICE_AND",
+      "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "midi": "NEO_MACHINE_DEVICE_MIDI",
+      "mz700/cmos": "NEO_MACHINE_DEVICE_MZ700_CMOS",
+      "mz700/emm": "NEO_MACHINE_DEVICE_MZ700_EMM",
+      "mz700/floppy": "NEO_MACHINE_DEVICE_MZ700_FLOPPY",
+      "mz700/joystick": "NEO_MACHINE_DEVICE_MZ700_JOYSTICK",
+      "mz700/kanji": "NEO_MACHINE_DEVICE_MZ700_KANJI",
+      "mz700/keyboard": "NEO_MACHINE_DEVICE_MZ700_KEYBOARD",
+      "mz700/memory": "NEO_MACHINE_DEVICE_MZ700_MEMORY",
+      "mz700/mz700": "NEO_MACHINE_DEVICE_MZ700_MZ700",
+      "mz700/quickdisk": "NEO_MACHINE_DEVICE_MZ700_QUICKDISK",
+      "mz700/ramfile": "NEO_MACHINE_DEVICE_MZ700_RAMFILE",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80sio": "NEO_MACHINE_DEVICE_Z80SIO"
+    },
+    "device_set": [
+      "and",
+      "cmu800",
+      "datarec",
+      "disk",
+      "event",
+      "i8253",
+      "i8255",
+      "io",
+      "mb8877",
+      "midi",
+      "mz700/cmos",
+      "mz700/emm",
+      "mz700/floppy",
+      "mz700/joystick",
+      "mz700/kanji",
+      "mz700/keyboard",
+      "mz700/memory",
+      "mz700/mz700",
+      "mz700/quickdisk",
+      "mz700/ramfile",
+      "noise",
+      "pcm1bit",
+      "z80",
+      "z80sio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 37,
+    "defines": [
+      "-D_MZ700=1"
+    ],
+    "resource_scripts": [
+      "src/res/mz700.rc"
+    ],
+    "vm_sources": [
+      "src/vm/and.cpp",
+      "src/vm/cmu800.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/midi.cpp",
+      "src/vm/mz700/cmos.cpp",
+      "src/vm/mz700/emm.cpp",
+      "src/vm/mz700/floppy.cpp",
+      "src/vm/mz700/joystick.cpp",
+      "src/vm/mz700/kanji.cpp",
+      "src/vm/mz700/keyboard.cpp",
+      "src/vm/mz700/memory.cpp",
+      "src/vm/mz700/mz700.cpp",
+      "src/vm/mz700/quickdisk.cpp",
+      "src/vm/mz700/ramfile.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80sio.cpp"
+    ]
+  },
+  "config_name": "\"mz700\"",
+  "device_name": "\"SHARP MZ-700 (NTSC)\"",
+  "generated_at": "2026-12-04T23:31:12",
+  "machine": "mz700",
+  "output_sha256": {
+    "src/config.cpp": "b6c2c11c99b317262debde24038ca2d7da678c5fe4d85a59fc9dcae98adc05e1",
+    "src/config.h": "539bb9a2184a623e7715fb023f0474968fcf2c1c2d3906983588983924d8a866",
+    "src/machine_devices.h": "5cfb6aeee426786661e7c8ec07d8ad0593e18963a896fd87f00017b9d4701122"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 94,
+      "kept_lines": 110
+    },
+    "config_source": {
+      "dropped_lines": 210,
+      "kept_lines": 298
+    },
+    "macro_count": 4858
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/mz700.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "build_options": {
+    "device_macros": {
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd146818p": "NEO_MACHINE_DEVICE_HD146818P",
+      "i8237": "NEO_MACHINE_DEVICE_I8237",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "qc10/display": "NEO_MACHINE_DEVICE_QC10_DISPLAY",
+      "qc10/floppy": "NEO_MACHINE_DEVICE_QC10_FLOPPY",
+      "qc10/keyboard": "NEO_MACHINE_DEVICE_QC10_KEYBOARD",
+      "qc10/memory": "NEO_MACHINE_DEVICE_QC10_MEMORY",
+      "qc10/mfont": "NEO_MACHINE_DEVICE_QC10_MFONT",
+      "qc10/qc10": "NEO_MACHINE_DEVICE_QC10_QC10",
+      "upd7220": "NEO_MACHINE_DEVICE_UPD7220",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80sio": "NEO_MACHINE_DEVICE_Z80SIO"
+    },
+    "device_set": [
+      "disk",
+      "event",
+      "hd146818p",
+      "i8237",
+      "i8253",
+      "i8255",
+      "i8259",
+      "io",
+      "noise",
+      "pcm1bit",
+      "qc10/display",
+      "qc10/floppy",
+      "qc10/keyboard",
+      "qc10/memory",
+      "qc10/mfont",
+      "qc10/qc10",
+      "upd7220",
+      "upd765a",
+      "z80",
+      "z80sio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 32,
+    "defines": [
+      "-D_QC10=1"
+    ],
+    "resource_scripts": [
+      "src/res/qc10.rc"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd146818p.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/qc10/display.cpp",
+      "src/vm/qc10/floppy.cpp",
+      "src/vm/qc10/keyboard.cpp",
+      "src/vm/qc10/memory.cpp",
+      "src/vm/qc10/mfont.cpp",
+      "src/vm/qc10/qc10.cpp",
+      "src/vm/upd7220.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80sio.cpp"
+    ]
+  },
+  "config_name": "\"qc10\"",
+  "device_name": "\"EPSON QC-10\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "qc10",
+  "output_sha256": {
+    "src/config.cpp": "4b3ec5efa2ac49a8b159fd198fd91f7e18e06465a359eba426faf1e8f9d89022",
+    "src/config.h": "74eff776d349dc3b9c809a7398b649e7f718c1aada9062fff98e4ed50ab3097c",
+    "src/machine_devices.h": "80b63cd1857462c3ebfafbda769a6b6206f85d7263bede01adf2d24028526934"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 117,
+      "kept_lines": 87
+    },
+    "config_source": {
+      "dropped_lines": 317,
+      "kept_lines": 192
+    },
+    "macro_count": 4821
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/qc10.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

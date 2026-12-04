@@ -1,0 +1,95 @@
+{
+  "build_options": {
+    "device_macros": {
+      "bx1/bx1": "NEO_MACHINE_DEVICE_BX1_BX1",
+      "bx1/display": "NEO_MACHINE_DEVICE_BX1_DISPLAY",
+      "bx1/floppy": "NEO_MACHINE_DEVICE_BX1_FLOPPY",
+      "bx1/keyboard": "NEO_MACHINE_DEVICE_BX1_KEYBOARD",
+      "bx1/printer": "NEO_MACHINE_DEVICE_BX1_PRINTER",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mc6800": "NEO_MACHINE_DEVICE_MC6800",
+      "mc6843": "NEO_MACHINE_DEVICE_MC6843",
+      "mc6844": "NEO_MACHINE_DEVICE_MC6844",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE"
+    },
+    "device_set": [
+      "bx1/bx1",
+      "bx1/display",
+      "bx1/floppy",
+      "bx1/keyboard",
+      "bx1/printer",
+      "disk",
+      "event",
+      "io",
+      "mc6800",
+      "mc6843",
+      "mc6844",
+      "memory",
+      "noise",
+      "prnfile"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 26,
+    "defines": [
+      "-D_BX1=1"
+    ],
+    "resource_scripts": [
+      "src/res/bx1.rc"
+    ],
+    "vm_sources": [
+      "src/vm/bx1/bx1.cpp",
+      "src/vm/bx1/display.cpp",
+      "src/vm/bx1/floppy.cpp",
+      "src/vm/bx1/keyboard.cpp",
+      "src/vm/bx1/printer.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mc6800.cpp",
+      "src/vm/mc6843.cpp",
+      "src/vm/mc6844.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/prnfile.cpp"
+    ]
+  },
+  "config_name": "\"bx1\"",
+  "device_name": "\"CANON BX-1\"",
+  "generated_at": "2026-12-04T23:31:08",
+  "machine": "bx1",
+  "output_sha256": {
+    "src/config.cpp": "52fb5ed2c1fbad45b01b3df7d5974aec89806e0602d64f2e97824c4f57e5bd2a",
+    "src/config.h": "9028f70bf75d9e428b9b762af60f559dc28a37360598f9031090118d124eb298",
+    "src/machine_devices.h": "af434af96ac24e875b66291c38d86ad9e550bdce99cc9eba9cec2310d545f7bc"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 327,
+      "kept_lines": 182
+    },
+    "macro_count": 4828
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/bx1.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

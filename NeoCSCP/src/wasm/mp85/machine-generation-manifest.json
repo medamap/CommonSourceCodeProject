@@ -1,0 +1,89 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8080": "NEO_MACHINE_DEVICE_I8080",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8279": "NEO_MACHINE_DEVICE_I8279",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "mp85/display": "NEO_MACHINE_DEVICE_MP85_DISPLAY",
+      "mp85/keyboard": "NEO_MACHINE_DEVICE_MP85_KEYBOARD",
+      "mp85/membus": "NEO_MACHINE_DEVICE_MP85_MEMBUS",
+      "mp85/mp85": "NEO_MACHINE_DEVICE_MP85_MP85",
+      "noise": "NEO_MACHINE_DEVICE_NOISE"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "i8080",
+      "i8255",
+      "i8279",
+      "io",
+      "memory",
+      "mp85/display",
+      "mp85/keyboard",
+      "mp85/membus",
+      "mp85/mp85",
+      "noise"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 24,
+    "defines": [
+      "-D_MP85=1"
+    ],
+    "resource_scripts": [
+      "src/res/mp85.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8080.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8279.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/mp85/display.cpp",
+      "src/vm/mp85/keyboard.cpp",
+      "src/vm/mp85/membus.cpp",
+      "src/vm/mp85/mp85.cpp",
+      "src/vm/noise.cpp"
+    ]
+  },
+  "config_name": "\"mp85\"",
+  "device_name": "\"MITEC MP-85\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "mp85",
+  "output_sha256": {
+    "src/config.cpp": "dc38bb44e45233eb7202517d56cf596955044cf1db2520f44d8b238b1c270548",
+    "src/config.h": "ee7e6b2631d6a87b6588adee3ce978f490e29751a767210ce830670a0ec97ccf",
+    "src/machine_devices.h": "ce5dc8ee310102f6acf36224f2687a7e20dfd1694138cdd598974076f00b5560"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 112,
+      "kept_lines": 92
+    },
+    "config_source": {
+      "dropped_lines": 318,
+      "kept_lines": 193
+    },
+    "macro_count": 4838
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/mp85.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8080": "NEO_MACHINE_DEVICE_I8080",
+      "i8155": "NEO_MACHINE_DEVICE_I8155",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "yalky/io": "NEO_MACHINE_DEVICE_YALKY_IO",
+      "yalky/yalky": "NEO_MACHINE_DEVICE_YALKY_YALKY"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "i8080",
+      "i8155",
+      "memory",
+      "noise",
+      "yalky/io",
+      "yalky/yalky"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 20,
+    "defines": [
+      "-D_YALKY=1"
+    ],
+    "resource_scripts": [
+      "src/res/yalky.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8080.cpp",
+      "src/vm/i8155.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/yalky/io.cpp",
+      "src/vm/yalky/yalky.cpp"
+    ]
+  },
+  "config_name": "\"yalky\"",
+  "device_name": "\"Yuasa Kyouiku System YALKY\"",
+  "generated_at": "2026-12-04T23:31:17",
+  "machine": "yalky",
+  "output_sha256": {
+    "src/config.cpp": "eba2a5123e67357cfc185bae1c9bb9b19b197ece9727154df2c9286542d1e682",
+    "src/config.h": "534f89aba51765b91684cc6821b97266168f34587cb1c2bf6663293bcab4ec9e",
+    "src/machine_devices.h": "a05ffd23b702fdf6c6de89eed4aec7a638ac1b8806811cf21b68a2596e8d0ef4"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 317,
+      "kept_lines": 194
+    },
+    "macro_count": 4824
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/yalky.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

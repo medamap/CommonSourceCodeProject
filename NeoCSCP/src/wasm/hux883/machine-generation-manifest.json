@@ -1,0 +1,83 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hux883/hux883": "NEO_MACHINE_DEVICE_HUX883_HUX883",
+      "hux883/memory": "NEO_MACHINE_DEVICE_HUX883_MEMORY",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "hux883/hux883",
+      "hux883/memory",
+      "i386_dasm",
+      "i8255",
+      "i86",
+      "noise",
+      "pcm1bit",
+      "tms9918a"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 22,
+    "defines": [
+      "-D_HUX883=1"
+    ],
+    "resource_scripts": [
+      "src/res/hux883.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hux883/hux883.cpp",
+      "src/vm/hux883/memory.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/tms9918a.cpp"
+    ]
+  },
+  "config_name": "\"hux883\"",
+  "device_name": "\"Hudson HuX-883\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "hux883",
+  "output_sha256": {
+    "src/config.cpp": "eba2a5123e67357cfc185bae1c9bb9b19b197ece9727154df2c9286542d1e682",
+    "src/config.h": "534f89aba51765b91684cc6821b97266168f34587cb1c2bf6663293bcab4ec9e",
+    "src/machine_devices.h": "cb88188f9702b9428e8e3bf1e58e29bd419a7913910ded5e3bd1b49abc5c757a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 317,
+      "kept_lines": 194
+    },
+    "macro_count": 4820
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/hux883.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

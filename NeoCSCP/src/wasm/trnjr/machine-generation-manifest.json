@@ -1,0 +1,92 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "midi": "NEO_MACHINE_DEVICE_MIDI",
+      "pcm8bit": "NEO_MACHINE_DEVICE_PCM8BIT",
+      "tmpz84c015": "NEO_MACHINE_DEVICE_TMPZ84C015",
+      "trnjr/display": "NEO_MACHINE_DEVICE_TRNJR_DISPLAY",
+      "trnjr/membus": "NEO_MACHINE_DEVICE_TRNJR_MEMBUS",
+      "trnjr/trnjr": "NEO_MACHINE_DEVICE_TRNJR_TRNJR",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC",
+      "z80sio": "NEO_MACHINE_DEVICE_Z80SIO"
+    },
+    "device_set": [
+      "event",
+      "i8255",
+      "io",
+      "memory",
+      "midi",
+      "pcm8bit",
+      "tmpz84c015",
+      "trnjr/display",
+      "trnjr/membus",
+      "trnjr/trnjr",
+      "z80",
+      "z80ctc",
+      "z80sio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 26,
+    "defines": [
+      "-D_TRNJR=1"
+    ],
+    "resource_scripts": [
+      "src/res/trnjr.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/midi.cpp",
+      "src/vm/pcm8bit.cpp",
+      "src/vm/tmpz84c015.cpp",
+      "src/vm/trnjr/display.cpp",
+      "src/vm/trnjr/membus.cpp",
+      "src/vm/trnjr/trnjr.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80sio.cpp"
+    ]
+  },
+  "config_name": "\"trnjr\"",
+  "device_name": "\"ESP TRN Junior\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "trnjr",
+  "output_sha256": {
+    "src/config.cpp": "4d19d20ceeabe0f3ccabb221d67c1f2d4c64748b83b27a6bcd8e26a28babae4c",
+    "src/config.h": "83251f7295e93c848641a974e715db6b3b9350bbd3ba8cdfacdf07448039eab4",
+    "src/machine_devices.h": "ba33378279ea60d5ed5de14b04345147cc5ec91ea7e2746d07e05b9bbca4c86d"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 121,
+      "kept_lines": 83
+    },
+    "config_source": {
+      "dropped_lines": 355,
+      "kept_lines": 157
+    },
+    "macro_count": 4832
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/trnjr.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

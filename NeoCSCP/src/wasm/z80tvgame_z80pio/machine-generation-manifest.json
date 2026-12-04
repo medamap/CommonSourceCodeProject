@@ -1,0 +1,75 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO",
+      "z80tvgame/joystick": "NEO_MACHINE_DEVICE_Z80TVGAME_JOYSTICK",
+      "z80tvgame/memory": "NEO_MACHINE_DEVICE_Z80TVGAME_MEMORY",
+      "z80tvgame/z80tvgame": "NEO_MACHINE_DEVICE_Z80TVGAME_Z80TVGAME"
+    },
+    "device_set": [
+      "event",
+      "pcm1bit",
+      "z80",
+      "z80pio",
+      "z80tvgame/joystick",
+      "z80tvgame/memory",
+      "z80tvgame/z80tvgame"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 19,
+    "defines": [
+      "-D_Z80TVGAME=1",
+      "-D_USE_Z80PIO=1"
+    ],
+    "resource_scripts": [
+      "src/res/z80tvgame.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80pio.cpp",
+      "src/vm/z80tvgame/joystick.cpp",
+      "src/vm/z80tvgame/memory.cpp",
+      "src/vm/z80tvgame/z80tvgame.cpp"
+    ]
+  },
+  "config_name": "\"z80tvgame_z80pio\"",
+  "device_name": "\"Homebrew Z80 TV GAME SYSTEM (Z80PIO)\"",
+  "generated_at": "2026-12-04T23:31:17",
+  "machine": "z80tvgame_z80pio",
+  "output_sha256": {
+    "src/config.cpp": "817e6a8db788441c5e60612868c65017a241d2cda6c7c397d17cd34bc767137b",
+    "src/config.h": "385a5d86c40a776587ba70165696e2506be20953fcf7bad345e2e54ea4f7cbd7",
+    "src/machine_devices.h": "e7587d3f9cf18097fd1fe538df53967b1dbc0dbe17350f643f3721fe547206bd"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 116,
+      "kept_lines": 88
+    },
+    "config_source": {
+      "dropped_lines": 307,
+      "kept_lines": 205
+    },
+    "macro_count": 4817
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/z80tvgame_z80pio.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

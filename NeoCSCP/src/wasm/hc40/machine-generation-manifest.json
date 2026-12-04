@@ -1,0 +1,83 @@
+{
+  "build_options": {
+    "device_macros": {
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hc40/hc40": "NEO_MACHINE_DEVICE_HC40_HC40",
+      "hc40/io": "NEO_MACHINE_DEVICE_HC40_IO",
+      "hc40/memory": "NEO_MACHINE_DEVICE_HC40_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "ptf20": "NEO_MACHINE_DEVICE_PTF20",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "beep",
+      "datarec",
+      "disk",
+      "event",
+      "hc40/hc40",
+      "hc40/io",
+      "hc40/memory",
+      "noise",
+      "ptf20",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 22,
+    "defines": [
+      "-D_HC40=1"
+    ],
+    "resource_scripts": [
+      "src/res/hc40.rc"
+    ],
+    "vm_sources": [
+      "src/vm/beep.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hc40/hc40.cpp",
+      "src/vm/hc40/io.cpp",
+      "src/vm/hc40/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/ptf20.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"hc40\"",
+  "device_name": "\"EPSON HC-40\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "hc40",
+  "output_sha256": {
+    "src/config.cpp": "48889b8656aee981213bdf5d0cd50fbac2cb5935845145b165f5b34b31c305fc",
+    "src/config.h": "19a545333b3d705d614e1bd959d2c48bcdbd43ff4799673cf22b9163eee315bc",
+    "src/machine_devices.h": "2cc72f7e1b1df86490a6dbf2740933e1c536375f0143faad7366931773641b98"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 109,
+      "kept_lines": 95
+    },
+    "config_source": {
+      "dropped_lines": 284,
+      "kept_lines": 224
+    },
+    "macro_count": 4821
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/hc40.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

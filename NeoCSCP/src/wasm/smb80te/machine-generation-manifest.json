@@ -1,0 +1,80 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "smb80te/memory": "NEO_MACHINE_DEVICE_SMB80TE_MEMORY",
+      "smb80te/smb80te": "NEO_MACHINE_DEVICE_SMB80TE_SMB80TE",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "io",
+      "noise",
+      "not",
+      "smb80te/memory",
+      "smb80te/smb80te",
+      "z80",
+      "z80pio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 21,
+    "defines": [
+      "-D_SMB80TE=1"
+    ],
+    "resource_scripts": [
+      "src/res/smb80te.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/smb80te/memory.cpp",
+      "src/vm/smb80te/smb80te.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80pio.cpp"
+    ]
+  },
+  "config_name": "\"smb80te\"",
+  "device_name": "\"SHARP SM-B-80TE\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "smb80te",
+  "output_sha256": {
+    "src/config.cpp": "ef21e5afbc2061db572e5d07c7f9e49030725822789b1cc59946f14e1a8975c8",
+    "src/config.h": "50025508501b8e5e265231ebdb389c7cc9d9bbafb32a067ed85ebcf32218e82b",
+    "src/machine_devices.h": "1c6447bac8179249f01aa04b2e69d7a05f11d5ed0f85ea2198cc55729808ec4f"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 112,
+      "kept_lines": 92
+    },
+    "config_source": {
+      "dropped_lines": 314,
+      "kept_lines": 197
+    },
+    "macro_count": 4824
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/smb80te.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "ld700": "NEO_MACHINE_DEVICE_LD700",
+      "msx/joystick": "NEO_MACHINE_DEVICE_MSX_JOYSTICK",
+      "msx/kanjirom": "NEO_MACHINE_DEVICE_MSX_KANJIROM",
+      "msx/keyboard": "NEO_MACHINE_DEVICE_MSX_KEYBOARD",
+      "msx/memory_ex": "NEO_MACHINE_DEVICE_MSX_MEMORY_EX",
+      "msx/msx_ex": "NEO_MACHINE_DEVICE_MSX_MSX_EX",
+      "msx/printer": "NEO_MACHINE_DEVICE_MSX_PRINTER",
+      "msx/scc": "NEO_MACHINE_DEVICE_MSX_SCC",
+      "msx/sound_cart": "NEO_MACHINE_DEVICE_MSX_SOUND_CART",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "ym2413": "NEO_MACHINE_DEVICE_YM2413",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "datarec",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8255",
+      "io",
+      "ld700",
+      "msx/joystick",
+      "msx/kanjirom",
+      "msx/keyboard",
+      "msx/memory_ex",
+      "msx/msx_ex",
+      "msx/printer",
+      "msx/scc",
+      "msx/sound_cart",
+      "noise",
+      "not",
+      "pcm1bit",
+      "prnfile",
+      "tms9918a",
+      "ym2413",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 38,
+    "defines": [
+      "-D_PX7=1"
+    ],
+    "resource_scripts": [
+      "src/res/px7.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ld700.cpp",
+      "src/vm/msx/joystick.cpp",
+      "src/vm/msx/kanjirom.cpp",
+      "src/vm/msx/keyboard.cpp",
+      "src/vm/msx/memory_ex.cpp",
+      "src/vm/msx/msx_ex.cpp",
+      "src/vm/msx/printer.cpp",
+      "src/vm/msx/scc.cpp",
+      "src/vm/msx/sound_cart.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/ym2413.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"px7\"",
+  "device_name": "\"PIONEER PX-7\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "px7",
+  "output_sha256": {
+    "src/config.cpp": "0081f17b3e0e60ee99f44f548dcd4ab143f779d1bfa6974a004ccc5e39e33433",
+    "src/config.h": "229fa3678ead6ee60cba9ef77330787109bf452c57e693ae4cd1e4568e8bf2ad",
+    "src/machine_devices.h": "ed984499d00f0131414fb4caed9830c608886946591c4deda92f3fe35e648975"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 103,
+      "kept_lines": 101
+    },
+    "config_source": {
+      "dropped_lines": 254,
+      "kept_lines": 257
+    },
+    "macro_count": 4836
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/px7.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

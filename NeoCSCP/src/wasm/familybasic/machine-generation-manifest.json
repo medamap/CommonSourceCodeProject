@@ -1,0 +1,80 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "familybasic/apu": "NEO_MACHINE_DEVICE_FAMILYBASIC_APU",
+      "familybasic/familybasic": "NEO_MACHINE_DEVICE_FAMILYBASIC_FAMILYBASIC",
+      "familybasic/memory": "NEO_MACHINE_DEVICE_FAMILYBASIC_MEMORY",
+      "familybasic/ppu": "NEO_MACHINE_DEVICE_FAMILYBASIC_PPU",
+      "m6502": "NEO_MACHINE_DEVICE_M6502",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "ym2413": "NEO_MACHINE_DEVICE_YM2413"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "familybasic/apu",
+      "familybasic/familybasic",
+      "familybasic/memory",
+      "familybasic/ppu",
+      "m6502",
+      "noise",
+      "ym2413"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 21,
+    "defines": [
+      "-D_FAMILYBASIC=1"
+    ],
+    "resource_scripts": [
+      "src/res/familybasic.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/familybasic/apu.cpp",
+      "src/vm/familybasic/familybasic.cpp",
+      "src/vm/familybasic/memory.cpp",
+      "src/vm/familybasic/ppu.cpp",
+      "src/vm/m6502.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/ym2413.cpp"
+    ]
+  },
+  "config_name": "\"familybasic\"",
+  "device_name": "\"Nintendo Family BASIC\"",
+  "generated_at": "2026-12-04T23:31:09",
+  "machine": "familybasic",
+  "output_sha256": {
+    "src/config.cpp": "382ce9da956ef7d2005a7fd2ad1b25437857808d56f9db88099a2484ecae6c1b",
+    "src/config.h": "08c61d00d37adb92ed04a3946647d87d01b065e49e906a2d78e3a58176584563",
+    "src/machine_devices.h": "a4dfd9c277eedc0bb75599cbdc8c2cf761fff6e8569147d16461bb1fd6a5fd9d"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 108,
+      "kept_lines": 96
+    },
+    "config_source": {
+      "dropped_lines": 279,
+      "kept_lines": 232
+    },
+    "macro_count": 4822
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/familybasic.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

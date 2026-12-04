@@ -1,0 +1,113 @@
+{
+  "build_options": {
+    "device_macros": {
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "jx/display": "NEO_MACHINE_DEVICE_JX_DISPLAY",
+      "jx/floppy": "NEO_MACHINE_DEVICE_JX_FLOPPY",
+      "jx/i86": "NEO_MACHINE_DEVICE_JX_I86",
+      "jx/jx": "NEO_MACHINE_DEVICE_JX_JX",
+      "jx/keyboard": "NEO_MACHINE_DEVICE_JX_KEYBOARD",
+      "jx/speaker": "NEO_MACHINE_DEVICE_JX_SPEAKER",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A"
+    },
+    "device_set": [
+      "disk",
+      "event",
+      "hd46505",
+      "i386_dasm",
+      "i8251",
+      "i8253",
+      "i8255",
+      "i8259",
+      "io",
+      "jx/display",
+      "jx/floppy",
+      "jx/i86",
+      "jx/jx",
+      "jx/keyboard",
+      "jx/speaker",
+      "memory",
+      "noise",
+      "pcm1bit",
+      "sn76489an",
+      "upd765a"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 32,
+    "defines": [
+      "-D_JX=1"
+    ],
+    "resource_scripts": [
+      "src/res/jx.rc"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/jx/display.cpp",
+      "src/vm/jx/floppy.cpp",
+      "src/vm/jx/i86.cpp",
+      "src/vm/jx/jx.cpp",
+      "src/vm/jx/keyboard.cpp",
+      "src/vm/jx/speaker.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/upd765a.cpp"
+    ]
+  },
+  "config_name": "\"jx\"",
+  "device_name": "\"IBM Japan Ltd PC/JX\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "jx",
+  "output_sha256": {
+    "src/config.cpp": "19280714f6045afeded52fabc17604cdaa8effb18c9fe481c5653ae6e4789db7",
+    "src/config.h": "a85e7464dc8bb42a798003f7a5cdccc95c570e0dd0c791178af7c474e74645ea",
+    "src/machine_devices.h": "e0667968cb7146af9a31842308394470a11deef6b504ad19f44cea3f5ab49107"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 314,
+      "kept_lines": 195
+    },
+    "macro_count": 4825
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/jx.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

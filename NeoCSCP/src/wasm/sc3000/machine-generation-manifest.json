@@ -1,0 +1,95 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "sc3000/keyboard": "NEO_MACHINE_DEVICE_SC3000_KEYBOARD",
+      "sc3000/memory": "NEO_MACHINE_DEVICE_SC3000_MEMORY",
+      "sc3000/sc3000": "NEO_MACHINE_DEVICE_SC3000_SC3000",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "datarec",
+      "disk",
+      "event",
+      "i8251",
+      "i8255",
+      "io",
+      "noise",
+      "sc3000/keyboard",
+      "sc3000/memory",
+      "sc3000/sc3000",
+      "sn76489an",
+      "tms9918a",
+      "upd765a",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 26,
+    "defines": [
+      "-D_SC3000=1"
+    ],
+    "resource_scripts": [
+      "src/res/sc3000.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/sc3000/keyboard.cpp",
+      "src/vm/sc3000/memory.cpp",
+      "src/vm/sc3000/sc3000.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"sc3000\"",
+  "device_name": "\"SEGA SC-3000\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "sc3000",
+  "output_sha256": {
+    "src/config.cpp": "bddf2d2acf8749625f0f3881b0e5f839bbd610db739aa94226fe3cc34f4dbdac",
+    "src/config.h": "fdc54e868a46e4f339ae47eaa21ab0f5865ba5d5af3d7783a213f8d0610a786b",
+    "src/machine_devices.h": "c771c5790640c5554f6f5a2e051d732e7d5aacca0647b16891b6b8d70922b5aa"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 102,
+      "kept_lines": 102
+    },
+    "config_source": {
+      "dropped_lines": 237,
+      "kept_lines": 271
+    },
+    "macro_count": 4826
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/sc3000.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

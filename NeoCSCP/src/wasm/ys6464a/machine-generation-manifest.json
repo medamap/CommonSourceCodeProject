@@ -1,0 +1,80 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "ys6464a/display": "NEO_MACHINE_DEVICE_YS6464A_DISPLAY",
+      "ys6464a/keyboard": "NEO_MACHINE_DEVICE_YS6464A_KEYBOARD",
+      "ys6464a/ys6464a": "NEO_MACHINE_DEVICE_YS6464A_YS6464A",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "event",
+      "i8255",
+      "io",
+      "memory",
+      "pcm1bit",
+      "ys6464a/display",
+      "ys6464a/keyboard",
+      "ys6464a/ys6464a",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 21,
+    "defines": [
+      "-D_YS6464A=1"
+    ],
+    "resource_scripts": [
+      "src/res/ys6464a.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/ys6464a/display.cpp",
+      "src/vm/ys6464a/keyboard.cpp",
+      "src/vm/ys6464a/ys6464a.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"ys6464a\"",
+  "device_name": "\"SHINKO SANGYO YS-6464A\"",
+  "generated_at": "2026-12-04T23:31:17",
+  "machine": "ys6464a",
+  "output_sha256": {
+    "src/config.cpp": "ed5d2d19e807b6aaa021bf8da1af307bd6794aead0ef81a086ec0a314af8199d",
+    "src/config.h": "414d61e6b44f32642c4849cf57da479b511c2a6dd8edfdee58ff96db91c84a45",
+    "src/machine_devices.h": "dbbbcb2cd067ab17117eb2f4d68c6e5e54264d5c7efc2a3639d83864ab0fb228"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 124,
+      "kept_lines": 80
+    },
+    "config_source": {
+      "dropped_lines": 366,
+      "kept_lines": 147
+    },
+    "macro_count": 4817
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/ys6464a.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "build_options": {
+    "device_macros": {
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fm16pi/fm16pi": "NEO_MACHINE_DEVICE_FM16PI_FM16PI",
+      "fm16pi/sub": "NEO_MACHINE_DEVICE_FM16PI_SUB",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "msm58321": "NEO_MACHINE_DEVICE_MSM58321",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT"
+    },
+    "device_set": [
+      "disk",
+      "event",
+      "fm16pi/fm16pi",
+      "fm16pi/sub",
+      "i386_dasm",
+      "i8251",
+      "i8253",
+      "i8255",
+      "i8259",
+      "i86",
+      "io",
+      "mb8877",
+      "memory",
+      "msm58321",
+      "noise",
+      "not",
+      "pcm1bit"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 29,
+    "defines": [
+      "-D_FM16PI=1"
+    ],
+    "resource_scripts": [
+      "src/res/fm16pi.rc"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fm16pi/fm16pi.cpp",
+      "src/vm/fm16pi/sub.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp"
+    ]
+  },
+  "config_name": "\"fm16pi\"",
+  "device_name": "\"FUJITSU FM16pi\"",
+  "generated_at": "2026-12-04T23:31:09",
+  "machine": "fm16pi",
+  "output_sha256": {
+    "src/config.cpp": "34e16f01b4d185bff8194aca819f7dc58e3f163fac985caa2c2a9a7c46b693e3",
+    "src/config.h": "9183e407a1467df5d4da8aeba21f5e4a1ae6b6585bbdf5a3b40dd00fdcac98ac",
+    "src/machine_devices.h": "cea9d05a4c7e3f5b4e6fa7f402d2f9ca686715f75e0b44bf1020a13c39a5e7e2"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 117,
+      "kept_lines": 87
+    },
+    "config_source": {
+      "dropped_lines": 321,
+      "kept_lines": 188
+    },
+    "macro_count": 4819
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/fm16pi.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

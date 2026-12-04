@@ -1,0 +1,116 @@
+{
+  "build_options": {
+    "device_macros": {
+      "and": "NEO_MACHINE_DEVICE_AND",
+      "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "ls393": "NEO_MACHINE_DEVICE_LS393",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "midi": "NEO_MACHINE_DEVICE_MIDI",
+      "mz1p17": "NEO_MACHINE_DEVICE_MZ1P17",
+      "mz80k/keyboard": "NEO_MACHINE_DEVICE_MZ80K_KEYBOARD",
+      "mz80k/memory": "NEO_MACHINE_DEVICE_MZ80K_MEMORY",
+      "mz80k/mz80aif": "NEO_MACHINE_DEVICE_MZ80K_MZ80AIF",
+      "mz80k/mz80k": "NEO_MACHINE_DEVICE_MZ80K_MZ80K",
+      "mz80k/printer": "NEO_MACHINE_DEVICE_MZ80K_PRINTER",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "and",
+      "cmu800",
+      "datarec",
+      "disk",
+      "event",
+      "i8253",
+      "i8255",
+      "io",
+      "ls393",
+      "mb8877",
+      "midi",
+      "mz1p17",
+      "mz80k/keyboard",
+      "mz80k/memory",
+      "mz80k/mz80aif",
+      "mz80k/mz80k",
+      "mz80k/printer",
+      "noise",
+      "pcm1bit",
+      "prnfile",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 34,
+    "defines": [
+      "-D_MZ80A=1"
+    ],
+    "resource_scripts": [
+      "src/res/mz80a.rc"
+    ],
+    "vm_sources": [
+      "src/vm/and.cpp",
+      "src/vm/cmu800.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ls393.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/midi.cpp",
+      "src/vm/mz1p17.cpp",
+      "src/vm/mz80k/keyboard.cpp",
+      "src/vm/mz80k/memory.cpp",
+      "src/vm/mz80k/mz80aif.cpp",
+      "src/vm/mz80k/mz80k.cpp",
+      "src/vm/mz80k/printer.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"mz80a\"",
+  "device_name": "\"SHARP MZ-80A\"",
+  "generated_at": "2026-12-04T23:31:12",
+  "machine": "mz80a",
+  "output_sha256": {
+    "src/config.cpp": "72f7e314e69b498bdb9e3c6bd506de7e414f3dc1026275c4d52cf1189aac649f",
+    "src/config.h": "05d0f3f0cd8f9da27f079f4f230db2ac91166c923d4202d1d581305d6a41f5de",
+    "src/machine_devices.h": "ea30719d9e189451030b048f3caccd5818a184cf176375d6e9085daefc56f0fe"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 103,
+      "kept_lines": 101
+    },
+    "config_source": {
+      "dropped_lines": 263,
+      "kept_lines": 245
+    },
+    "macro_count": 4844
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/mz80a.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

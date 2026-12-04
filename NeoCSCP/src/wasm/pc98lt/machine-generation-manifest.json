@@ -1,0 +1,128 @@
+{
+  "build_options": {
+    "device_macros": {
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "midi": "NEO_MACHINE_DEVICE_MIDI",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pc9801/keyboard": "NEO_MACHINE_DEVICE_PC9801_KEYBOARD",
+      "pc9801/serial": "NEO_MACHINE_DEVICE_PC9801_SERIAL",
+      "pc98ha/calendar": "NEO_MACHINE_DEVICE_PC98HA_CALENDAR",
+      "pc98ha/floppy": "NEO_MACHINE_DEVICE_PC98HA_FLOPPY",
+      "pc98ha/membus": "NEO_MACHINE_DEVICE_PC98HA_MEMBUS",
+      "pc98ha/note": "NEO_MACHINE_DEVICE_PC98HA_NOTE",
+      "pc98ha/pc98ha": "NEO_MACHINE_DEVICE_PC98HA_PC98HA",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "upd1990a": "NEO_MACHINE_DEVICE_UPD1990A",
+      "upd71071": "NEO_MACHINE_DEVICE_UPD71071",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A"
+    },
+    "device_set": [
+      "beep",
+      "disk",
+      "event",
+      "i386_dasm",
+      "i8251",
+      "i8253",
+      "i8255",
+      "i8259",
+      "i86",
+      "io",
+      "memory",
+      "midi",
+      "noise",
+      "not",
+      "pc9801/keyboard",
+      "pc9801/serial",
+      "pc98ha/calendar",
+      "pc98ha/floppy",
+      "pc98ha/membus",
+      "pc98ha/note",
+      "pc98ha/pc98ha",
+      "prnfile",
+      "upd1990a",
+      "upd71071",
+      "upd765a"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 38,
+    "defines": [
+      "-D_PC98LT=1"
+    ],
+    "resource_scripts": [
+      "src/res/pc98lt.rc"
+    ],
+    "vm_sources": [
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/midi.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pc9801/keyboard.cpp",
+      "src/vm/pc9801/serial.cpp",
+      "src/vm/pc98ha/calendar.cpp",
+      "src/vm/pc98ha/floppy.cpp",
+      "src/vm/pc98ha/membus.cpp",
+      "src/vm/pc98ha/note.cpp",
+      "src/vm/pc98ha/pc98ha.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/upd1990a.cpp",
+      "src/vm/upd71071.cpp",
+      "src/vm/upd765a.cpp"
+    ]
+  },
+  "config_name": "\"pc98lt\"",
+  "device_name": "\"NEC PC-98LT\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "pc98lt",
+  "output_sha256": {
+    "src/config.cpp": "5162cb1d9a748944e42099363e4347187546397ce688740114c844ee2145773b",
+    "src/config.h": "77efbf281a771964d0c160d2f2e47112b6439d76f2ca0265d5407beb42bd20b4",
+    "src/machine_devices.h": "337e741c89eeee68ed4d082188a0e578da856aaa52c93d6556340f47b44f4935"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 313,
+      "kept_lines": 196
+    },
+    "macro_count": 4828
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pc98lt.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

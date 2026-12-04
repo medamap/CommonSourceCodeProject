@@ -23,7 +23,13 @@
 #include "compat/include/neo_mac_core_osd.h"
 
 #if defined(NEO_MAC_GENERATED_CONFIG)
+#if defined(NEO_MAC_GENERATED_CONFIG_HEADER)
+// The generated config header of the machine that is built (TEM-0238): the
+// build derives the path from the generated artifacts of the machine.
+#include NEO_MAC_GENERATED_CONFIG_HEADER
+#else
 #include "compat/include/neo_mac_core_config.h"
+#endif
 #endif
 
 #include "emu.h"

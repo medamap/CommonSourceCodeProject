@@ -1,0 +1,86 @@
+{
+  "build_options": {
+    "device_macros": {
+      "crc80/crc80": "NEO_MACHINE_DEVICE_CRC80_CRC80",
+      "crc80/display": "NEO_MACHINE_DEVICE_CRC80_DISPLAY",
+      "crc80/membus": "NEO_MACHINE_DEVICE_CRC80_MEMBUS",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO"
+    },
+    "device_set": [
+      "crc80/crc80",
+      "crc80/display",
+      "crc80/membus",
+      "datarec",
+      "event",
+      "io",
+      "memory",
+      "noise",
+      "not",
+      "z80",
+      "z80pio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 23,
+    "defines": [
+      "-D_CRC80=1"
+    ],
+    "resource_scripts": [
+      "src/res/crc80.rc"
+    ],
+    "vm_sources": [
+      "src/vm/crc80/crc80.cpp",
+      "src/vm/crc80/display.cpp",
+      "src/vm/crc80/membus.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80pio.cpp"
+    ]
+  },
+  "config_name": "\"crc80\"",
+  "device_name": "\"Computer Research CRC-80\"",
+  "generated_at": "2026-12-04T23:31:08",
+  "machine": "crc80",
+  "output_sha256": {
+    "src/config.cpp": "ef21e5afbc2061db572e5d07c7f9e49030725822789b1cc59946f14e1a8975c8",
+    "src/config.h": "092140a2983b7ad23f26938ec48c7729ebc2c788dc2a866920fcbe8f5ccc61c1",
+    "src/machine_devices.h": "957e7555ebf0ea661c69e64bfdb73a375a697482dde4313c167dc7e68f50e68a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 111,
+      "kept_lines": 93
+    },
+    "config_source": {
+      "dropped_lines": 314,
+      "kept_lines": 197
+    },
+    "macro_count": 4836
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/crc80.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

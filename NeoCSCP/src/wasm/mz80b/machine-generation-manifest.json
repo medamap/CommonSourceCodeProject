@@ -1,0 +1,128 @@
+{
+  "build_options": {
+    "device_macros": {
+      "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "midi": "NEO_MACHINE_DEVICE_MIDI",
+      "mz1p17": "NEO_MACHINE_DEVICE_MZ1P17",
+      "mz2500/cmt": "NEO_MACHINE_DEVICE_MZ2500_CMT",
+      "mz2500/floppy": "NEO_MACHINE_DEVICE_MZ2500_FLOPPY",
+      "mz2500/keyboard": "NEO_MACHINE_DEVICE_MZ2500_KEYBOARD",
+      "mz2500/memory80b": "NEO_MACHINE_DEVICE_MZ2500_MEMORY80B",
+      "mz2500/mz1r12": "NEO_MACHINE_DEVICE_MZ2500_MZ1R12",
+      "mz2500/mz1r13": "NEO_MACHINE_DEVICE_MZ2500_MZ1R13",
+      "mz2500/mz80b": "NEO_MACHINE_DEVICE_MZ2500_MZ80B",
+      "mz2500/pio3034": "NEO_MACHINE_DEVICE_MZ2500_PIO3034",
+      "mz2500/printer": "NEO_MACHINE_DEVICE_MZ2500_PRINTER",
+      "mz2500/timer": "NEO_MACHINE_DEVICE_MZ2500_TIMER",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO"
+    },
+    "device_set": [
+      "cmu800",
+      "datarec",
+      "disk",
+      "event",
+      "i8253",
+      "i8255",
+      "io",
+      "mb8877",
+      "midi",
+      "mz1p17",
+      "mz2500/cmt",
+      "mz2500/floppy",
+      "mz2500/keyboard",
+      "mz2500/memory80b",
+      "mz2500/mz1r12",
+      "mz2500/mz1r13",
+      "mz2500/mz80b",
+      "mz2500/pio3034",
+      "mz2500/printer",
+      "mz2500/timer",
+      "noise",
+      "pcm1bit",
+      "prnfile",
+      "z80",
+      "z80pio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 38,
+    "defines": [
+      "-D_MZ80B=1"
+    ],
+    "resource_scripts": [
+      "src/res/mz80b.rc"
+    ],
+    "vm_sources": [
+      "src/vm/cmu800.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/midi.cpp",
+      "src/vm/mz1p17.cpp",
+      "src/vm/mz2500/cmt.cpp",
+      "src/vm/mz2500/floppy.cpp",
+      "src/vm/mz2500/keyboard.cpp",
+      "src/vm/mz2500/memory80b.cpp",
+      "src/vm/mz2500/mz1r12.cpp",
+      "src/vm/mz2500/mz1r13.cpp",
+      "src/vm/mz2500/mz80b.cpp",
+      "src/vm/mz2500/pio3034.cpp",
+      "src/vm/mz2500/printer.cpp",
+      "src/vm/mz2500/timer.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80pio.cpp"
+    ]
+  },
+  "config_name": "\"mz80b\"",
+  "device_name": "\"SHARP MZ-80B\"",
+  "generated_at": "2026-12-04T23:31:13",
+  "machine": "mz80b",
+  "output_sha256": {
+    "src/config.cpp": "6723239c0309304a11ae3b1a09351863a084eee2db310c37cc33ddc01ccd9a28",
+    "src/config.h": "6c6039db7c3a58ecea45b7bf5b2a9944e41ff9b074994c225c2e435e77692688",
+    "src/machine_devices.h": "35a93e22889581cdde1dd165841788e30efe519de7cad1abd98bcd008263a597"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 101,
+      "kept_lines": 103
+    },
+    "config_source": {
+      "dropped_lines": 259,
+      "kept_lines": 249
+    },
+    "macro_count": 4853
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/mz80b.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "ls393": "NEO_MACHINE_DEVICE_LS393",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pasopia7/display": "NEO_MACHINE_DEVICE_PASOPIA7_DISPLAY",
+      "pasopia7/floppy": "NEO_MACHINE_DEVICE_PASOPIA7_FLOPPY",
+      "pasopia7/iobus": "NEO_MACHINE_DEVICE_PASOPIA7_IOBUS",
+      "pasopia7/iotrap": "NEO_MACHINE_DEVICE_PASOPIA7_IOTRAP",
+      "pasopia7/joypac2": "NEO_MACHINE_DEVICE_PASOPIA7_JOYPAC2",
+      "pasopia7/kanjipac2": "NEO_MACHINE_DEVICE_PASOPIA7_KANJIPAC2",
+      "pasopia7/keyboard": "NEO_MACHINE_DEVICE_PASOPIA7_KEYBOARD",
+      "pasopia7/memory": "NEO_MACHINE_DEVICE_PASOPIA7_MEMORY",
+      "pasopia7/pac2": "NEO_MACHINE_DEVICE_PASOPIA7_PAC2",
+      "pasopia7/pasopia7": "NEO_MACHINE_DEVICE_PASOPIA7_PASOPIA7",
+      "pasopia7/rampac2": "NEO_MACHINE_DEVICE_PASOPIA7_RAMPAC2",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO"
+    },
+    "device_set": [
+      "datarec",
+      "disk",
+      "event",
+      "hd46505",
+      "i8255",
+      "io",
+      "ls393",
+      "noise",
+      "not",
+      "pasopia7/display",
+      "pasopia7/floppy",
+      "pasopia7/iobus",
+      "pasopia7/iotrap",
+      "pasopia7/joypac2",
+      "pasopia7/kanjipac2",
+      "pasopia7/keyboard",
+      "pasopia7/memory",
+      "pasopia7/pac2",
+      "pasopia7/pasopia7",
+      "pasopia7/rampac2",
+      "pcm1bit",
+      "sn76489an",
+      "upd765a",
+      "z80",
+      "z80ctc",
+      "z80pio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 38,
+    "defines": [
+      "-D_PASOPIA7=1"
+    ],
+    "resource_scripts": [
+      "src/res/pasopia7.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ls393.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pasopia7/display.cpp",
+      "src/vm/pasopia7/floppy.cpp",
+      "src/vm/pasopia7/iobus.cpp",
+      "src/vm/pasopia7/iotrap.cpp",
+      "src/vm/pasopia7/joypac2.cpp",
+      "src/vm/pasopia7/kanjipac2.cpp",
+      "src/vm/pasopia7/keyboard.cpp",
+      "src/vm/pasopia7/memory.cpp",
+      "src/vm/pasopia7/pac2.cpp",
+      "src/vm/pasopia7/pasopia7.cpp",
+      "src/vm/pasopia7/rampac2.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80pio.cpp"
+    ]
+  },
+  "config_name": "\"pasopia7\"",
+  "device_name": "\"TOSHIBA PASOPIA 7\"",
+  "generated_at": "2026-12-04T23:31:13",
+  "machine": "pasopia7",
+  "output_sha256": {
+    "src/config.cpp": "8ecdb88142199321a8034baec6881d485e81fc477d0190f055b87107eeb33183",
+    "src/config.h": "79ca094facca4725d2105a864e0065b4cc8d87ca92914bdf2b910f44dfb02da7",
+    "src/machine_devices.h": "74ba756f80480b9cdb67395c27de7f0b1e151e19c5aaf7e7927515760270493a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 99,
+      "kept_lines": 105
+    },
+    "config_source": {
+      "dropped_lines": 230,
+      "kept_lines": 278
+    },
+    "macro_count": 4828
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pasopia7.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

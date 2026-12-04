@@ -1,0 +1,110 @@
+{
+  "build_options": {
+    "device_macros": {
+      "and": "NEO_MACHINE_DEVICE_AND",
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "msm58321": "NEO_MACHINE_DEVICE_MSM58321",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pc100/crtc": "NEO_MACHINE_DEVICE_PC100_CRTC",
+      "pc100/ioctrl": "NEO_MACHINE_DEVICE_PC100_IOCTRL",
+      "pc100/kanji": "NEO_MACHINE_DEVICE_PC100_KANJI",
+      "pc100/pc100": "NEO_MACHINE_DEVICE_PC100_PC100",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A"
+    },
+    "device_set": [
+      "and",
+      "beep",
+      "disk",
+      "event",
+      "i386_dasm",
+      "i8251",
+      "i8255",
+      "i8259",
+      "i86",
+      "io",
+      "memory",
+      "msm58321",
+      "noise",
+      "pc100/crtc",
+      "pc100/ioctrl",
+      "pc100/kanji",
+      "pc100/pc100",
+      "pcm1bit",
+      "upd765a"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 31,
+    "defines": [
+      "-D_PC100=1"
+    ],
+    "resource_scripts": [
+      "src/res/pc100.rc"
+    ],
+    "vm_sources": [
+      "src/vm/and.cpp",
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pc100/crtc.cpp",
+      "src/vm/pc100/ioctrl.cpp",
+      "src/vm/pc100/kanji.cpp",
+      "src/vm/pc100/pc100.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/upd765a.cpp"
+    ]
+  },
+  "config_name": "\"pc100\"",
+  "device_name": "\"NEC PC-100\"",
+  "generated_at": "2026-12-04T23:31:13",
+  "machine": "pc100",
+  "output_sha256": {
+    "src/config.cpp": "7147f0e8f46d39d13153aaab1f02b48bb9a1071acc5204aeddb2d705f6b67bdd",
+    "src/config.h": "66816c74ff32374fb5161f493aa2893e9dca047bb4ffe7937abbfc901104cec9",
+    "src/machine_devices.h": "3a957910b67e193c70d1a955f2c8ce3cb2221e5b968051c4f1d5a2fb60ac1abb"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 313,
+      "kept_lines": 196
+    },
+    "macro_count": 4827
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pc100.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

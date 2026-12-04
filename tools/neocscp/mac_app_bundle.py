@@ -37,12 +37,14 @@ if __package__ in (None, ""):
         resolve_icon_from_rc,
         sha256_file,
     )
+    from neocscp.machine_plan import GENERATED_CONFIG_HEADER
 else:
     from .mac_app_icon import (
         convert_machine_icon,
         resolve_icon_from_rc,
         sha256_file,
     )
+    from .machine_plan import GENERATED_CONFIG_HEADER
 
 
 X1TURBO_CORE_SOURCES: Sequence[str] = (
@@ -305,31 +307,39 @@ def _config_prelude(plan, root: Path, work_dir: Optional[Path]) -> Optional[str]
     """Return the force included config prelude of a machine.
 
     The prelude puts the config header of the machine in front of the
-    protected core: the generated config of the M4 pipeline defines
+    protected core: the generated config of the pass 1 pipeline defines
     ``_CONFIG_H_``, so the legacy ``src/config.h`` of the core contributes
-    nothing.  The prelude of the repository is used as it is when it already
-    carries the generated config of this machine (that is the x1turbo case);
-    otherwise an equivalent prelude is written next to the build.
+    nothing.  The prelude is written per machine (the config header of the
+    repository is the one of a single machine, so it is not used here) and it
+    carries the warning suppressions of the core headers, exactly like the
+    bridge of the port does.
     """
     config = plan.config
     if config is None or config.mode != "generated":
         return None
-    repository_prelude = root / MAC_CONFIG_PRELUDE
-    if repository_prelude.is_file():
-        text = repository_prelude.read_text(encoding="utf-8", errors="replace")
-        if config.header in text:
-            return MAC_CONFIG_PRELUDE
     if work_dir is None:
         raise ValueError(
             f"{plan.machine}: a generated config needs a prelude directory")
     work_dir.mkdir(parents=True, exist_ok=True)
     prelude = work_dir / f"neo_mac_core_config_{plan.machine}.h"
+    header = (root / config.header).resolve()
+    # The prelude is included by path, so the config header is reached with a
+    # path that is relative to the prelude itself.
+    relative_header = os.path.relpath(header, prelude.parent.resolve())
     prelude.write_text(
         "\n".join([
             "#ifndef _NEO_CSCP_MAC_CORE_CONFIG_H_",
             "#define _NEO_CSCP_MAC_CORE_CONFIG_H_",
             "",
-            f'#include "{config.header}"',
+            "#pragma clang diagnostic push",
+            '#pragma clang diagnostic ignored "-Wunused-parameter"',
+            '#pragma clang diagnostic ignored "-Wunused-variable"',
+            '#pragma clang diagnostic ignored "-Wunused-function"',
+            '#pragma clang diagnostic ignored "-Wheader-guard"',
+            '#pragma clang diagnostic ignored "-Wdeprecated-declarations"',
+            '#pragma clang diagnostic ignored "-Wsign-compare"',
+            f'#include "{relative_header}"',
+            "#pragma clang diagnostic pop",
             "",
             "#ifndef _CONFIG_H_",
             '#error "Generated config.h failed to define _CONFIG_H_"',
@@ -344,6 +354,29 @@ def _config_prelude(plan, root: Path, work_dir: Optional[Path]) -> Optional[str]
         encoding="utf-8",
     )
     return prelude.as_posix()
+
+
+def frontend_compile_flags(plan) -> List[str]:
+    """Return the flags of the frontend compilation of a machine.
+
+    The frontend of a machine is compiled in the environment of that machine:
+    its definitions (the machine selector and the device defaults of the
+    core), the include paths of the core and the device set of the machine.
+    The config of the core is reached through the bridge, which includes the
+    generated config header of the machine (the path comes from the plan).
+    """
+    config = plan.config
+    flags: List[str] = []
+    if config is not None:
+        header = (Path(__file__).resolve().parents[2] / config.header).resolve()
+        flags += [
+            f"-DNEO_MAC_GENERATED_CONFIG_HEADER={json.dumps(header.as_posix())}",
+            "-DNEO_MAC_USING_GENERATED_CONFIG=1",
+            f'-DNEO_MAC_GENERATED_CONFIG_PATH={json.dumps(config.header)}',
+        ]
+    if config is not None and config.device_header:
+        flags += ["-include", config.device_header]
+    return flags
 
 
 def compile_machine_bare(
@@ -397,6 +430,12 @@ def compile_machine_bare(
     prelude = _config_prelude(plan, Path(__file__).resolve().parents[2], work_dir)
     core_flags = core_common + (["-include", prelude] if prelude else [])
     bridge_extra = [*target_flags, *plan.bridge_defines, *core_includes]
+    # TEM-0238: the frontend of a machine sees the generated config of that
+    # machine and the device set of that machine.  The device set header is
+    # the define adaptation the referencing side (the device catalog) uses,
+    # so a device the machine does not have is not referenced at all.
+    frontend_flags: List[str] = frontend_compile_flags(plan)
+
 
     log_lines: List[str] = []
     link_objs: List[str] = []
@@ -430,11 +469,13 @@ def compile_machine_bare(
             )
 
         for source in plan.frontend_sources:
-            text = (Path(__file__).resolve().parents[2] / source).read_bytes().decode(
-                "utf-8", errors="replace")
-            extra = bridge_extra if "mac_core_bridge.hpp" in text else []
+            # The frontend of a machine is compiled in the environment of that
+            # machine: its definitions (the machine selector and the device
+            # defaults of the core) belong to every frontend file, not only
+            # to the ones that reach into the core through the bridge.
             compile_one(
-                ["clang++", *cxxflags, *neo_includes, *extra, "-c", source],
+                ["clang++", *cxxflags, *neo_includes, *core_includes, *bridge_extra,
+                 *frontend_flags, "-c", source],
                 object_name("neo_", source),
             )
 

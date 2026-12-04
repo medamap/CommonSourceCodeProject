@@ -1,0 +1,77 @@
+{
+  "build_options": {
+    "device_macros": {
+      "colecovision/colecovision": "NEO_MACHINE_DEVICE_COLECOVISION_COLECOVISION",
+      "colecovision/keyboard": "NEO_MACHINE_DEVICE_COLECOVISION_KEYBOARD",
+      "colecovision/memory": "NEO_MACHINE_DEVICE_COLECOVISION_MEMORY",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "colecovision/colecovision",
+      "colecovision/keyboard",
+      "colecovision/memory",
+      "event",
+      "io",
+      "sn76489an",
+      "tms9918a",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 20,
+    "defines": [
+      "-D_COLECOVISION=1"
+    ],
+    "resource_scripts": [
+      "src/res/colecovision.rc"
+    ],
+    "vm_sources": [
+      "src/vm/colecovision/colecovision.cpp",
+      "src/vm/colecovision/keyboard.cpp",
+      "src/vm/colecovision/memory.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"colecovision\"",
+  "device_name": "\"COLECO ColecoVision\"",
+  "generated_at": "2026-12-04T23:31:08",
+  "machine": "colecovision",
+  "output_sha256": {
+    "src/config.cpp": "817e6a8db788441c5e60612868c65017a241d2cda6c7c397d17cd34bc767137b",
+    "src/config.h": "385a5d86c40a776587ba70165696e2506be20953fcf7bad345e2e54ea4f7cbd7",
+    "src/machine_devices.h": "797b83ea17695a4c1b545afc6fd0b5f8ff4f8f5593292f92974822cc5291117b"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 116,
+      "kept_lines": 88
+    },
+    "config_source": {
+      "dropped_lines": 307,
+      "kept_lines": 205
+    },
+    "macro_count": 4818
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/colecovision.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

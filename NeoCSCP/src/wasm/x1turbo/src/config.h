@@ -1,4 +1,8 @@
 #pragma once
+
+// The device set of the machine (TEM-0238, pass 1): the core devices
+// that the own vcxproj of the machine compiles.
+#include "machine_devices.h"
 /*
 	Skelton for retropc emulator
 

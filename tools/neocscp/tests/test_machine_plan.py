@@ -1,15 +1,24 @@
-"""TEM-0234: the machine plan of the batch build is derived mechanically.
+"""TEM-0234 / TEM-0238: the machine plan of the batch build is derived mechanically.
 
-The regression condition of the ticket is that the x1turbo build keeps working
+The regression condition of TEM-0234 is that the x1turbo build keeps working
 exactly as before: the plan of x1turbo must yield the source list, the
 definitions and the config of the fixed x1turbo procedure, and the canonical
 machine list must be the 122 emulators of readme.txt.
+
+TEM-0238 corrects two rules of that plan:
+
+  * the silent fallback to the legacy config translation unit is abolished:
+    a machine without generated artifacts has no plan at all;
+  * a frontend file that adapts per machine through defines is compiled for
+    every machine: a text scan must not drop it.
 """
 
 import unittest
 from pathlib import Path
 
 from tools.neocscp.machine_plan import (
+    PlanError,
+    _generated_config,
     build_machine_plan,
     readme_machines,
     resolve_canonical_machines,
@@ -72,17 +81,31 @@ class MachinePlanTest(unittest.TestCase):
             self.assertTrue(definitions)
             self.assertIn(f"-D{definitions[0]}=1", plan.defines)
 
-    def test_a_machine_without_a_generated_config_uses_the_legacy_config(self):
-        plan = build_machine_plan(ROOT, "msx1", MAC_NEO_SOURCES, MAC_MM_SOURCES)
-        self.assertEqual(plan.config.mode, "legacy")
-        self.assertEqual(plan.config.source, "src/config.cpp")
-        self.assertNotIn("-DNEO_MAC_GENERATED_CONFIG=1", plan.defines)
+    def test_a_machine_without_generated_artifacts_has_no_plan(self):
+        # TEM-0238: the silent fallback to the legacy config translation unit
+        # is abolished.  A machine without generated artifacts fails at plan
+        # time, with the reason that goes to the ledger.
+        with self.assertRaises(PlanError) as caught:
+            _generated_config(ROOT, "a_machine_without_generated_artifacts")
+        message = str(caught.exception)
+        self.assertIn("generated artifacts are missing", message)
+        self.assertIn("machine_generation.py", message)
 
-    def test_a_frontend_source_of_another_machine_is_not_compiled(self):
+    def test_the_config_of_a_machine_is_the_generated_one(self):
         plan = build_machine_plan(ROOT, "msx1", MAC_NEO_SOURCES, MAC_MM_SOURCES)
-        self.assertIn("NeoCSCP/platform/mac/mac_vm_device_catalog.cpp", plan.frontend_excluded)
-        plan_x1 = build_machine_plan(ROOT, "x1turbo", MAC_NEO_SOURCES, MAC_MM_SOURCES)
-        self.assertIn("NeoCSCP/platform/mac/mac_vm_device_catalog.cpp", plan_x1.frontend_sources)
+        self.assertEqual(plan.config.mode, "generated")
+        self.assertEqual(plan.config.source, "NeoCSCP/src/wasm/msx1/src/config.cpp")
+        self.assertIn("-DNEO_MAC_GENERATED_CONFIG=1", plan.defines)
+
+    def test_a_frontend_file_that_adapts_through_defines_is_kept(self):
+        # TEM-0238: the device catalog is a machine independent file; it
+        # adapts per machine through the device set of the generated config.
+        # The text scan of TEM-0234 dropped it for every non X1 machine.
+        for machine in ("msx1", "x1turbo", "mz700", "colecovision"):
+            plan = build_machine_plan(ROOT, machine, MAC_NEO_SOURCES, MAC_MM_SOURCES)
+            self.assertIn("NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+                          plan.frontend_sources)
+            self.assertEqual(plan.frontend_excluded, {})
 
 
 if __name__ == "__main__":

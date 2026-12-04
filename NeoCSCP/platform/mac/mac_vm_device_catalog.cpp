@@ -12,14 +12,27 @@
 #pragma clang diagnostic ignored "-Woverloaded-virtual"
 #include "vm/device.h"
 #include "vm/vm_template.h"
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
 #include "vm/ay_3_891x.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_HD46505)
 #include "vm/hd46505.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_MB8877)
 #include "vm/mb8877.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_X1_IOBUS)
 #include "vm/x1/iobus.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_YM2151)
 #include "vm/ym2151.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_Z80)
 #include "vm/z80.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_Z80DMA)
 #include "vm/z80dma.h"
-#pragma clang diagnostic pop
+#endif
 
 #include <cctype>
 #include <cstdio>
@@ -128,6 +141,7 @@ SemanticField make_field(const std::string& key,
 // 1. Z80 CPU Declarator (chip.z80)
 // ---------------------------------------------------------------------------
 
+#if defined(NEO_MACHINE_DEVICE_Z80)
 class Z80Declarator final : public ICoreDeviceDeclarator {
  public:
   bool matches(DEVICE* device) const override {
@@ -425,11 +439,13 @@ class Z80Declarator final : public ICoreDeviceDeclarator {
 #endif
   }
 };
+#endif
 
 // ---------------------------------------------------------------------------
 // 2. AY-3-891X PSG Declarator (chip.ay_3_891x)
 // ---------------------------------------------------------------------------
 
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
 class Ay3891xDeclarator final : public ICoreDeviceDeclarator {
  public:
   bool matches(DEVICE* device) const override {
@@ -680,11 +696,13 @@ class Ay3891xDeclarator final : public ICoreDeviceDeclarator {
 #endif
   }
 };
+#endif
 
 // ---------------------------------------------------------------------------
 // 3. YM2151 OPM Declarator (chip.ym2151)
 // ---------------------------------------------------------------------------
 
+#if defined(NEO_MACHINE_DEVICE_YM2151)
 class Ym2151Declarator final : public ICoreDeviceDeclarator {
  public:
   bool matches(DEVICE* device) const override {
@@ -884,11 +902,13 @@ class Ym2151Declarator final : public ICoreDeviceDeclarator {
 #endif
   }
 };
+#endif
 
 // ---------------------------------------------------------------------------
 // 4. HD46505 CRTC Declarator (chip.hd46505)
 // ---------------------------------------------------------------------------
 
+#if defined(NEO_MACHINE_DEVICE_HD46505)
 class Hd46505Declarator final : public ICoreDeviceDeclarator {
  public:
   bool matches(DEVICE* device) const override {
@@ -1047,11 +1067,13 @@ class Hd46505Declarator final : public ICoreDeviceDeclarator {
     return fail_read(Status{Status::Unavailable, "unknown CRTC register: " + req.target.target_key});
   }
 };
+#endif
 
 // ---------------------------------------------------------------------------
 // 5. X1 IOBUS Graphics VRAM Declarator (chip.x1_iobus_vram)
 // ---------------------------------------------------------------------------
 
+#if defined(NEO_MACHINE_DEVICE_X1_IOBUS)
 class X1IoBusVramDeclarator final : public ICoreDeviceDeclarator {
  public:
   bool matches(DEVICE* device) const override {
@@ -1153,11 +1175,13 @@ class X1IoBusVramDeclarator final : public ICoreDeviceDeclarator {
 #endif
   }
 };
+#endif
 
 // ---------------------------------------------------------------------------
 // 6. Z80DMA Declarator (chip.z80dma)
 // ---------------------------------------------------------------------------
 
+#if defined(NEO_MACHINE_DEVICE_Z80DMA)
 class Z80DmaDeclarator final : public ICoreDeviceDeclarator {
  public:
   bool matches(DEVICE* device) const override {
@@ -1279,11 +1303,13 @@ class Z80DmaDeclarator final : public ICoreDeviceDeclarator {
 #endif
   }
 };
+#endif
 
 // ---------------------------------------------------------------------------
 // 7. MB8877 FDC Declarator (chip.mb8877)
 // ---------------------------------------------------------------------------
 
+#if defined(NEO_MACHINE_DEVICE_MB8877)
 class Mb8877Declarator final : public ICoreDeviceDeclarator {
  public:
   bool matches(DEVICE* device) const override {
@@ -1387,6 +1413,7 @@ class Mb8877Declarator final : public ICoreDeviceDeclarator {
 #endif
   }
 };
+#endif
 
 } // namespace
 
@@ -1399,13 +1426,27 @@ VmTemplateDeviceCatalog::VmTemplateDeviceCatalog() {
 }
 
 void VmTemplateDeviceCatalog::register_builtin_declarators() {
+#if defined(NEO_MACHINE_DEVICE_Z80)
   declarators_.push_back(std::make_shared<Z80Declarator>());
+#endif
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
   declarators_.push_back(std::make_shared<Ay3891xDeclarator>());
+#endif
+#if defined(NEO_MACHINE_DEVICE_YM2151)
   declarators_.push_back(std::make_shared<Ym2151Declarator>());
+#endif
+#if defined(NEO_MACHINE_DEVICE_HD46505)
   declarators_.push_back(std::make_shared<Hd46505Declarator>());
+#endif
+#if defined(NEO_MACHINE_DEVICE_X1_IOBUS)
   declarators_.push_back(std::make_shared<X1IoBusVramDeclarator>());
+#endif
+#if defined(NEO_MACHINE_DEVICE_Z80DMA)
   declarators_.push_back(std::make_shared<Z80DmaDeclarator>());
+#endif
+#if defined(NEO_MACHINE_DEVICE_MB8877)
   declarators_.push_back(std::make_shared<Mb8877Declarator>());
+#endif
 }
 
 void VmTemplateDeviceCatalog::register_declarator(
@@ -1553,3 +1594,5 @@ Status VmTemplateDeviceCatalog::write(const WriteRequest& request) {
 }
 
 } // namespace neo::mac
+
+#pragma clang diagnostic pop

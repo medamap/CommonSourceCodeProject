@@ -1,0 +1,98 @@
+{
+  "build_options": {
+    "device_macros": {
+      "315-5124": "NEO_MACHINE_DEVICE_315_5124",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "gamegear/gamegear": "NEO_MACHINE_DEVICE_GAMEGEAR_GAMEGEAR",
+      "gamegear/keyboard": "NEO_MACHINE_DEVICE_GAMEGEAR_KEYBOARD",
+      "gamegear/memory": "NEO_MACHINE_DEVICE_GAMEGEAR_MEMORY",
+      "gamegear/system": "NEO_MACHINE_DEVICE_GAMEGEAR_SYSTEM",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "315-5124",
+      "datarec",
+      "disk",
+      "event",
+      "gamegear/gamegear",
+      "gamegear/keyboard",
+      "gamegear/memory",
+      "gamegear/system",
+      "i8251",
+      "i8255",
+      "io",
+      "noise",
+      "sn76489an",
+      "upd765a",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 27,
+    "defines": [
+      "-D_GAMEGEAR=1"
+    ],
+    "resource_scripts": [
+      "src/res/gamegear.rc"
+    ],
+    "vm_sources": [
+      "src/vm/315-5124.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/gamegear/gamegear.cpp",
+      "src/vm/gamegear/keyboard.cpp",
+      "src/vm/gamegear/memory.cpp",
+      "src/vm/gamegear/system.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"gamegear\"",
+  "device_name": "\"SEGA GAME GEAR\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "gamegear",
+  "output_sha256": {
+    "src/config.cpp": "bddf2d2acf8749625f0f3881b0e5f839bbd610db739aa94226fe3cc34f4dbdac",
+    "src/config.h": "fdc54e868a46e4f339ae47eaa21ab0f5865ba5d5af3d7783a213f8d0610a786b",
+    "src/machine_devices.h": "0e2c27149b2aaa73be344deb7540310bd8c39c3e6523d0e8339304ce48aceb4f"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 102,
+      "kept_lines": 102
+    },
+    "config_source": {
+      "dropped_lines": 237,
+      "kept_lines": 271
+    },
+    "macro_count": 4825
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/gamegear.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

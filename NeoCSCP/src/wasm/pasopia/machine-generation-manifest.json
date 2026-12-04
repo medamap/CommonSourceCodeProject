@@ -1,0 +1,122 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "ls393": "NEO_MACHINE_DEVICE_LS393",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pasopia/display": "NEO_MACHINE_DEVICE_PASOPIA_DISPLAY",
+      "pasopia/floppy": "NEO_MACHINE_DEVICE_PASOPIA_FLOPPY",
+      "pasopia/joypac2": "NEO_MACHINE_DEVICE_PASOPIA_JOYPAC2",
+      "pasopia/kanjipac2": "NEO_MACHINE_DEVICE_PASOPIA_KANJIPAC2",
+      "pasopia/keyboard": "NEO_MACHINE_DEVICE_PASOPIA_KEYBOARD",
+      "pasopia/memory": "NEO_MACHINE_DEVICE_PASOPIA_MEMORY",
+      "pasopia/pac2": "NEO_MACHINE_DEVICE_PASOPIA_PAC2",
+      "pasopia/pasopia": "NEO_MACHINE_DEVICE_PASOPIA_PASOPIA",
+      "pasopia/rampac2": "NEO_MACHINE_DEVICE_PASOPIA_RAMPAC2",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO"
+    },
+    "device_set": [
+      "datarec",
+      "disk",
+      "event",
+      "hd46505",
+      "i8255",
+      "io",
+      "ls393",
+      "noise",
+      "not",
+      "pasopia/display",
+      "pasopia/floppy",
+      "pasopia/joypac2",
+      "pasopia/kanjipac2",
+      "pasopia/keyboard",
+      "pasopia/memory",
+      "pasopia/pac2",
+      "pasopia/pasopia",
+      "pasopia/rampac2",
+      "pcm1bit",
+      "upd765a",
+      "z80",
+      "z80ctc",
+      "z80pio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 35,
+    "defines": [
+      "-D_PASOPIA=1"
+    ],
+    "resource_scripts": [
+      "src/res/pasopia.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ls393.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pasopia/display.cpp",
+      "src/vm/pasopia/floppy.cpp",
+      "src/vm/pasopia/joypac2.cpp",
+      "src/vm/pasopia/kanjipac2.cpp",
+      "src/vm/pasopia/keyboard.cpp",
+      "src/vm/pasopia/memory.cpp",
+      "src/vm/pasopia/pac2.cpp",
+      "src/vm/pasopia/pasopia.cpp",
+      "src/vm/pasopia/rampac2.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80pio.cpp"
+    ]
+  },
+  "config_name": "\"pasopia\"",
+  "device_name": "\"TOSHIBA PASOPIA\"",
+  "generated_at": "2026-12-04T23:31:13",
+  "machine": "pasopia",
+  "output_sha256": {
+    "src/config.cpp": "c1d04a2cbe558662226a81b15bbe8a7cdabc21570158646cf6348b49db6dbb02",
+    "src/config.h": "599f9a033c36eafbf7f678dbaca1f0dd4fb345684256fc86b2fd83caa060d904",
+    "src/machine_devices.h": "957650009cdc936be78ffc3dcf9a55fed24be3002372477b239adb4fbc54e89c"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 97,
+      "kept_lines": 107
+    },
+    "config_source": {
+      "dropped_lines": 224,
+      "kept_lines": 284
+    },
+    "macro_count": 4838
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pasopia.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

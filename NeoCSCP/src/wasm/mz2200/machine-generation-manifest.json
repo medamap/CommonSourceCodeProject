@@ -1,0 +1,146 @@
+{
+  "build_options": {
+    "device_macros": {
+      "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "midi": "NEO_MACHINE_DEVICE_MIDI",
+      "mz1p17": "NEO_MACHINE_DEVICE_MZ1P17",
+      "mz2500/cmt": "NEO_MACHINE_DEVICE_MZ2500_CMT",
+      "mz2500/floppy": "NEO_MACHINE_DEVICE_MZ2500_FLOPPY",
+      "mz2500/keyboard": "NEO_MACHINE_DEVICE_MZ2500_KEYBOARD",
+      "mz2500/memory80b": "NEO_MACHINE_DEVICE_MZ2500_MEMORY80B",
+      "mz2500/mz1m01": "NEO_MACHINE_DEVICE_MZ2500_MZ1M01",
+      "mz2500/mz1r12": "NEO_MACHINE_DEVICE_MZ2500_MZ1R12",
+      "mz2500/mz1r13": "NEO_MACHINE_DEVICE_MZ2500_MZ1R13",
+      "mz2500/mz80b": "NEO_MACHINE_DEVICE_MZ2500_MZ80B",
+      "mz2500/pio3034": "NEO_MACHINE_DEVICE_MZ2500_PIO3034",
+      "mz2500/printer": "NEO_MACHINE_DEVICE_MZ2500_PRINTER",
+      "mz2500/timer": "NEO_MACHINE_DEVICE_MZ2500_TIMER",
+      "mz700/quickdisk": "NEO_MACHINE_DEVICE_MZ700_QUICKDISK",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO",
+      "z80sio": "NEO_MACHINE_DEVICE_Z80SIO"
+    },
+    "device_set": [
+      "cmu800",
+      "datarec",
+      "disk",
+      "event",
+      "i386_dasm",
+      "i8253",
+      "i8255",
+      "i8259",
+      "i86",
+      "io",
+      "mb8877",
+      "midi",
+      "mz1p17",
+      "mz2500/cmt",
+      "mz2500/floppy",
+      "mz2500/keyboard",
+      "mz2500/memory80b",
+      "mz2500/mz1m01",
+      "mz2500/mz1r12",
+      "mz2500/mz1r13",
+      "mz2500/mz80b",
+      "mz2500/pio3034",
+      "mz2500/printer",
+      "mz2500/timer",
+      "mz700/quickdisk",
+      "noise",
+      "pcm1bit",
+      "prnfile",
+      "z80",
+      "z80pio",
+      "z80sio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 44,
+    "defines": [
+      "-D_MZ2200=1"
+    ],
+    "resource_scripts": [
+      "src/res/mz2200.rc"
+    ],
+    "vm_sources": [
+      "src/vm/cmu800.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/midi.cpp",
+      "src/vm/mz1p17.cpp",
+      "src/vm/mz2500/cmt.cpp",
+      "src/vm/mz2500/floppy.cpp",
+      "src/vm/mz2500/keyboard.cpp",
+      "src/vm/mz2500/memory80b.cpp",
+      "src/vm/mz2500/mz1m01.cpp",
+      "src/vm/mz2500/mz1r12.cpp",
+      "src/vm/mz2500/mz1r13.cpp",
+      "src/vm/mz2500/mz80b.cpp",
+      "src/vm/mz2500/pio3034.cpp",
+      "src/vm/mz2500/printer.cpp",
+      "src/vm/mz2500/timer.cpp",
+      "src/vm/mz700/quickdisk.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80pio.cpp",
+      "src/vm/z80sio.cpp"
+    ]
+  },
+  "config_name": "\"mz2200\"",
+  "device_name": "\"SHARP MZ-2200\"",
+  "generated_at": "2026-12-04T23:31:12",
+  "machine": "mz2200",
+  "output_sha256": {
+    "src/config.cpp": "642156e226dc58711ebf414832f106b62c79a9446260826d9e43b9d4460beeb0",
+    "src/config.h": "1696be599d8a3eafc42730a8947acbbc3e7af6f59c05daa1dc07da615192131e",
+    "src/machine_devices.h": "d734e03d9a016d5f5ca236e0b92f4a3300f25e5e40263f30df9bd76b87aa166e"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 97,
+      "kept_lines": 107
+    },
+    "config_source": {
+      "dropped_lines": 242,
+      "kept_lines": 266
+    },
+    "macro_count": 4858
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/mz2200.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "build_options": {
+    "device_macros": {
+      "am9511": "NEO_MACHINE_DEVICE_AM9511",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "m23/apu": "NEO_MACHINE_DEVICE_M23_APU",
+      "m23/beep": "NEO_MACHINE_DEVICE_M23_BEEP",
+      "m23/display": "NEO_MACHINE_DEVICE_M23_DISPLAY",
+      "m23/floppy": "NEO_MACHINE_DEVICE_M23_FLOPPY",
+      "m23/keyboard": "NEO_MACHINE_DEVICE_M23_KEYBOARD",
+      "m23/m23": "NEO_MACHINE_DEVICE_M23_M23",
+      "m23/membus": "NEO_MACHINE_DEVICE_M23_MEMBUS",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC",
+      "z80dma": "NEO_MACHINE_DEVICE_Z80DMA",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO",
+      "z80sio": "NEO_MACHINE_DEVICE_Z80SIO"
+    },
+    "device_set": [
+      "am9511",
+      "disk",
+      "event",
+      "hd46505",
+      "io",
+      "m23/apu",
+      "m23/beep",
+      "m23/display",
+      "m23/floppy",
+      "m23/keyboard",
+      "m23/m23",
+      "m23/membus",
+      "mb8877",
+      "memory",
+      "noise",
+      "not",
+      "pcm1bit",
+      "z80",
+      "z80ctc",
+      "z80dma",
+      "z80pio",
+      "z80sio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 34,
+    "defines": [
+      "-D_M23=1"
+    ],
+    "resource_scripts": [
+      "src/res/m23.rc"
+    ],
+    "vm_sources": [
+      "src/vm/am9511.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/io.cpp",
+      "src/vm/m23/apu.cpp",
+      "src/vm/m23/beep.cpp",
+      "src/vm/m23/display.cpp",
+      "src/vm/m23/floppy.cpp",
+      "src/vm/m23/keyboard.cpp",
+      "src/vm/m23/m23.cpp",
+      "src/vm/m23/membus.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80dma.cpp",
+      "src/vm/z80pio.cpp",
+      "src/vm/z80sio.cpp"
+    ]
+  },
+  "config_name": "\"m23\"",
+  "device_name": "\"SORD M23\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "m23",
+  "output_sha256": {
+    "src/config.cpp": "a050ccbeddf1c1324c5f273ec4d6863b2d39e50197066f721ebb8b6ff392aa09",
+    "src/config.h": "01bf9bde36360abc0e0a8607d32f3721f2e3ed6f3bc7f3e5bfc360d84202ec37",
+    "src/machine_devices.h": "a8d939a76ad0341de2847d1d44ec970f5149bcb833d8bb3fa42b502c560ebfb4"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 110,
+      "kept_lines": 94
+    },
+    "config_source": {
+      "dropped_lines": 300,
+      "kept_lines": 209
+    },
+    "macro_count": 4833
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/m23.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

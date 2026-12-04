@@ -1,0 +1,77 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "huc6280": "NEO_MACHINE_DEVICE_HUC6280",
+      "msm5205": "NEO_MACHINE_DEVICE_MSM5205",
+      "pcengine/pce": "NEO_MACHINE_DEVICE_PCENGINE_PCE",
+      "pcengine/pcengine": "NEO_MACHINE_DEVICE_PCENGINE_PCENGINE",
+      "scsi_cdrom": "NEO_MACHINE_DEVICE_SCSI_CDROM",
+      "scsi_dev": "NEO_MACHINE_DEVICE_SCSI_DEV",
+      "scsi_host": "NEO_MACHINE_DEVICE_SCSI_HOST"
+    },
+    "device_set": [
+      "event",
+      "huc6280",
+      "msm5205",
+      "pcengine/pce",
+      "pcengine/pcengine",
+      "scsi_cdrom",
+      "scsi_dev",
+      "scsi_host"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 20,
+    "defines": [
+      "-D_PCENGINE=1"
+    ],
+    "resource_scripts": [
+      "src/res/pcengine.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/huc6280.cpp",
+      "src/vm/msm5205.cpp",
+      "src/vm/pcengine/pce.cpp",
+      "src/vm/pcengine/pcengine.cpp",
+      "src/vm/scsi_cdrom.cpp",
+      "src/vm/scsi_dev.cpp",
+      "src/vm/scsi_host.cpp"
+    ]
+  },
+  "config_name": "\"pcengine\"",
+  "device_name": "\"NEC-HE PC Engine\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "pcengine",
+  "output_sha256": {
+    "src/config.cpp": "cd496f10a07bb8f9218df66b3a45f11322c6d48eb982293296df7ae2443ce3df",
+    "src/config.h": "dba32f76161ebd0e4d0e3c7d8b568b26538867bb885eb5cb10c399d596bce35b",
+    "src/machine_devices.h": "cee554d8613f1b423d4a3e9ade48ba2222851791737f7994bbbacd2bee10965a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 113,
+      "kept_lines": 91
+    },
+    "config_source": {
+      "dropped_lines": 292,
+      "kept_lines": 221
+    },
+    "macro_count": 4826
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pcengine.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

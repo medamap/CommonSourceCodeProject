@@ -1,0 +1,147 @@
+/*
+	Skelton for retropc emulator
+
+	Author : Takeda.Toshiya
+	Date   : 2006.08.18 -
+
+	[ config ]
+*/
+
+#include <stdlib.h>
+#include <stdio.h>
+#include "../../../../../src/common.h"
+#include "config.h"
+
+config_t config;
+
+
+BOOL MyWritePrivateProfileInt(LPCTSTR lpAppName, LPCTSTR lpKeyName, int Value, LPCTSTR lpFileName)
+{
+	return MyWritePrivateProfileString(lpAppName, lpKeyName, create_string(_T("%d"), Value), lpFileName);
+}
+
+BOOL MyWritePrivateProfileBool(LPCTSTR lpAppName, LPCTSTR lpKeyName, bool Value, LPCTSTR lpFileName)
+{
+	return MyWritePrivateProfileString(lpAppName, lpKeyName, create_string(_T("%d"), Value ? 1 : 0), lpFileName);
+}
+
+bool MyGetPrivateProfileBool(LPCTSTR lpAppName, LPCTSTR lpKeyName, bool bDefault, LPCTSTR lpFileName)
+{
+	return (MyGetPrivateProfileInt(lpAppName, lpKeyName, bDefault ? 1 : 0, lpFileName) != 0);
+}
+
+void initialize_config()
+{
+	// initial settings
+	memset(&config, 0, sizeof(config_t));
+	
+	// memo: set only non zero value
+	
+	// control
+	config.compress_state = config.drive_vm_in_opecode = true;
+	
+	// screen
+	
+	// sound
+		config.sound_frequency = 6;	// 48KHz
+	config.sound_latency = 1;	// 100msec
+	config.sound_strict_rendering = true;
+	
+	// input
+	
+	// win32
+	
+	// qt
+}
+
+void load_config(const _TCHAR* config_path)
+{
+	// initial settings
+	initialize_config();
+
+
+	// control
+	config.compress_state = MyGetPrivateProfileBool(_T("Control"), _T("CompressState"), config.compress_state, config_path);
+	config.drive_vm_in_opecode = MyGetPrivateProfileBool(_T("Control"), _T("DriveVMInOpecode"), config.drive_vm_in_opecode, config_path);
+	
+	// recent files
+		MyGetPrivateProfileString(_T("RecentFiles"), _T("InitialBinaryDir"), _T(""), config.initial_binary_dir, _MAX_PATH, config_path);
+		for(int drv = 0; drv < USE_BINARY_FILE; drv++) {
+			for(int i = 0; i < MAX_HISTORY; i++) {
+				MyGetPrivateProfileString(_T("RecentFiles"), create_string(_T("RecentBinaryPath%d_%d"), drv + 1, i + 1), _T(""), config.recent_binary_path[drv][i], _MAX_PATH, config_path);
+			}
+		}
+
+    // mouse
+
+	// screen
+	
+	// filter
+
+
+	// sound
+	config.sound_frequency = MyGetPrivateProfileInt(_T("Sound"), _T("Frequency"), config.sound_frequency, config_path);
+	config.sound_latency = MyGetPrivateProfileInt(_T("Sound"), _T("Latency"), config.sound_latency, config_path);
+	config.sound_strict_rendering = MyGetPrivateProfileBool(_T("Sound"), _T("StrictRendering"), config.sound_strict_rendering, config_path);
+	
+	// input
+	
+	// printer
+	
+	// misc
+	
+	// win32
+	
+	// qt
+}
+
+void save_config(const _TCHAR* config_path)
+{
+	// control
+	MyWritePrivateProfileBool(_T("Control"), _T("CompressState"), config.compress_state, config_path);
+	MyWritePrivateProfileBool(_T("Control"), _T("DriveVMInOpecode"), config.drive_vm_in_opecode, config_path);
+	
+	// recent files
+		MyWritePrivateProfileString(_T("RecentFiles"), _T("InitialBinaryDir"), config.initial_binary_dir, config_path);
+		for(int drv = 0; drv < USE_BINARY_FILE; drv++) {
+			for(int i = 0; i < MAX_HISTORY; i++) {
+				MyWritePrivateProfileString(_T("RecentFiles"), create_string(_T("RecentBinaryPath%d_%d"), drv + 1, i + 1), config.recent_binary_path[drv][i], config_path);
+			}
+		}
+
+    // mouse
+
+	// screen
+	
+	// filter
+
+
+	// sound
+	MyWritePrivateProfileInt(_T("Sound"), _T("Frequency"), config.sound_frequency, config_path);
+	MyWritePrivateProfileInt(_T("Sound"), _T("Latency"), config.sound_latency, config_path);
+	MyWritePrivateProfileBool(_T("Sound"), _T("StrictRendering"), config.sound_strict_rendering, config_path);
+	
+	// input
+	
+	// misc
+	
+	// win32
+	
+	// qt
+
+}
+
+#define STATE_VERSION	8
+
+bool process_config_state(void *f, bool loading)
+{
+	FILEIO *state_fio = (FILEIO *)f;
+	
+	if(!state_fio->StateCheckUint32(STATE_VERSION)) {
+		return false;
+	}
+	state_fio->StateValue(config.sound_frequency);
+	state_fio->StateValue(config.sound_latency);
+	return true;
+}
+

@@ -1,0 +1,116 @@
+{
+  "build_options": {
+    "device_macros": {
+      "am9511": "NEO_MACHINE_DEVICE_AM9511",
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "m6502": "NEO_MACHINE_DEVICE_M6502",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "mc6820": "NEO_MACHINE_DEVICE_MC6820",
+      "mc6844": "NEO_MACHINE_DEVICE_MC6844",
+      "mc6850": "NEO_MACHINE_DEVICE_MC6850",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "msm58321": "NEO_MACHINE_DEVICE_MSM58321",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "yis/calendar": "NEO_MACHINE_DEVICE_YIS_CALENDAR",
+      "yis/display": "NEO_MACHINE_DEVICE_YIS_DISPLAY",
+      "yis/floppy": "NEO_MACHINE_DEVICE_YIS_FLOPPY",
+      "yis/keyboard": "NEO_MACHINE_DEVICE_YIS_KEYBOARD",
+      "yis/mapper": "NEO_MACHINE_DEVICE_YIS_MAPPER",
+      "yis/membus": "NEO_MACHINE_DEVICE_YIS_MEMBUS",
+      "yis/sound": "NEO_MACHINE_DEVICE_YIS_SOUND",
+      "yis/yis": "NEO_MACHINE_DEVICE_YIS_YIS"
+    },
+    "device_set": [
+      "am9511",
+      "beep",
+      "disk",
+      "event",
+      "io",
+      "m6502",
+      "mb8877",
+      "mc6820",
+      "mc6844",
+      "mc6850",
+      "memory",
+      "msm58321",
+      "noise",
+      "yis/calendar",
+      "yis/display",
+      "yis/floppy",
+      "yis/keyboard",
+      "yis/mapper",
+      "yis/membus",
+      "yis/sound",
+      "yis/yis"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 33,
+    "defines": [
+      "-D_YIS=1"
+    ],
+    "resource_scripts": [
+      "src/res/yis.rc"
+    ],
+    "vm_sources": [
+      "src/vm/am9511.cpp",
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/m6502.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/mc6820.cpp",
+      "src/vm/mc6844.cpp",
+      "src/vm/mc6850.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/yis/calendar.cpp",
+      "src/vm/yis/display.cpp",
+      "src/vm/yis/floppy.cpp",
+      "src/vm/yis/keyboard.cpp",
+      "src/vm/yis/mapper.cpp",
+      "src/vm/yis/membus.cpp",
+      "src/vm/yis/sound.cpp",
+      "src/vm/yis/yis.cpp"
+    ]
+  },
+  "config_name": "\"yis\"",
+  "device_name": "\"YAMAHA YIS\"",
+  "generated_at": "2026-12-04T23:31:17",
+  "machine": "yis",
+  "output_sha256": {
+    "src/config.cpp": "f87b4343a6b0e9479b82a6fd6e1bbf97e642bb907574d1a81c3beef9d24f6b80",
+    "src/config.h": "5d7b32f5faabf6e1b5324c651e0badfe0b062274ba9c8e47b62d83312ee70def",
+    "src/machine_devices.h": "d56ad86ee0a17ccaf8d8f26807f49e6d64fa656d360dfa94a3e18497dcd39b84"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 115,
+      "kept_lines": 89
+    },
+    "config_source": {
+      "dropped_lines": 316,
+      "kept_lines": 193
+    },
+    "macro_count": 4825
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/yis.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "midi": "NEO_MACHINE_DEVICE_MIDI",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pc80s31k": "NEO_MACHINE_DEVICE_PC80S31K",
+      "pc8801/diskio": "NEO_MACHINE_DEVICE_PC8801_DISKIO",
+      "pc8801/pc88": "NEO_MACHINE_DEVICE_PC8801_PC88",
+      "pc8801/pc8801": "NEO_MACHINE_DEVICE_PC8801_PC8801",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "pcm8bit": "NEO_MACHINE_DEVICE_PCM8BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "upd1990a": "NEO_MACHINE_DEVICE_UPD1990A",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "ym2203": "NEO_MACHINE_DEVICE_YM2203",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "cmu800",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i386_dasm",
+      "i8251",
+      "i8253",
+      "i8255",
+      "i8259",
+      "i86",
+      "io",
+      "memory",
+      "midi",
+      "noise",
+      "pc80s31k",
+      "pc8801/diskio",
+      "pc8801/pc88",
+      "pc8801/pc8801",
+      "pcm1bit",
+      "pcm8bit",
+      "prnfile",
+      "upd1990a",
+      "upd765a",
+      "ym2203",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 42,
+    "defines": [
+      "-D_PC8801=1"
+    ],
+    "resource_scripts": [
+      "src/res/pc8801.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/cmu800.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/midi.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pc80s31k.cpp",
+      "src/vm/pc8801/diskio.cpp",
+      "src/vm/pc8801/pc88.cpp",
+      "src/vm/pc8801/pc8801.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/pcm8bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/upd1990a.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/ym2203.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"pc8801\"",
+  "device_name": "\"NEC PC-8801\"",
+  "generated_at": "2026-12-04T23:31:14",
+  "machine": "pc8801",
+  "output_sha256": {
+    "src/config.cpp": "eac057e8e40bd0c39af1826244a32dba167fa86662df27a60024d4b1d6cbbd5a",
+    "src/config.h": "fef52f74261c1719b5ae52ee255ff17957c742d535edf4f2cf518649beec93a9",
+    "src/machine_devices.h": "8123c14f45e924b79ba978faa5ca6fa1c5a9c9a69c70221d557abb082b64906a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 91,
+      "kept_lines": 113
+    },
+    "config_source": {
+      "dropped_lines": 209,
+      "kept_lines": 299
+    },
+    "macro_count": 4886
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pc8801.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

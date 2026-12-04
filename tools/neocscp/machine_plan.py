@@ -47,6 +47,22 @@ CORE_CONFIG_SOURCE = "src/config.cpp"
 ANNOTATION_RE = re.compile(r"\((?:by|work in progress)[^)]*\)", re.I)
 PROJECT_PREFIXES = ("yaya", "ya", "Emu")
 
+# The generated artifacts of a machine (TEM-0238, pass 1).  A machine without
+# them has no plan: the silent fallback to the legacy config translation
+# unit is abolished.
+GENERATED_CONFIG_DIR = Path("NeoCSCP/src/wasm")
+GENERATED_CONFIG_HEADER = "config.h"
+GENERATED_CONFIG_SOURCE = "config.cpp"
+GENERATED_DEVICE_HEADER = "machine_devices.h"
+
+
+class PlanError(Exception):
+    """The build plan of a machine cannot be derived.
+
+    The reason of the error is the reason of the machine in the ledger: the
+    driver never substitutes another machine's artifacts.
+    """
+
 
 def normalize(text: str) -> str:
     """Fold a name to its comparable form (letters, digits, '+' as 'plus')."""
@@ -282,12 +298,14 @@ def resolve_canonical_machines(root: Path) -> List[Dict[str, object]]:
 class ConfigPlan:
     """How the config translation unit of a machine is obtained."""
 
-    mode: str                       # "generated" or "legacy"
+    mode: str                       # "generated"
     source: str                     # repo relative config translation unit
     header: str                     # repo relative config header
     include_dir: Optional[str]      # include directory of the config header
     prelude: Optional[str]          # force included prelude (repo relative)
     generated_prelude: Optional[str] = None
+    device_header: Optional[str] = None    # repo relative device set header
+    device_keys: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -329,39 +347,136 @@ class MachinePlan:
 GENERATED_CONFIG_DIR = Path("NeoCSCP/src/wasm")
 
 
-def _generated_config(root: Path, machine: str) -> Optional[ConfigPlan]:
+def machine_defines(root: Path, machine: str) -> List[str]:
+    """Return the compiler definitions of a machine, derived from its vcxproj.
+
+    The Windows only definitions are dropped: the port defines its own
+    platform macros.
+    """
+    raw = vcxproj_definitions(root, machine)
+    defines: List[str] = []
+    for token in raw:
+        if token.split("=", 1)[0] in WINDOWS_ONLY_DEFINES:
+            continue
+        defines.append(f"-D{token}" if "=" in token else f"-D{token}=1")
+    return defines
+
+
+def device_keys_of_sources(vm_sources: Sequence[str]) -> List[str]:
+    """Return the device keys of the core sources of a machine.
+
+    The key of a device is its path under ``src/vm`` without the extension
+    (``mb8877``, ``x1/iobus``).  The set is the device set of the machine:
+    the devices the own vcxproj of the machine compiles.
+    """
+    keys: List[str] = []
+    for source in vm_sources:
+        if not source.startswith("src/vm/"):
+            continue
+        key = source[len("src/vm/"):]
+        for suffix in (".cpp", ".c", ".cc"):
+            if key.endswith(suffix):
+                key = key[: -len(suffix)]
+                break
+        if key and key not in keys:
+            keys.append(key)
+    return sorted(keys)
+
+
+_CHIP_KEYS_CACHE: Dict[str, frozenset] = {}
+
+
+def core_device_keys(root: Path) -> frozenset:
+    """Return the device headers of the core.
+
+    A core header is a *device* header when it declares a class that derives
+    from ``DEVICE``: the device of the machine.  The key of a device header
+    is its path under ``src/vm`` without the extension (``mb8877``,
+    ``x1/iobus``).  A core header that is not a device header (the base
+    classes, the VM template) is shared by every machine and is never a
+    dependency of a frontend file.
+    """
+    key = str(root)
+    cached = _CHIP_KEYS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    keys = set()
+    vm_root = root / "src" / "vm"
+    pattern = re.compile(r"class\s+[A-Za-z_]\w*\s*:\s*public\s+DEVICE\b")
+    if vm_root.is_dir():
+        for path in vm_root.rglob("*.h"):
+            try:
+                text = path.read_bytes().decode("utf-8", errors="replace")
+            except OSError:
+                continue
+            if pattern.search(text):
+                relative = path.relative_to(vm_root).as_posix()
+                if relative.endswith(".h"):
+                    relative = relative[:-2]
+                keys.add(relative)
+    result = frozenset(keys)
+    _CHIP_KEYS_CACHE[key] = result
+    return result
+
+
+def _generated_config(root: Path, machine: str) -> ConfigPlan:
+    """Return the config plan of a machine, or fail with the reason.
+
+    TEM-0238: the silent fallback to the legacy config translation unit is
+    abolished.  A machine without generated artifacts has no plan.
+    """
     base = root / GENERATED_CONFIG_DIR / machine / "src"
-    header = base / "config.h"
-    source = base / "config.cpp"
-    if not (header.is_file() and source.is_file()):
-        return None
+    header = base / GENERATED_CONFIG_HEADER
+    source = base / GENERATED_CONFIG_SOURCE
+    devices = base / GENERATED_DEVICE_HEADER
+    missing = [path for path in (header, source, devices) if not path.is_file()]
+    if missing:
+        listed = ", ".join(path.relative_to(root).as_posix() for path in missing)
+        raise PlanError(
+            f"{machine}: the generated artifacts are missing ({listed}); "
+            f"the pass 1 generation (tools/neocscp/machine_generation.py) "
+            f"has to run for this machine before its plan exists"
+        )
     return ConfigPlan(
         mode="generated",
-        source=(GENERATED_CONFIG_DIR / machine / "src" / "config.cpp").as_posix(),
-        header=(GENERATED_CONFIG_DIR / machine / "src" / "config.h").as_posix(),
+        source=(GENERATED_CONFIG_DIR / machine / "src" / GENERATED_CONFIG_SOURCE).as_posix(),
+        header=(GENERATED_CONFIG_DIR / machine / "src" / GENERATED_CONFIG_HEADER).as_posix(),
         include_dir=(GENERATED_CONFIG_DIR / machine / "src").as_posix(),
         prelude=None,
+        device_header=(GENERATED_CONFIG_DIR / machine / "src" / GENERATED_DEVICE_HEADER).as_posix(),
+        device_keys=device_keys_of_sources([
+            source for source in vcxproj_sources(root, machine)
+            if source.startswith("src/vm/")
+        ]),
     )
 
 
-def _legacy_config() -> ConfigPlan:
-    return ConfigPlan(
-        mode="legacy",
-        source=CORE_CONFIG_SOURCE,
-        header="src/config.h",
-        include_dir="src",
-        prelude=None,
-    )
+def _frontend_core_includes(text: str) -> List[Tuple[str, bool]]:
+    """Return the core dependencies of a frontend source.
 
-
-def _frontend_vm_dirs(text: str) -> List[str]:
-    """Return the src/vm subdirectories a frontend source depends on."""
-    dirs: List[str] = []
-    for match in re.finditer(r'#\s*include\s*"vm/([^"/]+)/', text):
-        directory = match.group(1)
-        if directory not in dirs:
-            dirs.append(directory)
-    return dirs
+    Every entry is the device key of a core include and whether the include
+    is *unconditional* (outside every preprocessor conditional).  A frontend
+    file whose machine specific parts sit behind a ``#if`` adapts per
+    machine through defines: it is compiled for every machine.
+    """
+    dependencies: List[Tuple[str, bool]] = []
+    depth = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#if"):
+            depth += 1
+            continue
+        if stripped.startswith("#endif"):
+            depth = max(0, depth - 1)
+            continue
+        match = re.match(r'#\s*include\s*"vm/([^"]+)"', stripped)
+        if not match:
+            continue
+        target = match.group(1)
+        if target.endswith(".h"):
+            target = target[:-2]
+        dependencies.append((target, depth == 0))
+    return dependencies
 
 
 def _frontend_is_bridge(text: str) -> bool:
@@ -405,31 +520,35 @@ def build_machine_plan(
         if source.startswith("src/vm/"):
             vm_sources.append(source)
 
+    # TEM-0238: no silent fallback.  A machine without generated artifacts
+    # has no plan, and the reason goes to the ledger.
     config = _generated_config(root, machine)
-    generated_marker: List[str] = []
-    if config is None:
-        config = _legacy_config()
-    else:
-        generated_marker = ["-DNEO_MAC_GENERATED_CONFIG=1"]
-    defines = defines + list(mac_defines) + generated_marker
+    defines = defines + list(mac_defines) + ["-DNEO_MAC_GENERATED_CONFIG=1"]
     bridge_defines = [d for d in defines if d not in mac_defines]
 
-    # A frontend source that reaches into a machine specific part of the core
-    # belongs to the machines that compile that part.
-    allowed_vm_dirs = set()
-    for source in vm_sources:
-        parts = source.split("/")
-        if len(parts) > 3:
-            allowed_vm_dirs.add(parts[2])
+    # The frontend selection (TEM-0238).  A frontend file is dropped only
+    # when it *unconditionally* reaches into a core device that the machine
+    # does not compile.  A file whose machine specific parts sit behind a
+    # preprocessor conditional adapts per machine through defines and is
+    # compiled for every machine: a text scan must not drop it.
+    device_keys = core_device_keys(root)
+    provided = set(device_keys_of_sources(vm_sources))
     frontend: List[str] = []
     excluded: Dict[str, str] = {}
     for source in frontend_sources:
         text = (root / source).read_bytes().decode("utf-8", errors="replace")
-        needed = _frontend_vm_dirs(text)
-        missing = [directory for directory in needed if directory not in allowed_vm_dirs]
+        missing: List[str] = []
+        for key, unconditional in _frontend_core_includes(text):
+            if not unconditional:
+                continue
+            if key not in device_keys:
+                continue          # a shared core header, not a device
+            if key in provided:
+                continue          # the machine compiles the device
+            missing.append(key)
         if missing:
-            excluded[source] = "needs core part src/vm/{}/ of another machine".format(
-                ", ".join(missing))
+            excluded[source] = "needs the core device(s) {} of another machine".format(
+                ", ".join(sorted(missing)))
             continue
         frontend.append(source)
 
