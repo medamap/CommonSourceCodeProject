@@ -27,7 +27,11 @@ enum raw_transfer_status_t {
 	RAW_TRANSFER_INVALID_ENCODING,
 	RAW_TRANSFER_INVALID_VALUE,
 	RAW_TRANSFER_CONFLICT,
-	RAW_TRANSFER_INTERNAL_ERROR
+	RAW_TRANSFER_INTERNAL_ERROR,
+	// TEM-0224 direct access mode. These two statuses are reported only by the
+	// opt-in direct path; the copy path never returns them.
+	RAW_TRANSFER_DIRECT_DISABLED,
+	RAW_TRANSFER_DIRECT_UNAVAILABLE
 };
 
 enum raw_region_atomicity_t {
@@ -87,6 +91,10 @@ struct raw_region_metadata_t {
 	uint8_t writable;
 	uint8_t atomicity;
 	uint8_t write_semantics;
+	// TEM-0224: non-zero when the registration also published an in-process
+	// direct view of the backing store. This is an unsupported / no guarantee
+	// capability and it is never enabled unless the caller opts in.
+	uint8_t direct_accessible;
 	uint8_t field_count;
 	raw_field_descriptor_t fields[RAW_REGION_MAX_FIELDS];
 };
@@ -110,6 +118,30 @@ typedef raw_transfer_status_t (*raw_read_callback_t)(void*, uint32_t, uint64_t, 
 typedef raw_transfer_status_t (*raw_validate_write_callback_t)(void*, uint32_t, uint64_t, const uint8_t*, size_t);
 typedef raw_transfer_status_t (*raw_write_callback_t)(void*, uint32_t, uint64_t, const uint8_t*, size_t, uint64_t*);
 
+// TEM-0224 direct access handle.
+//
+// The handle is a plain host-process view of a registered slot's backing
+// store. It is UNSUPPORTED / NO GUARANTEE:
+//
+//   - the pointer can become stale when the catalog generation is replaced;
+//   - thread safety is entirely the caller's responsibility;
+//   - the internal layout may change without notice.
+//
+// Minimum safety fence: the handle records the catalog generation observed at
+// acquisition time. When the generation changes the handle is invalid and any
+// access through it fails with RAW_TRANSFER_STALE_GENERATION.
+struct raw_direct_handle_t {
+	uint8_t* data;
+	uint64_t size_bytes;
+	uint64_t generation;
+	uint32_t slot_index;
+	uint8_t writable;
+	uint8_t valid;
+	char slot_id[128];
+	raw_direct_handle_t() : data(NULL), size_bytes(0), generation(0), slot_index(0),
+		writable(0), valid(0) { slot_id[0] = '\0'; }
+};
+
 class DLL_PREFIX VM_TEMPLATE {
 protected:
 	EMU* emu;
@@ -120,6 +152,9 @@ protected:
 		raw_read_callback_t read;
 		raw_validate_write_callback_t validate_write;
 		raw_write_callback_t write;
+		// TEM-0224: optional in-process direct view of the backing store.
+		// NULL for every slot that does not publish a fixed span.
+		uint8_t* direct_base;
 	};
 	std::vector<raw_region_entry_t> raw_catalog;
 	std::vector<raw_region_entry_t> raw_catalog_staging;
@@ -127,6 +162,10 @@ protected:
 	uint64_t raw_catalog_candidate_generation;
 	bool raw_catalog_building;
 	bool raw_catalog_build_failed;
+	// TEM-0224: the direct access mode is disabled by default. It becomes
+	// reachable only after an explicit opt-in (mailbox command or explicit
+	// flag). The copy path never consults this flag.
+	bool raw_direct_access_enabled;
 	char raw_catalog_machine_name[64];
 	char raw_catalog_config_name[32];
 
@@ -199,7 +238,8 @@ protected:
 	
 public:
 	VM_TEMPLATE(EMU* parent_emu) : emu(parent_emu), raw_catalog_generation(0),
-		raw_catalog_candidate_generation(0), raw_catalog_building(false), raw_catalog_build_failed(false)
+		raw_catalog_candidate_generation(0), raw_catalog_building(false), raw_catalog_build_failed(false),
+		raw_direct_access_enabled(false)
 	{
 		emu = parent_emu;
 		raw_catalog_machine_name[0] = raw_catalog_config_name[0] = '\0';
@@ -220,7 +260,8 @@ public:
 	}
 
 	bool register_raw_region(const raw_region_metadata_t& source, void* owner, uint32_t cookie,
-		raw_read_callback_t read, raw_validate_write_callback_t validate_write, raw_write_callback_t write)
+		raw_read_callback_t read, raw_validate_write_callback_t validate_write, raw_write_callback_t write,
+		uint8_t* direct_base = NULL)
 	{
 		if(!raw_catalog_building) return false;
 		raw_region_entry_t entry;
@@ -238,6 +279,8 @@ public:
 		entry.read = read;
 		entry.validate_write = validate_write;
 		entry.write = write;
+		entry.direct_base = direct_base;
+		entry.metadata.direct_accessible = (direct_base != NULL) ? 1 : 0;
 		if(source.slot_id[0] == '\0' || source.size_bytes == 0 || read == NULL ||
 		   (source.writable && (validate_write == NULL || write == NULL)) ||
 		   (!source.writable && (validate_write != NULL || write != NULL)) ||
@@ -345,6 +388,103 @@ public:
 			return result;
 		}
 		result.status = RAW_TRANSFER_NOT_FOUND;
+		return result;
+	}
+
+	// ------------------------------------------------------------------
+	// TEM-0224 direct access mode (UNSUPPORTED / NO GUARANTEE)
+	//
+	// This is a peaky in-process shortcut that skips the copy round trip.
+	// It is disabled by default and it is never used by the copy path.
+	// Known risks: pointer staleness after a generation replacement, thread
+	// safety is the caller's responsibility, and the internal layout may
+	// change without notice.
+	// ------------------------------------------------------------------
+
+	void set_raw_direct_access(bool enabled) { raw_direct_access_enabled = enabled; }
+	bool get_raw_direct_access() const { return raw_direct_access_enabled; }
+
+	// Acquires an in-process view of a registered slot's backing store.
+	// The handle records the current catalog generation; the handle becomes
+	// invalid as soon as that generation is replaced.
+	raw_transfer_status_t acquire_raw_direct_view(uint64_t generation, const char* slot_id,
+		raw_direct_handle_t* out)
+	{
+		if(out == NULL) return RAW_TRANSFER_INVALID_REQUEST;
+		if(!raw_direct_access_enabled) return RAW_TRANSFER_DIRECT_DISABLED;
+		if(generation != raw_catalog_generation) return RAW_TRANSFER_STALE_GENERATION;
+		if(slot_id == NULL) return RAW_TRANSFER_INVALID_REQUEST;
+		for(size_t i = 0; i < raw_catalog.size(); i++) {
+			if(strcmp(raw_catalog[i].metadata.slot_id, slot_id) != 0) continue;
+			raw_region_entry_t& entry = raw_catalog[i];
+			if(entry.direct_base == NULL) return RAW_TRANSFER_DIRECT_UNAVAILABLE;
+			out->data = entry.direct_base;
+			out->size_bytes = entry.metadata.size_bytes;
+			out->generation = raw_catalog_generation;
+			out->slot_index = entry.metadata.slot_index;
+			// Only storage-semantics slots may be written through the direct
+			// view; device_register slots keep their copy-path write rules.
+			out->writable = (entry.metadata.writable &&
+				entry.metadata.write_semantics == RAW_WRITE_STORAGE) ? 1 : 0;
+			out->valid = 1;
+			raw_copy_string(out->slot_id, sizeof(out->slot_id), entry.metadata.slot_id);
+			return RAW_TRANSFER_OK;
+		}
+		return RAW_TRANSFER_NOT_FOUND;
+	}
+
+	// Generation fence: a handle is valid only while the generation it
+	// recorded is still the current catalog generation.
+	bool raw_direct_view_valid(const raw_direct_handle_t& handle) const
+	{
+		return handle.valid != 0 && handle.generation == raw_catalog_generation;
+	}
+
+	raw_transfer_result_t raw_direct_read(const raw_direct_handle_t& handle, uint64_t offset,
+		uint8_t* destination, size_t requested)
+	{
+		raw_transfer_result_t result;
+		result.catalog_generation = raw_catalog_generation;
+		if(handle.valid == 0) { result.status = RAW_TRANSFER_INVALID_REQUEST; return result; }
+		if(!raw_direct_access_enabled) { result.status = RAW_TRANSFER_DIRECT_DISABLED; return result; }
+		if(handle.generation != raw_catalog_generation) {
+			result.status = RAW_TRANSFER_STALE_GENERATION; return result;
+		}
+		if(handle.data == NULL) { result.status = RAW_TRANSFER_DIRECT_UNAVAILABLE; return result; }
+		if(requested != 0 && destination == NULL) { result.status = RAW_TRANSFER_INVALID_REQUEST; return result; }
+		if(offset > handle.size_bytes || requested > handle.size_bytes - offset) {
+			result.status = RAW_TRANSFER_OUT_OF_RANGE; return result;
+		}
+		lock_raw_catalog();
+		if(requested != 0) memcpy(destination, handle.data + (size_t)offset, requested);
+		unlock_raw_catalog();
+		result.bytes_transferred = requested;
+		return result;
+	}
+
+	raw_transfer_result_t raw_direct_write(const raw_direct_handle_t& handle, uint64_t offset,
+		const uint8_t* source, size_t requested)
+	{
+		raw_transfer_result_t result;
+		result.catalog_generation = raw_catalog_generation;
+		if(handle.valid == 0) { result.status = RAW_TRANSFER_INVALID_REQUEST; return result; }
+		if(!raw_direct_access_enabled) { result.status = RAW_TRANSFER_DIRECT_DISABLED; return result; }
+		if(handle.generation != raw_catalog_generation) {
+			result.status = RAW_TRANSFER_STALE_GENERATION; return result;
+		}
+		if(handle.data == NULL) { result.status = RAW_TRANSFER_DIRECT_UNAVAILABLE; return result; }
+		if(handle.writable == 0) { result.status = RAW_TRANSFER_NOT_WRITABLE; return result; }
+		if(requested != 0 && source == NULL) { result.status = RAW_TRANSFER_INVALID_REQUEST; return result; }
+		if(offset > handle.size_bytes || requested > handle.size_bytes - offset) {
+			result.status = RAW_TRANSFER_OUT_OF_RANGE; return result;
+		}
+		lock_raw_catalog();
+		for(size_t i = 0; i < requested; i++) {
+			if(handle.data[(size_t)offset + i] != source[i]) result.changed_units++;
+		}
+		if(requested != 0) memcpy(handle.data + (size_t)offset, source, requested);
+		unlock_raw_catalog();
+		result.bytes_transferred = requested;
 		return result;
 	}
 	

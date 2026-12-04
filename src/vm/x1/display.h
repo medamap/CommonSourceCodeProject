@@ -202,10 +202,10 @@ public:
 	void register_raw_catalog()
 	{
 		raw_region_metadata_t m;
-		init_raw_region_metadata(&m,"attribute_vram","Attribute VRAM","Display","attribute_vram","text_attribute","raw_bytes",sizeof(vram_a),1,sizeof(vram_a),true,RAW_ATOMICITY_RANGE,RAW_WRITE_STORAGE,"always for X1 family"); register_raw_region("attribute_vram",m,0,raw_read,raw_validate,raw_write);
-		init_raw_region_metadata(&m,"text_vram","Text VRAM","Display","text_vram","text_code","raw_bytes",sizeof(vram_t),1,sizeof(vram_t),true,RAW_ATOMICITY_RANGE,RAW_WRITE_STORAGE,"always for X1 family"); register_raw_region("text_vram",m,1,raw_read,raw_validate,raw_write);
+		init_raw_region_metadata(&m,"attribute_vram","Attribute VRAM","Display","attribute_vram","text_attribute","raw_bytes",sizeof(vram_a),1,sizeof(vram_a),true,RAW_ATOMICITY_RANGE,RAW_WRITE_STORAGE,"always for X1 family"); register_raw_region("attribute_vram",m,0,raw_read,raw_validate,raw_write,vram_a);
+		init_raw_region_metadata(&m,"text_vram","Text VRAM","Display","text_vram","text_code","raw_bytes",sizeof(vram_t),1,sizeof(vram_t),true,RAW_ATOMICITY_RANGE,RAW_WRITE_STORAGE,"always for X1 family"); register_raw_region("text_vram",m,1,raw_read,raw_validate,raw_write,vram_t);
 #ifdef _X1TURBO_FEATURE
-		init_raw_region_metadata(&m,"kanji_vram","Kanji VRAM","Display","kanji_vram","text_code","raw_bytes",sizeof(vram_k),1,sizeof(vram_k),true,RAW_ATOMICITY_RANGE,RAW_WRITE_STORAGE,"X1turbo and X1turboZ only"); register_raw_region("kanji_vram",m,2,raw_read,raw_validate,raw_write);
+		init_raw_region_metadata(&m,"kanji_vram","Kanji VRAM","Display","kanji_vram","text_code","raw_bytes",sizeof(vram_k),1,sizeof(vram_k),true,RAW_ATOMICITY_RANGE,RAW_WRITE_STORAGE,"X1turbo and X1turboZ only"); register_raw_region("kanji_vram",m,2,raw_read,raw_validate,raw_write,vram_k);
 #endif
 		const char* ps[3]={"pcg.blue","pcg.red","pcg.green"}; const char* pn[3]={"PCG Blue","PCG Red","PCG Green"};
 		for(int i=0;i<3;i++){init_raw_region_metadata(&m,ps[i],pn[i],"Display","pcg","glyph_bitmap","raw_bytes",0x800,1,0x800,true,RAW_ATOMICITY_RANGE,RAW_WRITE_DEVICE_REGISTER,"always for X1 family"); register_raw_region(ps[i],m,3+i,raw_read,raw_validate,raw_write);}

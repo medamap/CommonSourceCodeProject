@@ -149,6 +149,10 @@ Status mailbox_reply_status(const std::string& payload) {
   if (payload.find("unsupported") != std::string::npos) {
     return {Status::Unsupported, "mailbox controller reported unsupported command"};
   }
+  if (payload.find("direct_disabled") != std::string::npos) {
+    return {Status::Unsupported,
+            "direct access mode is disabled; opt in with machine-catalog.direct-mode"};
+  }
   return {Status::InvalidArgument, "mailbox controller reported an error"};
 }
 
@@ -966,8 +970,10 @@ Status MacMainHost::initialize() {
                                    "screenshot", "observe.targets"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->raw_catalog(),
-        std::array<const char*, 3>{"machine-catalog.list", "machine-catalog.read",
-                                   "machine-catalog.write"});
+        std::array<const char*, 6>{"machine-catalog.list", "machine-catalog.read",
+                                   "machine-catalog.write", "machine-catalog.direct-mode",
+                                   "machine-catalog.direct.read",
+                                   "machine-catalog.direct.write"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->control(),
         std::array<const char*, 5>{"control.key", "key.send", "control.key_send",

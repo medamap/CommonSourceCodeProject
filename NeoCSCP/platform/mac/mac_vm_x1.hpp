@@ -119,6 +119,14 @@ class MacX1Vm final : public IMacVm,
       std::uint64_t offset, const ByteBuffer& input,
       const std::string& expected_sha256_hex) override;
 
+  // TEM-0224 direct access mode (unsupported / no guarantee, opt-in only).
+  bool raw_catalog_set_direct_access(bool enabled) override;
+  bool raw_catalog_direct_access_enabled() const override;
+  MacRawCatalogTransfer raw_catalog_direct_read(Generation generation, const std::string& slot_id,
+      std::uint64_t offset, std::uint64_t requested_bytes, ByteBuffer* out) const override;
+  MacRawCatalogTransfer raw_catalog_direct_write(Generation generation, const std::string& slot_id,
+      std::uint64_t offset, const ByteBuffer& input) override;
+
   // Real media port (IMediaPort) wired to core EMU media functions according
   // to neo::media::MediaCatalog bindings (TEM-0126).
   media::MediaMachineProfile media_profile() const override;

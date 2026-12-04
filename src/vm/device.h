@@ -95,11 +95,11 @@ protected:
 
 	bool register_raw_region(const char* suffix, raw_region_metadata_t metadata, uint32_t cookie,
 		raw_read_callback_t read, raw_validate_write_callback_t validate_write = NULL,
-		raw_write_callback_t write = NULL)
+		raw_write_callback_t write = NULL, uint8_t* direct_base = NULL)
 	{
 		if(raw_slot_prefix[0] == '\0') return false;
 		snprintf(metadata.slot_id, sizeof(metadata.slot_id), "%s.%s", raw_slot_prefix, suffix);
-		return vm->register_raw_region(metadata, this, cookie, read, validate_write, write);
+		return vm->register_raw_region(metadata, this, cookie, read, validate_write, write, direct_base);
 	}
 public:
 	DEVICE(VM_TEMPLATE* parent_vm, EMU* parent_emu) : vm(parent_vm), emu(parent_emu)

@@ -218,10 +218,28 @@ struct MacRawCatalogMetadata {
   std::uint8_t byte_order = 0, read_end_behavior = 0, write_end_behavior = 0;
   bool readable = false, writable = false;
   std::uint8_t atomicity = 0, write_semantics = 0;
+  // TEM-0224: the slot published an in-process direct view of its backing
+  // store. The direct mode itself is unsupported / no guarantee and it stays
+  // disabled until an explicit opt-in.
+  bool direct_accessible = false;
 };
 struct MacRawCatalogTransfer {
   std::uint32_t status = 0;
   std::uint64_t bytes_transferred = 0, changed_units = 0, catalog_generation = 0;
+};
+
+// Mirrors of the core raw-transfer status codes. The Mac control plane does
+// not include the protected core headers, so the shared numeric contract is
+// restated here.
+enum : std::uint32_t {
+  kMacRawTransferOk = 0,
+  kMacRawTransferInvalidRequest = 1,
+  kMacRawTransferStaleGeneration = 2,
+  kMacRawTransferNotFound = 3,
+  kMacRawTransferNotWritable = 4,
+  kMacRawTransferOutOfRange = 5,
+  kMacRawTransferDirectDisabled = 10,
+  kMacRawTransferDirectUnavailable = 11
 };
 class IMacVmRawCatalog {
  public:
@@ -235,6 +253,28 @@ class IMacVmRawCatalog {
   virtual MacRawCatalogTransfer raw_catalog_copy_in(Generation generation,
       const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input,
       const std::string& expected_sha256_hex) = 0;
+
+  // TEM-0224 direct access mode (UNSUPPORTED / NO GUARANTEE).
+  //
+  // The mode is disabled by default. It becomes reachable only through an
+  // explicit opt-in and it never replaces the copy path.
+  // Known risks: pointer staleness after a generation replacement, thread
+  // safety is the caller's responsibility, and the internal layout may change
+  // without notice. The handle records the catalog generation observed at
+  // acquisition time and becomes invalid when that generation is replaced.
+  virtual bool raw_catalog_set_direct_access(bool enabled) { (void)enabled; return false; }
+  virtual bool raw_catalog_direct_access_enabled() const { return false; }
+  virtual MacRawCatalogTransfer raw_catalog_direct_read(Generation generation,
+      const std::string& slot_id, std::uint64_t offset, std::uint64_t requested_bytes,
+      ByteBuffer* out) const {
+    (void)generation; (void)slot_id; (void)offset; (void)requested_bytes; (void)out;
+    MacRawCatalogTransfer reply; reply.status = kMacRawTransferDirectDisabled; return reply;
+  }
+  virtual MacRawCatalogTransfer raw_catalog_direct_write(Generation generation,
+      const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input) {
+    (void)generation; (void)slot_id; (void)offset; (void)input;
+    MacRawCatalogTransfer reply; reply.status = kMacRawTransferDirectDisabled; return reply;
+  }
 };
 
 // Live media access / LED indicator state reported by a Mac VM backend

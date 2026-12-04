@@ -1095,7 +1095,8 @@ Status MacX1Vm::raw_catalog_metadata(Generation generation,
     m.alignment_bytes=raw.alignment_bytes; m.byte_order=raw.byte_order;
     m.read_end_behavior=raw.read_end_behavior; m.write_end_behavior=raw.write_end_behavior;
     m.readable=raw.readable != 0; m.writable=raw.writable != 0;
-    m.atomicity=raw.atomicity; m.write_semantics=raw.write_semantics; out->push_back(std::move(m));
+    m.atomicity=raw.atomicity; m.write_semantics=raw.write_semantics;
+    m.direct_accessible=raw.direct_accessible != 0; out->push_back(std::move(m));
   }
   return Status{};
 }
@@ -1138,6 +1139,64 @@ MacRawCatalogTransfer MacX1Vm::raw_catalog_copy_in(Generation generation,
   }
   const raw_transfer_result_t r=impl_->emu != nullptr ? impl_->emu->raw_catalog_copy_in(generation,slot_id.c_str(),offset,input.empty()?nullptr:input.data(),input.size(),options) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
   reply.status=r.status; reply.bytes_transferred=r.bytes_transferred; reply.changed_units=r.changed_units; reply.catalog_generation=r.catalog_generation; return reply;
+}
+
+// TEM-0224 direct access mode.
+//
+// Unsupported / no guarantee. The mode is disabled by default and becomes
+// reachable only through an explicit opt-in. The copy path above is
+// untouched and remains the formal path.
+bool MacX1Vm::raw_catalog_set_direct_access(bool enabled) {
+  if (impl_->emu == nullptr) return false;
+  impl_->emu->raw_catalog_set_direct_access(enabled);
+  return impl_->emu->raw_catalog_direct_access_enabled() == enabled;
+}
+
+bool MacX1Vm::raw_catalog_direct_access_enabled() const {
+  return impl_->emu != nullptr && impl_->emu->raw_catalog_direct_access_enabled();
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_direct_read(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, std::uint64_t requested_bytes,
+    ByteBuffer* out) const {
+  MacRawCatalogTransfer reply;
+  if (impl_->emu == nullptr || out == nullptr) { reply.status = kMacRawTransferInvalidRequest; return reply; }
+  if (!impl_->emu->raw_catalog_direct_access_enabled()) {
+    reply.status = kMacRawTransferDirectDisabled; reply.catalog_generation = generation; return reply;
+  }
+  raw_direct_handle_t handle;
+  const raw_transfer_status_t acquired =
+      impl_->emu->raw_catalog_direct_acquire(generation, slot_id.c_str(), &handle);
+  if (acquired != RAW_TRANSFER_OK) {
+    reply.status = acquired; reply.catalog_generation = impl_->emu->raw_catalog_generation(); return reply;
+  }
+  out->assign(static_cast<std::size_t>(requested_bytes), 0);
+  const raw_transfer_result_t r = impl_->emu->raw_catalog_direct_read(handle, offset,
+      out->empty() ? nullptr : out->data(), out->size());
+  reply.status = r.status; reply.bytes_transferred = r.bytes_transferred;
+  reply.changed_units = r.changed_units; reply.catalog_generation = r.catalog_generation;
+  if (r.status != RAW_TRANSFER_OK) out->clear();
+  return reply;
+}
+
+MacRawCatalogTransfer MacX1Vm::raw_catalog_direct_write(Generation generation,
+    const std::string& slot_id, std::uint64_t offset, const ByteBuffer& input) {
+  MacRawCatalogTransfer reply;
+  if (impl_->emu == nullptr) { reply.status = kMacRawTransferInvalidRequest; return reply; }
+  if (!impl_->emu->raw_catalog_direct_access_enabled()) {
+    reply.status = kMacRawTransferDirectDisabled; reply.catalog_generation = generation; return reply;
+  }
+  raw_direct_handle_t handle;
+  const raw_transfer_status_t acquired =
+      impl_->emu->raw_catalog_direct_acquire(generation, slot_id.c_str(), &handle);
+  if (acquired != RAW_TRANSFER_OK) {
+    reply.status = acquired; reply.catalog_generation = impl_->emu->raw_catalog_generation(); return reply;
+  }
+  const raw_transfer_result_t r = impl_->emu->raw_catalog_direct_write(handle, offset,
+      input.empty() ? nullptr : input.data(), input.size());
+  reply.status = r.status; reply.bytes_transferred = r.bytes_transferred;
+  reply.changed_units = r.changed_units; reply.catalog_generation = r.catalog_generation;
+  return reply;
 }
 
 media::MediaMachineProfile MacX1Vm::media_profile() const {

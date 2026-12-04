@@ -50,14 +50,14 @@ void MEMORY::initialize()
 	raw_region_metadata_t metadata;
 	init_raw_region_metadata(&metadata, "main_ram", "Main RAM", "Memory Bus", "ram", "main_memory",
 		"raw_bytes", sizeof(ram), 1, sizeof(ram), true, RAW_ATOMICITY_RANGE, RAW_WRITE_STORAGE, "always for X1 family");
-	register_raw_region("main_ram", metadata, 0, raw_read, raw_validate, raw_write);
+	register_raw_region("main_ram", metadata, 0, raw_read, raw_validate, raw_write, ram);
 	init_raw_region_metadata(&metadata, "ipl_rom", "IPL ROM", "Memory Bus", "rom", "firmware",
 		"raw_bytes", sizeof(rom), 1, sizeof(rom), false, RAW_ATOMICITY_READ_ONLY, RAW_WRITE_NONE, "always for X1 family");
-	register_raw_region("ipl_rom", metadata, 1, raw_read);
+	register_raw_region("ipl_rom", metadata, 1, raw_read, NULL, NULL, rom);
 #ifdef _X1TURBO_FEATURE
 	init_raw_region_metadata(&metadata, "extra_ram", "Extra RAM", "Memory Bus", "ram", "bank_memory",
 		"raw_bytes", 0x80000, 1, 0x80000, true, RAW_ATOMICITY_RANGE, RAW_WRITE_STORAGE, "X1turbo and X1turboZ only; reachable 16 banks");
-	register_raw_region("extra_ram", metadata, 2, raw_read, raw_validate, raw_write);
+	register_raw_region("extra_ram", metadata, 2, raw_read, raw_validate, raw_write, extram);
 #endif
 }
 

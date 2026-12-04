@@ -431,6 +431,38 @@ raw_transfer_result_t EMU::raw_catalog_copy_in(uint64_t generation, const char* 
 	return vm != NULL ? vm->copy_raw_in(generation, slot_id, offset, source, requested, options) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
 }
 
+// TEM-0224 direct access mode. Unsupported / no guarantee. The mode is
+// disabled by default and is reachable only through an explicit opt-in.
+void EMU::raw_catalog_set_direct_access(bool enabled)
+{
+	if(vm != NULL) vm->set_raw_direct_access(enabled);
+}
+
+bool EMU::raw_catalog_direct_access_enabled() const
+{
+	return vm != NULL ? vm->get_raw_direct_access() : false;
+}
+
+raw_transfer_status_t EMU::raw_catalog_direct_acquire(uint64_t generation, const char* slot_id, raw_direct_handle_t* out) const
+{
+	return vm != NULL ? vm->acquire_raw_direct_view(generation, slot_id, out) : RAW_TRANSFER_INTERNAL_ERROR;
+}
+
+bool EMU::raw_catalog_direct_valid(const raw_direct_handle_t& handle) const
+{
+	return vm != NULL ? vm->raw_direct_view_valid(handle) : false;
+}
+
+raw_transfer_result_t EMU::raw_catalog_direct_read(const raw_direct_handle_t& handle, uint64_t offset, uint8_t* destination, size_t requested) const
+{
+	return vm != NULL ? vm->raw_direct_read(handle, offset, destination, requested) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+}
+
+raw_transfer_result_t EMU::raw_catalog_direct_write(const raw_direct_handle_t& handle, uint64_t offset, const uint8_t* source, size_t requested) const
+{
+	return vm != NULL ? vm->raw_direct_write(handle, offset, source, requested) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+}
+
 // ----------------------------------------------------------------------------
 // input
 // ----------------------------------------------------------------------------
