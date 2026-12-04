@@ -583,53 +583,25 @@ Result<MacControlController::ResolvedKey> MacControlController::resolve_virtual_
 // ---------------------------------------------------------------------------
 
 std::uint64_t MacControlController::release_all_keys() {
-  if (input_ == nullptr || !input_->initialized() || held_keys_.empty()) {
-    held_keys_.clear();
-    return 0;
+  for (const auto& entry : ui_held_keys_) if (ui_key_handler_) {
+    MacHostKeyEvent ev; ev.native_code=entry.second.native_code; ev.phase=neo::KeyPhase::Up; ev.source_id=entry.second.source_id;
+    (void)ui_key_handler_(ev);
   }
-  std::uint64_t released = 0;
-  for (const auto& entry : held_keys_) {
-    const HeldKeyState& held = entry.second;
-    MacKeyEvent ev;
-    ev.native_code = held.native_code;
-    ev.phase = neo::KeyPhase::Up;
-    ev.repeat = false;
-    ev.modifiers = 0;
-    ev.source_id = held.source_id;
-    (void)input_->host_key(ev);
-    ++released;
-  }
-  held_keys_.clear();
-  (void)input_->update_input();
-  return released;
+  const std::uint64_t ui_released=ui_held_keys_.size(); ui_held_keys_.clear();
+  if (input_==nullptr || !input_->initialized() || held_keys_.empty()) { held_keys_.clear(); return ui_released; }
+  std::uint64_t released=0;
+  for (const auto& entry:held_keys_) { const auto& held=entry.second; MacKeyEvent ev; ev.native_code=held.native_code; ev.phase=neo::KeyPhase::Up; ev.source_id=held.source_id; (void)input_->host_key(ev); ++released; }
+  held_keys_.clear(); (void)input_->update_input(); return released+ui_released;
 }
-
 void MacControlController::process_scheduled_releases(std::uint64_t frame_index) {
-  if (input_ == nullptr || !input_->initialized() || held_keys_.empty()) return;
-  std::vector<std::string> expired;
-  for (const auto& entry : held_keys_) {
-    const HeldKeyState& held = entry.second;
-    if (held.release_at_frame != 0 && frame_index >= held.release_at_frame) {
-      expired.push_back(entry.first);
-    }
-  }
-  if (expired.empty()) return;
-  for (const std::string& key_name : expired) {
-    auto it = held_keys_.find(key_name);
-    if (it == held_keys_.end()) continue;
-    MacKeyEvent ev;
-    ev.native_code = it->second.native_code;
-    ev.phase = neo::KeyPhase::Up;
-    ev.repeat = false;
-    ev.modifiers = 0;
-    ev.source_id = it->second.source_id;
-    (void)input_->host_key(ev);
-    held_keys_.erase(it);
-    ++auto_released_keys_;
-  }
+  std::vector<std::string> due;
+  for (const auto& e:ui_held_keys_) if (e.second.release_at_frame && frame_index>=e.second.release_at_frame) due.push_back(e.first);
+  for (const auto& name:due) { auto it=ui_held_keys_.find(name); if(it==ui_held_keys_.end()) continue; if(ui_key_handler_){MacHostKeyEvent ev; ev.native_code=it->second.native_code; ev.phase=neo::KeyPhase::Up; ev.source_id=it->second.source_id; (void)ui_key_handler_(ev);} ui_held_keys_.erase(it); ++auto_released_keys_; }
+  if(input_==nullptr || !input_->initialized() || held_keys_.empty()) return;
+  due.clear(); for(const auto& e:held_keys_) if(e.second.release_at_frame && frame_index>=e.second.release_at_frame) due.push_back(e.first);
+  for(const auto& name:due){auto it=held_keys_.find(name); if(it==held_keys_.end()) continue; MacKeyEvent ev; ev.native_code=it->second.native_code; ev.phase=neo::KeyPhase::Up; ev.source_id=it->second.source_id; (void)input_->host_key(ev); held_keys_.erase(it); ++auto_released_keys_;}
   (void)input_->update_input();
 }
-
 MacKeyCommandReply MacControlController::send_key(const MacKeyCommandRequest& request,
                                                   std::uint64_t frame_index,
                                                   bool defer_tap_release) {
@@ -676,6 +648,27 @@ MacKeyCommandReply MacControlController::send_key(const MacKeyCommandRequest& re
   reply.legacy_vk = key.legacy_vk;
   reply.binding_generation = key.effective_generation;
 
+  auto make_ui_event = [&](neo::KeyPhase phase, bool repeat, std::uint64_t source) { MacHostKeyEvent ev; ev.native_code=key.native_code; ev.phase=phase; ev.repeat=repeat; ev.modifiers=phase==neo::KeyPhase::Down?request.modifiers:0; ev.source_id=source; return ev; };
+  auto ui=ui_held_keys_.find(key.virtual_key.name);
+  if(ui!=ui_held_keys_.end()) {
+    const auto source=ui->second.source_id;
+    if(request.action==MacKeyAction::Up){if(ui_key_handler_)(void)ui_key_handler_(make_ui_event(neo::KeyPhase::Up,false,source)); ui_held_keys_.erase(ui); reply.source_id=source; reply.released_count=1; reply.status=Status{}; return finalize();}
+    if(request.action==MacKeyAction::Down){if(ui_key_handler_)(void)ui_key_handler_(make_ui_event(neo::KeyPhase::Down,true,source)); ui->second.release_at_frame=0; reply.source_id=source; reply.repeat=true; reply.status=Status{}; return finalize();}
+    if (ui_key_handler_) {
+      (void)ui_key_handler_(make_ui_event(neo::KeyPhase::Up, false, source));
+    }
+    ui_held_keys_.erase(ui);
+  }
+  const bool vm_owns=held_keys_.find(key.virtual_key.name)!=held_keys_.end();
+  if(!vm_owns && ui_key_handler_ && (request.action==MacKeyAction::Down || request.action==MacKeyAction::Tap)) {
+    const auto source=next_source_id_++;
+    if(ui_key_handler_(make_ui_event(neo::KeyPhase::Down,request.action==MacKeyAction::Down && request.repeat,source))) {
+      reply.source_id=source; reply.repeat=request.action==MacKeyAction::Down && request.repeat;
+      if(request.action==MacKeyAction::Down || request.hold_frames>0){HeldKeyState state; state.virtual_key=key.virtual_key.name; state.native_code=key.native_code; state.legacy_vk=key.legacy_vk; state.source_id=source; state.release_at_frame=request.action==MacKeyAction::Tap?frame_index+request.hold_frames:0; ui_held_keys_[key.virtual_key.name]=std::move(state);}
+      else {(void)ui_key_handler_(make_ui_event(neo::KeyPhase::Up,false,source)); reply.released_count=1;}
+      reply.status=Status{}; return finalize();
+    }
+  }
   auto flush_input = [&]() -> Status {
     if (vm_sink_ != nullptr) vm_sink_->clear_error();
     const Status drained = input_->update_input();

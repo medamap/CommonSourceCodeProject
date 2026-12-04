@@ -8,6 +8,9 @@
 #include "mac_strings.hpp"
 #include "mac_switch.hpp"
 #include "present_chain.hpp"
+#include "software_surface.hpp"
+#include "cg_present.hpp"
+#include "metal_present.hpp"
 #include "mac_toast.hpp"
 #include "mac_ui_scale.hpp"
 #include "osd_screen.hpp"
@@ -540,6 +543,9 @@ struct MacShell::GuiOverlayState {
   MacMenuController* menu = nullptr;
   MacMediaController* media = nullptr;
   MacStateController* state = nullptr;
+  MacQuitConfirmation* quit_confirmation = nullptr;
+  const std::string* ui_locale = nullptr;
+  std::shared_ptr<const MacFontAtlas> quit_atlas;
   MacScreen* screen = nullptr;
   TextureKey atlas{};
   Generation atlas_generation = 0;
@@ -703,7 +709,8 @@ struct MacShell::GuiOverlayState {
     const bool draw_menu = (menu != nullptr && menu->visible());
     const bool draw_picker = (media != nullptr && media->picker_open());
     const bool draw_toast = toast.visible(toast_now_ms());
-    if (screen == nullptr || (!draw_menu && !draw_picker && !draw_toast)) {
+    const bool draw_quit = quit_confirmation != nullptr && quit_confirmation->is_open();
+    if (screen == nullptr || (!draw_menu && !draw_picker && !draw_toast && !draw_quit)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -711,9 +718,10 @@ struct MacShell::GuiOverlayState {
       return Result<std::shared_ptr<const DrawList>>{metrics.status, std::nullopt};
     }
     bool has_atlas = false;
-    if (menu != nullptr) {
+    const MacFontAtlas* overlay_font = menu != nullptr ? &menu->atlas() : quit_atlas.get();
+    if (overlay_font != nullptr) {
       if (atlas_generation != generation) {
-        const MacFontAtlas& font_atlas = menu->atlas();
+        const MacFontAtlas& font_atlas = *overlay_font;
         ImageView image{PixelFormat::Rgba8888, font_atlas.width(), font_atlas.height(),
                         font_atlas.width() * 4,
                         Bytes{font_atlas.pixels().data(), font_atlas.pixels().size()}};
@@ -850,6 +858,56 @@ struct MacShell::GuiOverlayState {
     }
     if (draw_toast) {
       append_toast(*combined, viewport, has_atlas);
+    }
+    if (draw_quit) {
+      combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
+      const auto layout = MacQuitConfirmation::layout(viewport);
+      combined->commands.push_back({DrawKind::FillRect, layout.panel, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x20283AFF}, {}});
+      const auto border = [&](const Rect& rect, PackedRgba8 color) {
+        constexpr std::int32_t b = 2;
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y, rect.width, b}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y + rect.height - b, rect.width, b}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y, b, rect.height}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x + rect.width - b, rect.y, b, rect.height}, {}, {}, Sampling::Nearest, color, {}});
+      };
+      border(layout.panel, PackedRgba8{0x9AA9C8FF});
+      const bool japanese = ui_locale != nullptr && *ui_locale == "ja";
+      const std::string title = japanese ? "しゅうりょうしますか?" : "Quit the application?";
+      const std::string cancel = japanese ? "つづける" : "Keep Running";
+      const std::string confirm = japanese ? "おわる" : "Quit";
+      const std::string footer = japanese
+          ? "カーソルキー: せんたく   Enter: けってい   ダブルクリック: けってい   Esc: キャンセル"
+          : "Arrow keys: choose | Enter: decide | Double-click: decide | Esc: cancel";
+      const bool cancel_selected =
+          quit_confirmation->selected() == MacQuitConfirmation::Choice::Cancel;
+      const PackedRgba8 selected_fill{0x476A9EFF};
+      const PackedRgba8 idle_fill{0x30384AFF};
+      const PackedRgba8 selected_border{0xFFE082FF};
+      combined->commands.push_back({DrawKind::FillRect, layout.cancel_button, {}, {},
+          Sampling::Nearest, cancel_selected ? selected_fill : idle_fill, {}});
+      combined->commands.push_back({DrawKind::FillRect, layout.confirm_button, {}, {},
+          Sampling::Nearest, cancel_selected ? idle_fill : selected_fill, {}});
+      border(layout.cancel_button, cancel_selected ? selected_border : PackedRgba8{0x77819AFF});
+      border(layout.confirm_button, cancel_selected ? PackedRgba8{0x77819AFF} : selected_border);
+      combined->commands.push_back({DrawKind::FillRect, layout.footer, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x101521E8}, {}});
+      if (has_atlas && overlay_font != nullptr) {
+        const MacFontAtlas& font_atlas = *overlay_font;
+        append_grid_text(*combined, font_atlas, atlas, title, layout.title,
+                         PackedRgba8{0xFFFFFFFF}, mac_ui_scale_for_viewport(viewport));
+        append_grid_text(*combined, font_atlas, atlas, cancel, layout.cancel_button,
+                         PackedRgba8{0xFFFFFFFF}, 1.0);
+        append_grid_text(*combined, font_atlas, atlas, confirm, layout.confirm_button,
+                         PackedRgba8{0xFFFFFFFF}, 1.0);
+        append_grid_text(*combined, font_atlas, atlas, footer, layout.footer,
+                         PackedRgba8{0xFFFFFFFF}, 0.72);
+      }
     }
     if (combined->commands.empty()) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
@@ -1189,6 +1247,10 @@ std::uint64_t MacShell::visual_state_hash() const {
       // fingerprint, or the frame that shows it would be skipped.
       mix_u64(menu_->state_fingerprint());
     }
+  }
+  if (quit_confirmation_.is_open()) {
+    mix_u64(0x51554954u);
+    mix_u64(static_cast<std::uint64_t>(quit_confirmation_.selected()));
   }
   if (icons_wallpaper_ != nullptr) {
     mix_u64(icons_wallpaper_->layout_generation());
@@ -1550,6 +1612,13 @@ Status MacShell::initialize() {
   gui_overlay_->menu = menu_.get();
   gui_overlay_->media = media_.get();
   gui_overlay_->state = state_.get();
+  gui_overlay_->quit_confirmation = &quit_confirmation_;
+  gui_overlay_->ui_locale = &ui_locale_;
+  if (menu_ == nullptr) {
+    auto atlas = MacFontAtlas::build(config_.menu_font_path, mac_menu_locale_charset("ja"),
+                                     static_cast<std::int32_t>(config_.menu_pixel_size));
+    if (atlas.status.ok() && atlas.value.has_value()) gui_overlay_->quit_atlas = *atlas.value;
+  }
   gui_overlay_->screen = &screen_;
   refresh_menu_hooks();
   auto overlay = gui_overlay_;
@@ -1594,6 +1663,7 @@ Status MacShell::initialize() {
     auto created_observe = MacObserveController::create(vm_memory_, vm_.get(), obs_opts);
     if (created_observe.status.ok() && created_observe.value.has_value()) {
       observe_ = std::move(*created_observe.value);
+      bind_presented_screenshot_reader();
     }
   }
   control_plane_.reset();
@@ -1814,10 +1884,41 @@ void MacShell::set_ui_pointer_handler(UiPointerHandler handler) {
 }
 
 void MacShell::request_exit() {
-  exit_requested_ = true;
-  if (exit_handler_) {
-    exit_handler_();
+  if (exit_requested_ || !quit_confirmation_.open()) return;
+  if (quit_dialog_started_handler_) quit_dialog_started_handler_();
+  mark_visual_dirty();
+}
+
+bool MacShell::handle_quit_confirmation_key(const MacHostKeyEvent& event) {
+  const bool owned = quit_confirmation_.is_open() || quit_confirmation_.owns_key(event);
+  if (!owned) return false;
+  const MacQuitConfirmation::Result result = quit_confirmation_.key(event);
+  if (result == MacQuitConfirmation::Result::Confirmed) {
+    exit_requested_ = true;
+    if (exit_handler_) exit_handler_();
   }
+  mark_visual_dirty();
+  return true;
+}
+
+bool MacShell::handle_quit_confirmation_pointer(const MacPointerEvent& event) {
+  if (!quit_confirmation_.is_open()) return false;
+  std::uint32_t width = 0, height = 0;
+  if (!screen_.draw_size(&width, &height).ok()) return true;
+  const Rect viewport{0, 0, static_cast<std::int32_t>(width),
+                      static_cast<std::int32_t>(height)};
+  const MacQuitConfirmation::Result result = quit_confirmation_.pointer(event, viewport);
+  if (result == MacQuitConfirmation::Result::Confirmed) {
+    exit_requested_ = true;
+    if (exit_handler_) exit_handler_();
+  }
+  mark_visual_dirty();
+  return true;
+}
+
+bool MacShell::handle_quit_confirmation_scroll(const MacScrollIntent& intent) {
+  (void)intent;
+  return quit_confirmation_.is_open();
 }
 
 Status MacShell::shutdown() {
@@ -2674,10 +2775,39 @@ Status MacShell::enable_observe(const MacObserveOptions& options) {
                : created.status;
   }
   observe_ = std::move(*created.value);
+  bind_presented_screenshot_reader();
   if (step_hooks_bridge_ != nullptr) {
     step_hooks_bridge_->observe = observe_.get();
   }
   return Status{};
+}
+
+void MacShell::bind_presented_screenshot_reader() {
+  if (observe_ == nullptr) return;
+  observe_->set_presented_frame_reader(
+      [this]() { return quit_confirmation_.is_open(); },
+      [this](std::uint32_t* width, std::uint32_t* height) -> Result<ByteBuffer> {
+        // Mailbox commands can be dispatched in the same frame as menu.invoke
+        // or a selection change. Present any dirty GUI before reading it back.
+        const Status presented = screen_.draw_screen_if_dirty();
+        if (!presented.ok()) return {presented, std::nullopt};
+        ISurfacePort* surface = active_surface();
+        if (surface == nullptr) {
+          return {Status{Status::NoSurface, "the render chain has no active surface"},
+                  std::nullopt};
+        }
+        if (auto* metal = dynamic_cast<MetalSurface*>(surface)) {
+          return metal->read_back_last_present(width, height);
+        }
+        if (auto* cg = dynamic_cast<CoreGraphicsSurface*>(surface)) {
+          return cg->read_back_last_present(width, height);
+        }
+        if (auto* direct = dynamic_cast<SoftwareSurface*>(surface)) {
+          return direct->read_back_last_present(width, height);
+        }
+        return {Status{Status::Unsupported, "the active surface has no readback API"},
+                std::nullopt};
+      });
 }
 
 Status MacShell::enable_control(const MacControlOptions& options) {

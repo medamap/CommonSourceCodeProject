@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace neo::mac {
@@ -46,6 +49,23 @@ class SoftwareSurface final : public ISurfacePort {
   // Changes the presented size of the software buffer.
   Status resize(std::uint32_t width, std::uint32_t height);
 
+  // Copies the last presented canonical RGBA8 frame; fails before first present or after resize.
+  Result<std::vector<std::uint8_t>> read_back_last_present(
+      std::uint32_t* width, std::uint32_t* height) const {
+    if (presented_frames_ == 0 || pixels_.empty()) {
+      return Result<std::vector<std::uint8_t>>{
+          Status{Status::NoSurface, "no current frame has been presented"}, std::nullopt};
+    }
+    try {
+      auto copy = pixels_;
+      if (width != nullptr) *width = width_;
+      if (height != nullptr) *height = height_;
+      return Result<std::vector<std::uint8_t>>{Status{}, std::move(copy)};
+    } catch (...) {
+      return Result<std::vector<std::uint8_t>>{
+          Status{Status::OutOfMemory, "the readback image could not be allocated"}, std::nullopt};
+    }
+  }
   // Number of frames that were copied into the buffer.
   std::uint64_t presented_frames() const { return presented_frames_; }
 
@@ -81,7 +101,7 @@ class SoftwareSurface final : public ISurfacePort {
   // image that was copied, so this is the machine readable proof of the
   // presented content.
   //
-  // This is a test seam. The production build has no readback path at all.
+  // Retained for existing tests; production readback uses read_back_last_present().
   const std::vector<std::uint8_t>& pixels() const { return pixels_; }
 #endif
 

@@ -13,6 +13,7 @@
 #include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
+#include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
 #include "mac_step.hpp"
 #include "mac_vm.hpp"
@@ -20,6 +21,7 @@
 #include "neo/render.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -550,6 +552,14 @@ class MacShell {
   // Optional exit callback triggered by the Exit system icon.
   using ExitHandler = std::function<void()>;
   void set_exit_handler(ExitHandler handler) { exit_handler_ = std::move(handler); }
+  using QuitDialogStartedHandler = std::function<void()>;
+  void set_quit_dialog_started_handler(QuitDialogStartedHandler handler) {
+    quit_dialog_started_handler_ = std::move(handler);
+  }
+  bool quit_confirmation_open() const { return quit_confirmation_.is_open(); }
+  bool handle_quit_confirmation_key(const MacHostKeyEvent& event);
+  bool handle_quit_confirmation_pointer(const MacPointerEvent& event);
+  bool handle_quit_confirmation_scroll(const MacScrollIntent& intent);
   bool exit_requested() const { return exit_requested_; }
   void request_exit();
 
@@ -561,6 +571,7 @@ class MacShell {
   class DefaultIconActionTarget;
   MacShell();
   void refresh_menu_hooks();
+  void bind_presented_screenshot_reader();
 
   MacShellOptions options_;
   MacShellConfig config_{};
@@ -607,6 +618,8 @@ class MacShell {
   MacMenuActionTarget* menu_action_target_ = nullptr;
   UiPointerHandler ui_pointer_handler_;
   ExitHandler exit_handler_;
+  QuitDialogStartedHandler quit_dialog_started_handler_;
+  MacQuitConfirmation quit_confirmation_;
   SleepInhibitHandler sleep_inhibit_handler_;
   PresentationChangedHandler presentation_changed_handler_;
   bool exit_requested_ = false;

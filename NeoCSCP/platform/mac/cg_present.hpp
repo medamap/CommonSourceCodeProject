@@ -77,16 +77,14 @@ class CoreGraphicsSurface final : public ISurfacePort {
   // The AppKit view of the surface is the only user of it.
   void* presented_image_handle() const;
 
-#if defined(NEO_CG_TEST_SEAM)
   // Reads back the pixels of the last presented frame from the backing store
   // of the surface. The backing store holds exactly the image that CoreGraphics
   // rasterized, so this is the machine readable proof of the presented
   // content.
   //
-  // This is a test seam. The production build has no readback path at all.
+  // Called only when an observer requests the captured frame.
   Result<std::vector<std::uint8_t>> read_back_last_present(
       std::uint32_t* width, std::uint32_t* height);
-#endif
 
  private:
   CoreGraphicsSurface();

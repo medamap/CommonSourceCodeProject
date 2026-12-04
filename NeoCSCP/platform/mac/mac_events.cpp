@@ -104,6 +104,45 @@ MacEventRouter::MacEventRouter(MacEventRouterConfig config) : config_(config) {}
 
 MacEventRouter::~MacEventRouter() = default;
 
+bool MacEventRouter::modal_active() const {
+  return modal_active_ && modal_active_();
+}
+
+void MacEventRouter::set_modal_handlers(
+    std::function<bool()> active,
+    std::function<bool(const MacHostKeyEvent&)> key,
+    std::function<bool(const MacPointerEvent&)> pointer,
+    std::function<bool(const MacScrollIntent&)> scroll) {
+  cancel_modal_inputs();
+  modal_active_ = std::move(active);
+  modal_key_ = std::move(key);
+  modal_pointer_ = std::move(pointer);
+  modal_scroll_ = std::move(scroll);
+}
+
+void MacEventRouter::cancel_modal_inputs() {
+  if (modal_key_) {
+    for (const auto& held : modal_keys_down_) {
+      MacHostKeyEvent event;
+      event.native_code = held.first;
+      event.source_id = held.second;
+      event.phase = neo::KeyPhase::Cancel;
+      modal_key_(event);
+    }
+  }
+  if (modal_pointer_) {
+    for (std::uint64_t id : modal_pointers_down_) {
+      MacPointerEvent event = pointer_;
+      event.pointer_id = id;
+      event.phase = MacPointerPhase::Cancel;
+      event.buttons = 0;
+      modal_pointer_(event);
+    }
+  }
+  modal_keys_down_.clear();
+  modal_pointers_down_.clear();
+}
+
 std::vector<WsObject*> MacEventRouter::paint_order() const {
   std::vector<WsObject*> order;
   if (root_ == nullptr) return order;
@@ -219,6 +258,10 @@ Status MacEventRouter::emit_scroll(std::int32_t dx, std::int32_t dy,
   intent.source = source;
   intent.pointer_id = pointer_id;
   ++scroll_intents_;
+  if (modal_active() || modal_pointers_down_.count(pointer_id) != 0) {
+    if (modal_scroll_) modal_scroll_(intent);
+    return Status{};
+  }
   deliver_scroll(intent, source == MacScrollIntent::Source::Swipe ? captured_ : nullptr,
                  nullptr);
   return Status{};
@@ -227,6 +270,32 @@ Status MacEventRouter::emit_scroll(std::int32_t dx, std::int32_t dy,
 Status MacEventRouter::pointer(const MacPointerEvent& event) {
   if (event.pointer_id == 0) {
     return {Status::InvalidArgument, "the pointer id must be nonzero"};
+  }
+  const bool modal_held = modal_pointers_down_.count(event.pointer_id) != 0;
+  if (modal_active() || modal_held) {
+    const MacPointerEvent previous = pointer_;
+    pointer_ = event;
+    if (modal_pointer_) modal_pointer_(event);
+    if (event.phase == MacPointerPhase::Down) modal_pointers_down_.insert(event.pointer_id);
+    if (event.phase == MacPointerPhase::Move && event.primary_down()) {
+      dragging_ = true;
+      swipe_x_ += event.x - previous.x;
+      swipe_y_ += previous.y - event.y;
+      const std::int32_t threshold = config_.swipe_threshold_lines * config_.pixels_per_line;
+      if (threshold > 0 && config_.pixels_per_line > 0 &&
+          (std::abs(swipe_x_) >= threshold || std::abs(swipe_y_) >= threshold)) {
+        const std::int32_t dx = swipe_x_ / config_.pixels_per_line;
+        const std::int32_t dy = swipe_y_ / config_.pixels_per_line;
+        swipe_x_ = swipe_y_ = 0;
+        emit_scroll(dx, dy, MacScrollIntent::Source::Swipe, event.pointer_id);
+      }
+    }
+    if (event.phase == MacPointerPhase::Up || event.phase == MacPointerPhase::Cancel) {
+      modal_pointers_down_.erase(event.pointer_id);
+      dragging_ = false;
+      swipe_x_ = swipe_y_ = 0;
+    }
+    return Status{};
   }
   switch (event.phase) {
     case MacPointerPhase::Down: {
@@ -290,11 +359,20 @@ Status MacEventRouter::wheel(std::int32_t delta_x, std::int32_t delta_y, bool pr
     dx /= config_.pixels_per_line;
     dy /= config_.pixels_per_line;
   }
-  if (dx == 0 && dy == 0) return Status{};
+  if (dx == 0 && dy == 0 && !modal_active()) return Status{};
   return emit_scroll(dx, dy, MacScrollIntent::Source::Wheel, pointer_.pointer_id);
 }
 
 Status MacEventRouter::key(const MacHostKeyEvent& event) {
+  const auto held = std::make_pair(event.native_code, event.source_id);
+  if (modal_active() || modal_keys_down_.count(held) != 0) {
+    if (modal_key_) modal_key_(event);
+    if (event.phase == neo::KeyPhase::Down) modal_keys_down_.insert(held);
+    if (event.phase == neo::KeyPhase::Up || event.phase == neo::KeyPhase::Cancel) {
+      modal_keys_down_.erase(held);
+    }
+    return Status{};
+  }
   WsObject* consumer = nullptr;
   deliver_key(event, &consumer);
   if (consumer != nullptr && event.phase == neo::KeyPhase::Down && consumer->focusable()) {
@@ -315,6 +393,7 @@ Status MacEventRouter::focus(bool focused) {
     return Status{};
   }
   has_focus_ = false;
+  cancel_modal_inputs();
   if (captured_ != nullptr) {
     MacPointerEvent cancel = pointer_;
     cancel.phase = MacPointerPhase::Cancel;
