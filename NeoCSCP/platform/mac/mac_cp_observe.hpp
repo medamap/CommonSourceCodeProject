@@ -34,6 +34,8 @@
 
 namespace neo::mac {
 
+class MacVBlankController;
+
 // Staged screenshot scale factors (TEM-0096).
 // 0.25x is the default; 0.5x and 1.0x are selectable on demand.
 enum class MacScreenshotScale : std::uint8_t {
@@ -204,6 +206,14 @@ class MacObserveController final : public IMacStepHooks {
   void set_artifact_dir(const std::string& dir);
   const std::string& artifact_dir() const { return artifact_dir_; }
 
+  // TEM-0229: the VBlank acquisition service. When it is attached and the
+  // screenshot command carries `at_vblank=true`, the screenshot is taken at
+  // the next VBlank edge, so the picture is the picture of the frame of that
+  // edge. Without the option the behaviour of the command is unchanged.
+  void set_vblank_controller(MacVBlankController* controller) {
+    vblank_ = controller;
+  }
+
   // Immutable snapshot of the currently collected semantic catalog (null when
   // no semantic provider is attached). The live generation is reconciled
   // before the snapshot is returned.
@@ -270,6 +280,7 @@ class MacObserveController final : public IMacStepHooks {
   std::uint64_t handled_memory_reads_ = 0;
   std::uint64_t handled_screenshots_ = 0;
   std::uint64_t handled_target_lists_ = 0;
+  MacVBlankController* vblank_ = nullptr;
   std::deque<MacControlMessage> pending_messages_;
 };
 

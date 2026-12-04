@@ -143,6 +143,9 @@ void install_application_menu(NSApplication* application, MacHostDelegate* deleg
 
 Status mailbox_reply_status(const std::string& payload) {
   if (payload.find("\"status\":\"ok\"") != std::string::npos) return Status{};
+  if (payload.find("\"status\":\"timeout\"") != std::string::npos) {
+    return {Status::Unavailable, "the VBlank edge did not arrive within the timeout"};
+  }
   if (payload.find("stale_generation") != std::string::npos) {
     return {Status::StaleGeneration, "mailbox controller reported stale generation"};
   }
@@ -165,12 +168,18 @@ void register_mailbox_topics(MacControlPlane* control_plane, Controller* control
     (void)control_plane->register_handler(
         command, [controller, command](const MacControlContext& ctx) {
           const MacControlMessage message = controller->dispatch_message(
-              MacControlMessage{command, ctx.request.payload}, ctx.frame.index);
+              MacControlMessage{command, ctx.request.payload, ctx.request.request_id,
+                                ctx.request.sequence},
+              ctx.frame.index);
           MacControlEnvelope reply;
           reply.command = ctx.request.command;
           reply.status_code = mailbox_reply_status(message.payload).code;
           reply.status_detail = mailbox_reply_status(message.payload).detail;
           reply.payload = message.payload;
+          // TEM-0229: a deferred acquisition (a VBlank wait) produces its
+          // reply later; the producer of the reply delivers it through the
+          // control plane.
+          reply.is_deferred = message.deferred;
           return reply;
         });
   }
@@ -974,6 +983,11 @@ Status MacMainHost::initialize() {
                                    "machine-catalog.write", "machine-catalog.direct-mode",
                                    "machine-catalog.direct.read",
                                    "machine-catalog.direct.write"});
+    // TEM-0229: the VBlank wait of the mailbox (the evidence line of the
+    // acquisition; the gRPC subscription is the primary line).
+    register_mailbox_topics(
+        control_plane, impl_->state.shell->vblank(),
+        std::array<const char*, 1>{"control.wait_vblank"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->control(),
         std::array<const char*, 5>{"control.key", "key.send", "control.key_send",

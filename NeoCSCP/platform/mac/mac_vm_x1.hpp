@@ -50,7 +50,8 @@ class MacX1Vm final : public IMacVm,
                       public IMacVmSemantic,
 		      public IMacVmRawCatalog,
                       public IMacVmMedia,
-                      public IMacVmSound {
+                      public IMacVmSound,
+                      public IMacVmVBlank {
  public:
   // Creates the VM. The core VM is built and the OSD of the mac port is
   // attached to it.
@@ -126,6 +127,15 @@ class MacX1Vm final : public IMacVm,
       std::uint64_t offset, std::uint64_t requested_bytes, ByteBuffer* out) const override;
   MacRawCatalogTransfer raw_catalog_direct_write(Generation generation, const std::string& slot_id,
       std::uint64_t offset, const ByteBuffer& input) override;
+
+  // TEM-0229: the VBlank edge of the guest display.
+  bool vblank_available() const override;
+  std::uint64_t vblank_sequence() const override;
+  std::uint32_t vblank_clock() const override;
+  std::uint64_t arm_vblank_edge(
+      std::function<void(const MacVBlankEdge&)> callback) override;
+  void cancel_vblank_edge(std::uint64_t token) override;
+  void refresh_frame_snapshot() override;
 
   // Real media port (IMediaPort) wired to core EMU media functions according
   // to neo::media::MediaCatalog bindings (TEM-0126).

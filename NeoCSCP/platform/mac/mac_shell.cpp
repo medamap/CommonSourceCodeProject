@@ -104,6 +104,7 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
   MacDeviceCatalogController* device_catalog = nullptr;
     MacRawCatalogController* raw_catalog = nullptr;
   MacObserveController* observe = nullptr;
+  MacVBlankController* vblank = nullptr;
   IMacStepHooks* user_hooks = nullptr;
   std::deque<MacControlMessage> pending_pointer_replies;
 
@@ -223,6 +224,7 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
     if (device_catalog != nullptr) device_catalog->on_frame_begin(frame, inbox);
     if (raw_catalog != nullptr) raw_catalog->on_frame_begin(frame, inbox);
     if (observe != nullptr) observe->on_frame_begin(frame, inbox);
+    if (vblank != nullptr) vblank->on_frame_begin(frame, inbox);
     if (user_hooks != nullptr) user_hooks->on_frame_begin(frame, inbox);
   }
 
@@ -240,6 +242,7 @@ class MacShell::StepHooksBridge final : public IMacStepHooks {
     if (device_catalog != nullptr) device_catalog->on_frame_end(frame, outbox);
     if (raw_catalog != nullptr) raw_catalog->on_frame_end(frame, outbox);
     if (observe != nullptr) observe->on_frame_end(frame, outbox);
+    if (vblank != nullptr) vblank->on_frame_end(frame, outbox);
     if (user_hooks != nullptr) user_hooks->on_frame_end(frame, outbox);
   }
 };
@@ -1340,6 +1343,10 @@ Status MacShell::initialize() {
   vm_memory_ = dynamic_cast<IMacVmMemory*>(vm_.get());
   vm_semantic_ = dynamic_cast<IMacVmSemantic*>(vm_.get());
   vm_raw_catalog_ = dynamic_cast<IMacVmRawCatalog*>(vm_.get());
+  // TEM-0229: the VBlank seam of the VM (the observation of the guest
+  // vertical-blank edge). The seam is optional: a backend without it keeps
+  // the behaviour of the mailbox exactly as it was.
+  vm_vblank_ = dynamic_cast<IMacVmVBlank*>(vm_.get());
   vm_control_ = dynamic_cast<IMacVmControl*>(vm_.get());
   vm_media_ = dynamic_cast<IMacVmMedia*>(vm_.get());
   vm_sound_ = dynamic_cast<IMacVmSound*>(vm_.get());
@@ -1596,6 +1603,19 @@ Status MacShell::initialize() {
       control_plane_ = std::move(*created_cp.value);
     }
   }
+  // TEM-0229: the VBlank acquisition controller of the control plane.
+  vblank_.reset();
+  if (vm_vblank_ != nullptr) {
+    auto created_vblank = MacVBlankController::create(
+        vm_vblank_, vm_raw_catalog_, observe_.get(), control_plane_.get());
+    if (created_vblank.status.ok() && created_vblank.value.has_value()) {
+      vblank_ = std::move(*created_vblank.value);
+    }
+  }
+  if (vblank_ != nullptr) {
+    if (raw_catalog_ != nullptr) raw_catalog_->set_vblank_controller(vblank_.get());
+    if (observe_ != nullptr) observe_->set_vblank_controller(vblank_.get());
+  }
   control_.reset();
   if (vm_control_ != nullptr) {
     auto created_ctrl = MacControlController::create(vm_control_, vm_memory_, MacControlOptions{});
@@ -1619,6 +1639,7 @@ Status MacShell::initialize() {
   step_hooks_bridge_->device_catalog = device_catalog_.get();
   step_hooks_bridge_->observe = observe_.get();
   step_hooks_bridge_->raw_catalog = raw_catalog_.get();
+  step_hooks_bridge_->vblank = vblank_.get();
   step_hooks_bridge_->user_hooks = options_.hooks;
 
   MacStepper::Deps stepper_deps;

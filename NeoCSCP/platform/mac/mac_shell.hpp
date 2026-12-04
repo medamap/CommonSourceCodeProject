@@ -8,6 +8,7 @@
 #include "mac_cp_media.hpp"
 #include "mac_cp_observe.hpp"
 #include "mac_cp_raw_catalog.hpp"
+#include "mac_cp_vblank.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
@@ -447,6 +448,10 @@ class MacShell {
   IMacVmRawCatalog* vm_raw_catalog() { return vm_raw_catalog_; }
   MacRawCatalogController* raw_catalog() { return raw_catalog_.get(); }
 
+  // TEM-0229: the VBlank acquisition seam of the VM and its controller.
+  IMacVmVBlank* vm_vblank() { return vm_vblank_; }
+  MacVBlankController* vblank() { return vblank_.get(); }
+
   // Access to the VM operation seam when the VM implements IMacVmControl (TEM-0097).
   IMacVmControl* vm_control() { return vm_control_; }
   const IMacVmControl* vm_control() const { return vm_control_; }
@@ -557,6 +562,8 @@ class MacShell {
   IMacVmMemory* vm_memory_ = nullptr;
   IMacVmSemantic* vm_semantic_ = nullptr;
   IMacVmRawCatalog* vm_raw_catalog_ = nullptr;
+  // TEM-0229: the VBlank seam of the VM and its control-plane controller.
+  IMacVmVBlank* vm_vblank_ = nullptr;
   IMacVmControl* vm_control_ = nullptr;
   IMacVmMedia* vm_media_ = nullptr;
   IMacVmSound* vm_sound_ = nullptr;
@@ -573,6 +580,7 @@ class MacShell {
   std::unique_ptr<MacDeviceCatalogController> device_catalog_;
   std::unique_ptr<MacRawCatalogController> raw_catalog_;
   std::unique_ptr<MacObserveController> observe_;
+  std::unique_ptr<MacVBlankController> vblank_;
   std::unique_ptr<MacControlController> control_;
   std::unique_ptr<MacMediaControlController> media_control_;
   std::unique_ptr<VmMediaActivityAdapter> media_activity_adapter_;

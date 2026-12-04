@@ -1,5 +1,7 @@
 #include "mac_cp_observe.hpp"
 
+#include "mac_cp_vblank.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -1603,6 +1605,36 @@ MacControlMessage MacObserveController::dispatch_message(const MacControlMessage
     if (!write_str.empty()) (void)parse_bool_flag(write_str, &req.write_artifact);
     const std::string inline_str = get_param("inline", "include_inline_base64");
     if (!inline_str.empty()) (void)parse_bool_flag(inline_str, &req.include_inline_base64);
+
+    // TEM-0229: the VBlank specified screenshot. The picture is taken at the
+    // next VBlank edge, so it is the picture of the frame of that edge.
+    const std::string at_vblank = get_param("at_vblank");
+    if (vblank_ != nullptr && (at_vblank == "true" || at_vblank == "1")) {
+      MacVBlankController::ScreenshotRequest vblank_request;
+      vblank_request.request_id = message.request_id;
+      vblank_request.sequence = message.sequence;
+      vblank_request.screenshot = req;
+      const std::string timeout_str = get_param("timeout_ms");
+      if (!timeout_str.empty()) {
+        const std::uint64_t timeout = std::strtoull(timeout_str.c_str(), nullptr, 10);
+        if (timeout > 0u) {
+          vblank_request.timeout_ms = static_cast<std::uint32_t>(
+              timeout > kMacVBlankMaxTimeoutMs ? kMacVBlankMaxTimeoutMs : timeout);
+        }
+      }
+      if (!vblank_->arm_screenshot(vblank_request)) {
+        MacScreenshotReply err;
+        err.request_id = req.request_id;
+        err.frame_index = frame_index;
+        err.status = Status{Status::Unavailable, "the VBlank edge could not be armed"};
+        err.json_payload = format_screenshot_reply_json(err, false, std::string());
+        return MacControlMessage{"observe.screenshot.reply", err.json_payload};
+      }
+      // The reply of the screenshot is deferred: it is delivered when the
+      // awaited edge arrives, or when the wait times out.
+      return MacControlMessage{"observe.screenshot.reply", "", message.request_id,
+                               message.sequence, true};
+    }
 
     const MacScreenshotReply reply = capture_screenshot(req, frame_index);
     return MacControlMessage{"observe.screenshot.reply", reply.json_payload};

@@ -277,6 +277,74 @@ class IMacVmRawCatalog {
   }
 };
 
+// ---------------------------------------------------------------------------
+// VBlank acquisition seam (TEM-0229)
+// ---------------------------------------------------------------------------
+
+// The identification of one guest vertical-blank edge.
+//
+// The sequence number is the host-side running count of the VBlank edges the
+// backend observed; it is monotonic and never reused. The clock is the guest
+// clock value at the edge (the same clock domain the display device uses for
+// its own `vblank_clock`), so the edge can be traced back to the guest time
+// it happened at.
+struct MacVBlankEdge {
+  std::uint64_t sequence = 0;
+  std::uint32_t clock = 0;
+  // The host frame index the edge was observed in (0 when unknown).
+  std::uint64_t frame_index = 0;
+};
+
+// The access-style distinction of an acquired region (TEM-0229, addendum).
+//
+//  * FrameSampled: the region belongs to the display state. It is quantized
+//    by the frame: one acquisition at a VBlank edge is the state of that
+//    frame, and no re-acquisition is needed until the next VBlank edge.
+//  * InstantSampled: the region is CPU state (registers, main memory). It is
+//    sampled at the moment of the request and can change at any time; a
+//    VBlank edge gives no additional stability guarantee for it.
+enum class MacAcquisitionKind : std::uint8_t {
+  FrameSampled = 0,
+  InstantSampled = 1,
+};
+
+const char* to_string(MacAcquisitionKind kind);
+
+// Optional backend capability: the guest VBlank edge of the machine.
+//
+// The backend observes the edge of the guest display device without changing
+// the behaviour of the device itself. A callback armed through
+// `arm_vblank_edge()` runs *inside* the emulated frame, at the exact instant
+// of the edge, so an acquisition performed there is the state of that frame.
+class IMacVmVBlank {
+ public:
+  virtual ~IMacVmVBlank() = default;
+
+  // True when the backend can observe VBlank edges of the guest display.
+  virtual bool vblank_available() const = 0;
+
+  // The number of VBlank edges observed so far (the sequence number of the
+  // most recent edge).
+  virtual std::uint64_t vblank_sequence() const = 0;
+
+  // The guest clock of the most recent VBlank edge.
+  virtual std::uint32_t vblank_clock() const = 0;
+
+  // Arms a one-shot callback for the next VBlank edge. The callback runs
+  // inside the emulated frame, at the edge. It returns a token (> 0) that
+  // can be used to cancel the arming, or 0 when no VBlank source exists.
+  virtual std::uint64_t arm_vblank_edge(
+      std::function<void(const MacVBlankEdge&)> callback) = 0;
+
+  // Cancels a pending arming. Cancelling an already fired arming is a no-op.
+  virtual void cancel_vblank_edge(std::uint64_t token) = 0;
+
+  // Recomposes the host frame snapshot from the core framebuffer. A
+  // screenshot taken at a VBlank edge calls this first so the captured
+  // pixels are the picture of the frame of that edge.
+  virtual void refresh_frame_snapshot() = 0;
+};
+
 // Live media access / LED indicator state reported by a Mac VM backend
 // (TEM-0126). `indicator_green == false` represents X1turbo dual-color 2HD red.
 struct MacVmMediaActivity {

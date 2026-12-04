@@ -1,5 +1,6 @@
 #include "mac_cp_raw_catalog.hpp"
 #include "mac_cp_observe.hpp"
+#include "mac_cp_vblank.hpp"
 #include <cstdlib>
 #include <map>
 #include <sstream>
@@ -81,7 +82,17 @@ MacControlMessage MacRawCatalogController::dispatch_message(const MacControlMess
     auto r=vm_->raw_catalog_direct_write(g,p["slot_id"],off,b);
     std::ostringstream o;o<<"{\"status\":"<<q(status(r.status))<<",\"catalog_generation\":"<<q(std::to_string(r.catalog_generation))<<",\"slot_id\":"<<q(p["slot_id"])<<",\"offset\":"<<off<<",\"requested_bytes\":"<<b.size()<<",\"accepted_bytes\":"<<r.bytes_transferred<<",\"changed_units\":"<<r.changed_units<<",\"guarantee\":\"unsupported_no_guarantee\"}";
     return {"machine-catalog.direct.write.reply",o.str()};
-  }if(m.topic=="machine-catalog.read"){if(!p.count("length")) { std::vector<MacRawCatalogMetadata> entries; if(vm_->raw_catalog_metadata(g,&entries).ok()) for(const auto& e:entries) if(e.slot_id==p["slot_id"] && off<e.size_bytes) len=e.size_bytes-off; } ByteBuffer b;auto r=vm_->raw_catalog_copy_out(g,p["slot_id"],off,len,&b);std::ostringstream o;o<<"{\"status\":"<<q(status(r.status))<<",\"catalog_generation\":"<<q(std::to_string(r.catalog_generation))<<",\"slot_id\":"<<q(p["slot_id"])<<",\"offset\":"<<off<<",\"requested_bytes\":"<<len<<",\"accepted_bytes\":"<<r.bytes_transferred<<",\"data_base64\":"<<q(base64_encode(Bytes{b.data(),b.size()}))<<"}";return {"machine-catalog.read.reply",o.str()};}ByteBuffer b;if(!b64(p["data_base64"],&b))return {"machine-catalog.write.reply","{\"status\":\"invalid_encoding\"}"};auto r=vm_->raw_catalog_copy_in(g,p["slot_id"],off,b,p["expected_sha256"]);std::ostringstream o;o<<"{\"status\":"<<q(status(r.status))<<",\"catalog_generation\":"<<q(std::to_string(r.catalog_generation))<<",\"slot_id\":"<<q(p["slot_id"])<<",\"offset\":"<<off<<",\"requested_bytes\":"<<b.size()<<",\"accepted_bytes\":"<<r.bytes_transferred<<",\"changed_units\":"<<r.changed_units<<"}";return {"machine-catalog.write.reply",o.str()};}
+  }  // TEM-0229: the VBlank specified catalog read. The copy of the region is
+  // taken at the next VBlank edge, under the catalog lock of the core, and
+  // the reply carries the identification of the edge. Without the option the
+  // behaviour of the command is unchanged.
+  if(m.topic=="machine-catalog.read"&&vblank_!=nullptr&&p.count("at_vblank")&&(p["at_vblank"]=="true"||p["at_vblank"]=="1")){
+    MacVBlankController::CatalogReadRequest req;req.request_id=m.request_id;req.sequence=m.sequence;req.generation=g;req.slot_id=p["slot_id"];req.offset=off;req.length=len;
+    if(p.count("timeout_ms")){const uint64_t t=std::strtoull(p["timeout_ms"].c_str(),nullptr,10);if(t>0u)req.timeout_ms=(uint32_t)(t>60000u?60000u:t);}
+    if(!vblank_->arm_catalog_read(req))return {m.topic+".reply","{\"status\":\"unavailable\",\"detail\":\"the VBlank edge could not be armed\"}"};
+    MacControlMessage deferred;deferred.topic=m.topic+".reply";deferred.request_id=m.request_id;deferred.sequence=m.sequence;deferred.deferred=true;return deferred;
+  }
+  if(m.topic=="machine-catalog.read"){if(!p.count("length")) { std::vector<MacRawCatalogMetadata> entries; if(vm_->raw_catalog_metadata(g,&entries).ok()) for(const auto& e:entries) if(e.slot_id==p["slot_id"] && off<e.size_bytes) len=e.size_bytes-off; } ByteBuffer b;auto r=vm_->raw_catalog_copy_out(g,p["slot_id"],off,len,&b);std::ostringstream o;o<<"{\"status\":"<<q(status(r.status))<<",\"catalog_generation\":"<<q(std::to_string(r.catalog_generation))<<",\"slot_id\":"<<q(p["slot_id"])<<",\"offset\":"<<off<<",\"requested_bytes\":"<<len<<",\"accepted_bytes\":"<<r.bytes_transferred<<",\"data_base64\":"<<q(base64_encode(Bytes{b.data(),b.size()}))<<"}";return {"machine-catalog.read.reply",o.str()};}ByteBuffer b;if(!b64(p["data_base64"],&b))return {"machine-catalog.write.reply","{\"status\":\"invalid_encoding\"}"};auto r=vm_->raw_catalog_copy_in(g,p["slot_id"],off,b,p["expected_sha256"]);std::ostringstream o;o<<"{\"status\":"<<q(status(r.status))<<",\"catalog_generation\":"<<q(std::to_string(r.catalog_generation))<<",\"slot_id\":"<<q(p["slot_id"])<<",\"offset\":"<<off<<",\"requested_bytes\":"<<b.size()<<",\"accepted_bytes\":"<<r.bytes_transferred<<",\"changed_units\":"<<r.changed_units<<"}";return {"machine-catalog.write.reply",o.str()};}
 void MacRawCatalogController::on_frame_begin(const MacStepFrame& f,MacMessageQueue* in){if(!in)return;std::deque<MacControlMessage> keep;MacControlMessage m;while(in->pop(&m)){if(is_raw_catalog_topic(m.topic))replies_.push_back(dispatch_message(m,f.index));else keep.push_back(std::move(m));}for(auto&x:keep)in->push(std::move(x));}
 void MacRawCatalogController::on_frame_end(const MacStepFrame&,MacMessageQueue* out){if(!out)return;while(!replies_.empty()){out->push(std::move(replies_.front()));replies_.pop_front();}}
 } // namespace neo::mac

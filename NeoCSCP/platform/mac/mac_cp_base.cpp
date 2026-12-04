@@ -1248,7 +1248,9 @@ void MacControlPlane::on_frame_begin(const MacStepFrame& frame, MacMessageQueue*
         transport_->poll_inbox(&polled, options_.max_commands_per_frame);
     if (poll_status.ok()) {
       for (const auto& req : polled) {
-        pending_replies_.push_back(dispatch(req, frame));
+        MacControlEnvelope reply = dispatch(req, frame);
+        // TEM-0229: a deferred reply is delivered later by its producer.
+        if (!reply.is_deferred) pending_replies_.push_back(std::move(reply));
       }
     }
   }
@@ -1263,11 +1265,13 @@ void MacControlPlane::on_frame_begin(const MacStepFrame& frame, MacMessageQueue*
         MacControlEnvelope req;
         req.command = msg.topic;
         req.payload = msg.payload;
+        req.request_id = msg.request_id;
         const auto kv = parse_kv_payload(msg.payload);
         const auto rid_it = kv.find("request_id");
         if (rid_it != kv.end()) req.request_id = rid_it->second;
         req.generation = parse_u64_or(kv, "expected_generation", 0);
-        pending_replies_.push_back(dispatch(req, frame));
+        MacControlEnvelope reply = dispatch(req, frame);
+        if (!reply.is_deferred) pending_replies_.push_back(std::move(reply));
       } else {
         passthrough.push_back(std::move(msg));
       }
@@ -1276,6 +1280,16 @@ void MacControlPlane::on_frame_begin(const MacStepFrame& frame, MacMessageQueue*
       inbox->push(std::move(keep));
     }
   }
+}
+
+void MacControlPlane::deliver_deferred_reply(MacControlEnvelope reply) {
+  reply.is_reply = true;
+  reply.is_deferred = false;
+  // The reply carries its own sequence number: a deferred reply is produced
+  // after the reply of the frame it belongs to, so it takes the next number
+  // of the contract and the sequence of the replies stays increasing.
+  reply.sequence = next_sequence_++;
+  pending_replies_.push_back(std::move(reply));
 }
 
 void MacControlPlane::on_frame_end(const MacStepFrame& frame, MacMessageQueue* outbox) {
