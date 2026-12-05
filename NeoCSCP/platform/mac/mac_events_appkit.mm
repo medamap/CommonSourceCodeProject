@@ -22,6 +22,8 @@ namespace {
 // system.
 NSEventMask layer_mask() {
   return NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp |
+         NSEventMaskRightMouseDown | NSEventMaskRightMouseDragged | NSEventMaskRightMouseUp |
+         NSEventMaskOtherMouseDown | NSEventMaskOtherMouseDragged | NSEventMaskOtherMouseUp |
          NSEventMaskMouseMoved | NSEventMaskScrollWheel | NSEventMaskKeyDown |
          NSEventMaskKeyUp | NSEventMaskFlagsChanged;
 }
@@ -119,6 +121,12 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
     case NSEventTypeLeftMouseDown:
     case NSEventTypeLeftMouseDragged:
     case NSEventTypeLeftMouseUp:
+    case NSEventTypeRightMouseDown:
+    case NSEventTypeRightMouseDragged:
+    case NSEventTypeRightMouseUp:
+    case NSEventTypeOtherMouseDown:
+    case NSEventTypeOtherMouseDragged:
+    case NSEventTypeOtherMouseUp:
     case NSEventTypeMouseMoved: {
       MacPointerEvent pointer;
       pointer.pointer_id = impl->pointer_id;
@@ -135,6 +143,18 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       } else if (event.type == NSEventTypeLeftMouseUp) {
         pointer.phase = MacPointerPhase::Up;
         pointer.buttons &= ~(1u << 0);
+      } else if (event.type == NSEventTypeRightMouseDown) {
+        pointer.phase = MacPointerPhase::Move;
+        pointer.buttons |= 1u << 1;
+      } else if (event.type == NSEventTypeRightMouseUp) {
+        pointer.phase = MacPointerPhase::Move;
+        pointer.buttons &= ~(1u << 1);
+      } else if (event.type == NSEventTypeOtherMouseDown) {
+        pointer.phase = MacPointerPhase::Move;
+        if (event.buttonNumber == 2) pointer.buttons |= 1u << 2;
+      } else if (event.type == NSEventTypeOtherMouseUp) {
+        pointer.phase = MacPointerPhase::Move;
+        if (event.buttonNumber == 2) pointer.buttons &= ~(1u << 2);
       } else {
         pointer.phase = MacPointerPhase::Move;
       }
@@ -239,7 +259,9 @@ Status MacAppKitEventLayer::install(void* ns_view) {
     if (chrome) {
       return event;
     }
-    if (event.type == NSEventTypeMouseMoved && !is_canvas_point(impl->view, event)) {
+    if ((event.type == NSEventTypeMouseMoved || event.type == NSEventTypeRightMouseDown ||
+         event.type == NSEventTypeOtherMouseDown) &&
+        !is_canvas_point(impl->view, event)) {
       // The pointer is over the chrome of the window: the event belongs to the
       // window, not to the canvas.
       return event;
