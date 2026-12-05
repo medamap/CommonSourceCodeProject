@@ -3,28 +3,36 @@
 The single entry point of the build pipeline of the NeoCSCP macOS apps.
 
 ```
-NeoCSCP/BuildBatch/build
+NeoCSCP/BuildBatch/build --platform mac --machine x1turbo
 ```
 
-With no argument at all the whole pipeline runs unattended, over the whole
-target set of the checkout (the `vc++2017/*.vcxproj` files, 132 targets):
+`--platform` is a **required** option: there is no implicit run over every
+platform.  The platform identifiers are exactly these eight:
+
+```
+windows   mac   old-mac   android   ios   linux   wasm   rasppi-baremetal
+```
+
+Only the mac port builds in this driver today; the other identifiers are
+accepted (the run is named after them) and the build stage reports them as
+not buildable here.
+
+With `--machine` (repeatable), `--all` (the 122 emulators of `readme.txt`) or
+`--all-targets` (every `vc++2017/*.vcxproj` of the checkout) the run covers
+the selected machines; without a selection the whole target set of the
+checkout is built.
 
 1. **the generation** (pass 1): the generated artifacts of every target (the
    plain machine config, the device set of the machine, the build manifest)
-   are derived mechanically from the sources of truth of the checkout.  The
-   ledger of the stage is `generation/generation-ledger.{jsonl,txt}` and
-   `generation/generation-summary.json` of the run directory.  A machine that
-   cannot be generated is recorded with its reason; the silent fallback to
-   the legacy config is abolished, so a failure is never a quiet
+   are derived mechanically from the sources of truth of the checkout.  A
+   machine that cannot be generated is recorded with its reason; the silent
+   fallback to the legacy config is abolished, so a failure is never a quiet
    substitution.
 2. **the precheck**: the frontend of every machine is compiled in the
-   environment of that machine and the compile errors are reported.  The
-   outputs of the stage go to the fixed place
-   `NeoCSCP/BuildBatch/works/{platform}_{stamp}/precheck/`
-   (`precheck-ledger.{jsonl,txt}`, `precheck-summary.json`, `logs/`, `obj/`).
+   environment of that machine and the compile errors are reported.
 3. **the build** (pass 2): the app bundle of every machine.
 4. **the ledgers** of the run: `ledger.jsonl`, `ledger.txt` and
-   `summary.json` of the run directory.
+   `summary.json`.
 
 No step waits for a human: there is no interactive input and no manual glue.
 A failed machine is recorded with its reason and never stops the run.
@@ -32,16 +40,18 @@ A failed machine is recorded with its reason and never stops the run.
 ## the options
 
 ```
+--platform <id>    the platform of the run (REQUIRED); one of: windows, mac,
+                   old-mac, android, ios, linux, wasm, rasppi-baremetal
 --machine <name>   a machine of the run (repeatable)
 --all              every machine of the canonical list (the 122 emulators of
                    readme.txt)
 --all-targets      every build target of the checkout (the vcxproj set); this
                    is the default when no machine is selected
---out-dir <dir>    the run directory (default:
-                   NeoCSCP/BuildBatch/{platform}_{yyyymmdd_hhmmss})
---works-dir <dir>  the work directory of the precheck (default:
-                   NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd_hhmmss})
---release          zip the built apps, write the sha256 checksum list and
+--out-dir <dir>    the artifact directory of the run (default:
+                   NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss})
+--works-dir <dir>  the work directory of the run (default:
+                   NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd-hhmmss})
+--release          zip the artifact folder, write the sha256 checksum list and
                    the draft release note
 --skip-generation  do not run the generation stage
 --skip-precheck    do not run the frontend precheck stage
@@ -51,32 +61,91 @@ A failed machine is recorded with its reason and never stops the run.
 --reuse-objects    reuse the object files of a previous run
 ```
 
-## the artifacts of a run
+The name of a run is `{platform}_{yyyymmdd-hhmmss}`: the date and the time are
+separated by a hyphen, and every name is lowercase.
+
+## the layout of a run
+
+The **artifact folder** holds the distribution artifacts and nothing else: the
+`{machine}.app` bundles, directly inside it.  The folder can therefore be
+zipped as it is, and the zip holds only the bundles.
 
 ```
-NeoCSCP/BuildBatch/{platform}_{stamp}/
+NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}/
+  x1turbo.app                     the built bundle of x1turbo
+  pc8801ma.app                    the built bundle of pc8801ma
+  mz700.app                       the built bundle of mz700
+```
+
+Everything else lives in the **work directory** of the run: the generation
+output, the ledgers, the precheck output and the per-machine intermediates.
+
+```
+NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd-hhmmss}/
   generation/generation-ledger.jsonl   the ledger of the generation stage
   generation/generation-ledger.txt
   generation/generation-summary.json
-  machines/{machine}/{machine}.app     the built bundle
-  machines/{machine}/logs/             the compile logs of the machine
-  machines/{machine}/manifest.json     the build record of the machine
-  ledger.jsonl                         the machine readable ledger (appended)
-  ledger.txt                           the human readable ledger (appended)
-  summary.json                         the summary of the run (all the stages)
-  release/                             (with --release) zips, checksums, note
-
-NeoCSCP/BuildBatch/works/{platform}_{stamp}/
   artifacts/{machine}/                 the generated artifacts of the stage 1
   precheck/precheck-ledger.jsonl       the ledger of the precheck stage
   precheck/precheck-ledger.txt
   precheck/precheck-summary.json
   precheck/logs/{machine}.log          the compiler output of the machine
   precheck/obj/{machine}/*.o           the object files of the machine
+  machines/{machine}/bin/              the binaries of the machine
+  machines/{machine}/slices/           the per-slice binaries
+  machines/{machine}/obj/              the object files of the machine
+  machines/{machine}/logs/             the compile logs of the machine
+  machines/{machine}/manifest.json     the build record of the machine
+  ledger.jsonl                         the machine readable ledger (appended)
+  ledger.txt                           the human readable ledger (appended)
+  summary.json                         the summary of the run (all the stages)
+  release/RELEASE-NOTE-DRAFT.md        (with --release) the draft release note
 ```
 
 The ledgers are appended after every machine, so an interrupted run keeps the
 machines that are already done, and a failed machine never stops the run.
+
+## the release
+
+`--release` zips the **artifact folder** (not every bundle on its own) and
+writes the zip next to the artifact folder:
+
+```
+NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}.zip    the zip of the bundles
+NeoCSCP/BuildBatch/SHA256SUMS                          the checksum of the zip
+NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}.SHA256SUMS  its per-run copy
+```
+
+The checksum list is written OUTSIDE the artifact folder, so the artifact
+folder itself holds nothing but the bundles and the content of the zip is
+exactly the `.app` bundles.
+
+## the bundle and the one ini of a machine
+
+The bundle is self-contained (TEM-0242): everything the app needs that is
+decided at build time is inside it - the icon of the machine, the icons of
+the overlay (`Contents/Resources/icons`), the font of the menu
+(`Contents/Resources/font`) and the ini of the machine
+(`Contents/Resources/{machine}.ini`).
+
+The `config/` folder is abolished.  There is ONE ini per machine, the
+`{machine}.ini` next to the bundle, and it holds the settings of the
+emulator, the settings of the Mac shell (`[mac]`) and the `[home]` record:
+
+```
+NeoCSCP/x1turbo.ini          the ini of the standing app
+NeoCSCP/x1turbo.app          the standing app (the same bundler)
+```
+
+The launcher (`datastore/neocscp_launcher.c`) passes that ONE file to the app
+(as `--config` and as `--home-ini`).  It reads the ini next to the bundle
+first; when there is none, it takes the copy inside the bundle and puts it
+next to the bundle (or into the application support area of the app, when
+the folder of the bundle is not writable).  The only files that may live
+outside a bundle are that ini and the media files of the home (DISK, TAPE,
+CD, ...); the runtime output (the log of the launcher) goes to the
+application support area of the app, so a run never adds a file next to a
+bundle.
 
 The resident app `NeoCSCP/x1turbo.app` is never written by this driver: every
 artifact goes into the run directory, and the driver refuses to build into a
@@ -85,3 +154,10 @@ directory that already holds a bundle.
 The source composition and the preprocessor definitions of every machine are
 derived mechanically from `vc++2017/{machine}.vcxproj` and `src/vm/{machine}`
 (`tools/neocscp/machine_plan.py`); no machine name is written into the tools.
+
+## the runs of the earlier layout
+
+The runs of the earlier layout (for example `mac_20261204_213757`, and the
+run `mac_20261205_162304` of the previous day) keep their old shape: they
+are not moved and not deleted by the driver.  They are history; a new run
+always uses the new layout.

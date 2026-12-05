@@ -1700,7 +1700,10 @@ Status MacShell::initialize() {
     // The atlas locale is "ja" on purpose: its charset is a superset
     // of the "en" one (TEM-0156), so switching the UI language at
     // runtime never lacks the glyphs of the other language.
-    auto menu = MacMenuController::create(config_.menu_font_path, "ja",
+    // TEM-0242: the font of the menu lives inside the bundle; a relative
+    // path is resolved against the resources of the bundle, so the app needs
+    // no file of the checkout to draw its menu.
+    auto menu = MacMenuController::create(mac_bundle_resource_path(config_.menu_font_path), "ja",
                                           static_cast<std::int32_t>(config_.menu_pixel_size));
     if (menu.status.ok() && menu.value.has_value()) {
       menu_ = std::move(*menu.value);
@@ -1800,7 +1803,8 @@ Status MacShell::initialize() {
   gui_overlay_->home_wizard = &home_wizard_;
   gui_overlay_->ui_locale = &ui_locale_;
   if (menu_ == nullptr) {
-    auto atlas = MacFontAtlas::build(config_.menu_font_path, mac_menu_locale_charset("ja"),
+    auto atlas = MacFontAtlas::build(mac_bundle_resource_path(config_.menu_font_path),
+                                     mac_menu_locale_charset("ja"),
                                      static_cast<std::int32_t>(config_.menu_pixel_size));
     if (atlas.status.ok() && atlas.value.has_value()) gui_overlay_->quit_atlas = *atlas.value;
   }

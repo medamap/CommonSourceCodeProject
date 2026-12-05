@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build driver of the NeoCSCP macOS apps (TEM-0234).
+"""Build driver of the NeoCSCP macOS apps (TEM-0234, TEM-0242).
 
 One command builds the app bundle of one machine or of every machine of the
 canonical list (the 122 emulators of ``readme.txt``).
@@ -9,15 +9,21 @@ canonical list (the 122 emulators of ``readme.txt``).
     NeoCSCP/BuildBatch/build --platform mac --all --release
 
 The artifacts of a run are written to
-``NeoCSCP/BuildBatch/{platform}_{yyyymmdd_hhmmss}/``:
+``NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}/``:
 
-    machines/{machine}/{machine}.app   the built bundle
-    machines/{machine}/logs/           the compile logs of the machine
-    machines/{machine}/manifest.json   the build record of the machine
-    ledger.jsonl                       the machine readable ledger (appended)
-    ledger.txt                         the human readable ledger (appended)
-    summary.json                       the summary of the run
-    release/                           (with --release) zips, checksums, note
+    {machine}.app                       the built bundle (the only content of
+                                        the artifact folder)
+
+and everything else goes to
+``NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd-hhmmss}/``:
+
+    generation/                         the output of the generation stage
+    precheck/                           the output of the frontend precheck
+    machines/{machine}/                 the intermediates of the machine
+                                        (obj, bin, slices, logs, manifest.json)
+    ledger.jsonl                        the machine readable ledger (appended)
+    ledger.txt                          the human readable ledger (appended)
+    summary.json                        the summary of the run
 
 The ledger is appended after every machine, so an interrupted run keeps the
 machines that are already done.  A failed machine never stops the run.
@@ -45,14 +51,16 @@ if __package__ in (None, ""):
 from .canonical import Refusal
 from .machine_plan import resolve_canonical_machines
 from .mac_app_bundle import build_machine_app, sha256_file
+from .platforms import run_stamp as platform_run_stamp
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH_ROOT = ROOT / "NeoCSCP" / "BuildBatch"
-LAUNCHER_SOURCE = ROOT / "datastore" / "neocscp_launcher.c"
+LAUNCHER_SOURCE = ROOT / "tools" / "neocscp" / "neocscp_launcher.c"
 
 
 def run_stamp(platform: str) -> str:
-    return f"{platform}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    """The name of a run: ``{platform}_{yyyymmdd-hhmmss}`` (TEM-0242)."""
+    return platform_run_stamp(platform)
 
 
 def canonical_machine_list(root: Path = ROOT) -> List[Dict[str, object]]:
@@ -147,18 +155,31 @@ def summarize_failure(exc: Exception, limit: int = 12) -> str:
 
 def build_one_machine(
     machine: str,
-    run_dir: Path,
+    artifact_dir: Path,
+    works_dir: Path,
     platform: str,
     sign: bool = True,
     with_launcher: bool = True,
     reuse_objects: bool = False,
 ) -> Dict[str, object]:
-    """Build one machine and return its ledger record."""
+    """Build one machine and return its ledger record.
+
+    TEM-0242: the intermediates of the machine (the objects, the binaries,
+    the logs, the manifest) are written to the work directory
+    (``works/{platform}_{stamp}/machines/{machine}/``) and only the finished
+    bundle is moved into the artifact folder (``{platform}_{stamp}/``), which
+    holds nothing but the ``.app`` bundles.
+    """
     started = time.time()
-    machine_dir = run_dir / "machines" / machine
+    artifact_dir = Path(artifact_dir)
+    works_dir = Path(works_dir)
+    machine_dir = works_dir / "machines" / machine
     if machine_dir.exists():
         raise RuntimeError(f"ABORT: the machine directory already exists: {machine_dir}")
     machine_dir.mkdir(parents=True, exist_ok=True)
+    artifact_bundle = artifact_dir / f"{machine}.app"
+    if artifact_bundle.exists():
+        raise RuntimeError(f"ABORT: the bundle already exists: {artifact_bundle}")
     record: Dict[str, object] = {
         "machine": machine,
         "platform": platform,
@@ -176,11 +197,15 @@ def build_one_machine(
             sign=sign,
             reuse_objects=reuse_objects,
         )
-        bundle = build_record["bundle"]["path"]
+        bundle = Path(str(build_record["bundle"]["path"]))
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(bundle), str(artifact_bundle))
         record.update({
             "status": "success",
-            "app_path": bundle,
+            "app_path": artifact_bundle.as_posix(),
             "app_sha256": build_record["bundle"]["executable_sha256"],
+            "work_dir": machine_dir.as_posix(),
+            "manifest": (machine_dir / "manifest.json").as_posix(),
             "architectures": build_record["fat_binary"]["architectures"],
             "slices": [{"arch": s["arch"], "min_macos": s["min_macos"],
                         "sha256": s["sha256"]} for s in build_record["slices"]],
@@ -193,6 +218,7 @@ def build_one_machine(
             "reason": summarize_failure(exc),
             "reason_type": type(exc).__name__,
             "log_dir": (machine_dir / "logs").as_posix(),
+            "work_dir": machine_dir.as_posix(),
         })
     record["duration_seconds"] = round(time.time() - started, 2)
     record["finished_at"] = datetime.now().isoformat(timespec="seconds")
@@ -231,41 +257,90 @@ def zip_app(app_dir: Path, zip_path: Path) -> Dict[str, object]:
             "entries": len(entries)}
 
 
-def prepare_release(run_dir: Path, records: Sequence[Dict[str, object]]) -> Dict[str, object]:
-    """Zip every built app, write the checksum list and the draft release note."""
-    release_dir = run_dir / "release"
-    zips_dir = release_dir / "zips"
-    zips_dir.mkdir(parents=True, exist_ok=True)
-    zips: List[Dict[str, object]] = []
-    for record in records:
-        if record.get("status") != "success":
-            continue
-        app_dir = Path(str(record["app_path"]))
-        if not app_dir.is_dir():
-            continue
-        zip_path = zips_dir / f"{record['machine']}.zip"
-        info = zip_app(app_dir, zip_path)
-        zips.append({"machine": record["machine"], **info})
+def zip_directory(directory: Path, zip_path: Path) -> Dict[str, object]:
+    """Zip the content of a directory, keeping the symlinks and the modes.
 
-    checksum_lines = []
-    for item in sorted(zips, key=lambda entry: entry["machine"]):
-        checksum_lines.append(f"{item['sha256']}  zips/{item['machine']}.zip")
-    checksum_path = release_dir / "SHA256SUMS.txt"
-    checksum_path.write_text("\n".join(checksum_lines) + ("\n" if checksum_lines else ""),
-                             encoding="utf-8")
+    The zip of the artifact folder holds the ``.app`` bundles and nothing
+    else (TEM-0242): the bundles are at the root of the zip.
+    """
+    directory = Path(directory)
+    zip_path = Path(zip_path)
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    entries: List[str] = []
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(directory.rglob("*")):
+            relative = path.relative_to(directory)
+            if path.is_symlink():
+                info = zipfile.ZipInfo(str(relative))
+                info.create_system = 3
+                info.external_attr = (0o120777 << 16)
+                archive.writestr(info, path.readlink().as_posix())
+                entries.append(str(relative))
+                continue
+            if path.is_dir():
+                info = zipfile.ZipInfo(str(relative) + "/")
+                info.create_system = 3
+                info.external_attr = (0o40755 << 16) | 0x10
+                archive.writestr(info, b"")
+                entries.append(str(relative) + "/")
+                continue
+            info = zipfile.ZipInfo(str(relative))
+            info.create_system = 3
+            mode = path.stat().st_mode
+            info.external_attr = ((mode & 0xFFFF) << 16)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, path.read_bytes())
+            entries.append(str(relative))
+    return {"zip": zip_path.as_posix(), "sha256": sha256_file(zip_path),
+            "entries": len(entries)}
 
-    note_path = release_dir / "RELEASE-NOTE-DRAFT.md"
-    note_path.write_text(render_release_note(run_dir, records, zips), encoding="utf-8")
+
+def prepare_release(
+    artifact_dir: Path,
+    records: Sequence[Dict[str, object]],
+    works_dir: Optional[Path] = None,
+    release_root: Optional[Path] = None,
+    run_name: Optional[str] = None,
+) -> Dict[str, object]:
+    """Zip the artifact folder and write the checksum list (TEM-0242).
+
+    The zip is made from the artifact folder (its content is only the ``.app``
+    bundles) and it is written next to the artifact folder.  The checksum
+    list is written OUTSIDE the artifact folder too, so the artifact folder
+    itself holds nothing but the bundles and can be zipped as it is.
+    """
+    artifact_dir = Path(artifact_dir)
+    works_dir = Path(works_dir) if works_dir is not None else artifact_dir.parent / "works" / artifact_dir.name
+    release_root = Path(release_root) if release_root is not None else artifact_dir.parent
+    run_name = run_name or artifact_dir.name
+
+    zip_path = release_root / f"{run_name}.zip"
+    zip_record = zip_directory(artifact_dir, zip_path)
+
+    checksum_lines = [f"{zip_record['sha256']}  {zip_path.name}"]
+    checksum_path = release_root / "SHA256SUMS"
+    checksum_path.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
+    run_checksum_path = release_root / f"{run_name}.SHA256SUMS"
+    run_checksum_path.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
+
+    note_dir = works_dir / "release"
+    note_dir.mkdir(parents=True, exist_ok=True)
+    note_path = note_dir / "RELEASE-NOTE-DRAFT.md"
+    note_path.write_text(
+        render_release_note(artifact_dir, records, [zip_record]), encoding="utf-8")
     return {
-        "release_dir": release_dir.as_posix(),
-        "zips": zips,
+        "artifact_dir": artifact_dir.as_posix(),
+        "zip": zip_record["zip"],
+        "zip_sha256": zip_record["sha256"],
+        "zip_entries": zip_record["entries"],
         "checksum_file": checksum_path.as_posix(),
+        "run_checksum_file": run_checksum_path.as_posix(),
         "release_note": note_path.as_posix(),
     }
 
 
 def render_release_note(
-    run_dir: Path,
+    artifact_dir: Path,
     records: Sequence[Dict[str, object]],
     zips: Sequence[Dict[str, object]],
 ) -> str:
@@ -273,7 +348,7 @@ def render_release_note(
     lines: List[str] = []
     lines.append("# DRAFT release note - NeoCSCP macOS apps (batch build)")
     lines.append("")
-    lines.append(f"- Run directory: `{run_dir.as_posix()}`")
+    lines.append(f"- Artifact folder: `{artifact_dir.as_posix()}`")
     lines.append(f"- Built: {datetime.now().isoformat(timespec='seconds')}")
     lines.append(f"- Machines attempted: {summary['total']}")
     lines.append(f"- Succeeded: {summary['succeeded']}")
@@ -291,15 +366,24 @@ def render_release_note(
     lines.append("")
     lines.append("## Artifacts")
     lines.append("")
-    lines.append("- `zips/{machine}.zip` - one zip per successfully built machine")
-    lines.append("- `SHA256SUMS.txt` - the sha256 checksum of every zip")
-    lines.append("- `ledger.jsonl` / `ledger.txt` - the build ledger of the run")
+    lines.append(
+        "- the artifact folder holds only the `.app` bundles, one per machine, "
+        "directly inside it; the folder is zipped as it is")
+    lines.append(
+        "- the zip of the artifact folder is written next to the artifact folder "
+        "and its content is only the `.app` bundles")
+    lines.append(
+        "- `SHA256SUMS` is written next to the artifact folder (outside of it), "
+        "so the artifact folder itself holds nothing but the bundles")
+    lines.append(
+        "- the ledgers of the run (`ledger.jsonl`, `ledger.txt`, `summary.json`) "
+        "live in the work directory `NeoCSCP/BuildBatch/works/{platform}_{stamp}/`")
     lines.append("")
     lines.append("## Checksums")
     lines.append("")
     lines.append("```")
-    for item in sorted(zips, key=lambda entry: entry["machine"]):
-        lines.append(f"{item['sha256']}  zips/{item['machine']}.zip")
+    for item in zips:
+        lines.append(f"{item['sha256']}  {Path(str(item['zip'])).name}")
     lines.append("```")
     lines.append("")
     lines.append("## Build ledger")

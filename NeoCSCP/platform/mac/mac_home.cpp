@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+#include <vector>
 
 namespace neo::mac {
 namespace {
@@ -78,6 +79,12 @@ bool mac_home_read_recorded(const std::string& ini_path, std::string* home_out) 
 
 bool mac_home_write_recorded(const std::string& ini_path, const std::string& home,
                              std::string* error) {
+  // TEM-0242: the ini of the machine is ONE file: the settings of the
+  // emulator, the settings of the Mac shell ([mac]) and the [home] record
+  // live in it together.  Writing the record therefore rewrites only the
+  // "folder" key of the [home] section and keeps every other line of the
+  // file (the file used to be truncated here, which would have dropped the
+  // settings of the machine).
   std::error_code ec;
   const std::string parent = parent_dir(ini_path);
   if (!parent.empty()) {
@@ -87,12 +94,77 @@ bool mac_home_write_recorded(const std::string& ini_path, const std::string& hom
       return false;
     }
   }
+
+  std::vector<std::string> lines;
+  bool in_home_section = false;
+  bool home_section_seen = false;
+  bool folder_written = false;
+  {
+    std::ifstream in(ini_path);
+    if (in) {
+      std::string line;
+      while (std::getline(in, line)) {
+        const std::string text = trim(line);
+        if (!text.empty() && text.front() == '[') {
+          if (in_home_section && !folder_written) {
+            lines.push_back("folder = " + home);
+            folder_written = true;
+          }
+          in_home_section = (text == "[home]");
+          if (in_home_section) home_section_seen = true;
+        } else if (in_home_section && !folder_written) {
+          const std::size_t eq = text.find('=');
+          if (eq != std::string::npos && trim(text.substr(0, eq)) == "folder") {
+            lines.push_back("folder = " + home);
+            folder_written = true;
+            continue;
+          }
+        }
+        lines.push_back(line);
+      }
+    }
+  }
+  if (!folder_written) {
+    if (in_home_section) {
+      lines.push_back("folder = " + home);
+    } else {
+      if (home_section_seen) {
+        // The [home] section was closed already: its folder line goes back
+        // into the section, at its end.
+        std::vector<std::string> rebuilt;
+        bool in_home = false;
+        bool done = false;
+        for (const std::string& line : lines) {
+          const std::string text = trim(line);
+          if (!text.empty() && text.front() == '[') {
+            if (in_home && !done) {
+              rebuilt.push_back("folder = " + home);
+              done = true;
+            }
+            in_home = (text == "[home]");
+          }
+          rebuilt.push_back(line);
+        }
+        if (!done) {
+          if (!rebuilt.empty() && !trim(rebuilt.back()).empty()) rebuilt.push_back("");
+          rebuilt.push_back("[home]");
+          rebuilt.push_back("folder = " + home);
+        }
+        lines.swap(rebuilt);
+      } else {
+        if (!lines.empty() && !trim(lines.back()).empty()) lines.push_back("");
+        lines.push_back("[home]");
+        lines.push_back("folder = " + home);
+      }
+    }
+  }
+
   std::ofstream out(ini_path, std::ios::trunc);
   if (!out) {
     if (error != nullptr) *error = "could not open the ini for writing: " + ini_path;
     return false;
   }
-  out << "[home]\nfolder = " << home << "\n";
+  for (const std::string& line : lines) out << line << "\n";
   out.flush();
   if (!out) {
     if (error != nullptr) *error = "could not write the ini: " + ini_path;

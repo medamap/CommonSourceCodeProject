@@ -14,7 +14,8 @@ namespace neo::mac {
 // emulator is loaded by the config module of the core and is not read here.
 //
 // The settings live in the [mac] section of the machine ini
-// (config/{machine}.ini), alongside the configuration of the emulator
+// ({machine}.ini, next to the bundle; the config/ folder is abolished,
+// TEM-0242), alongside the configuration of the emulator
 // (boss decision 2026-12-01: every setting changed from the menu belongs
 // in {machine}.ini). The file is an ini file: "[section]" lines and
 // "key = value" lines. The keys of the section "mac" are read, the other
@@ -46,8 +47,10 @@ struct MacShellConfig {
   // True when the menu of the emulator is drawn on the surface.
   bool menu_enabled = true;
   // The path of the font file of the menu.  DotGothic16 is the font of the
-  // menu; the path is the path of the file of the port.
-  std::string menu_font_path = "persistent/font/dotgothic16/DotGothic16-Regular.ttf";
+  // menu; the path is the path of the file of the port.  TEM-0242: the font
+  // is inside the bundle, so the default is relative to the resources of the
+  // bundle (the app resolves a relative path there).
+  std::string menu_font_path = "font/DotGothic16-Regular.ttf";
   // The locale of the menu.  The locale names the character set of the font
   // atlas of the menu.
   std::string menu_locale = "en";

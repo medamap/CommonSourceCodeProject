@@ -1,4 +1,4 @@
-"""The single entry point of the build pipeline (TEM-0244).
+"""The single entry point of the build pipeline (TEM-0244, TEM-0242).
 
 `NeoCSCP/BuildBatch/build` calls this module.  With default arguments it
 runs the whole pipeline unattended, in this order:
@@ -7,21 +7,31 @@ runs the whole pipeline unattended, in this order:
      (the plain machine config, the device set of the machine, the build
      manifest) are derived mechanically from the sources of truth of the
      checkout, with its own ledger.  A machine that cannot be generated is
-     recorded with its reason; the silent fallback of the legacy config is
+     recorded with its reason; the silent fallback to the legacy config is
      abolished (TEM-0238), so a failure is never a quiet substitution;
   2. **the precheck** (the frontend compile check of every machine): it is a
      processing step of the pipeline, its outputs go to the fixed place
      `NeoCSCP/BuildBatch/works/{platform}_{stamp}/precheck/`;
   3. **the build** (pass 2): the app bundle of every machine;
   4. **the ledgers**: `ledger.jsonl`, `ledger.txt` and `summary.json` of the
-     run, in the run directory `NeoCSCP/BuildBatch/{platform}_{stamp}/`.
+     run, in the work directory `NeoCSCP/BuildBatch/works/{platform}_{stamp}/`.
+
+TEM-0242 (the boss of 2026-12-04/05): the artifact folder
+`NeoCSCP/BuildBatch/{platform}_{stamp}/` holds ONLY the distribution
+artifacts (the `{machine}.app` bundles, directly inside it), so the folder
+can be zipped as it is.  Everything else (the generation output, the
+ledgers, the precheck output, the per-machine intermediates) is written to
+`NeoCSCP/BuildBatch/works/{platform}_{stamp}/`.  The stamp of a run is
+`{platform}_{yyyymmdd-hhmmss}` (a hyphen between the date and the time) and
+`--platform` is a required option (the eight identifiers of
+`tools/neocscp/platforms.py`).
 
 No step waits for a human: no interactive input, no manual glue.  A failed
 machine is recorded with its reason and never stops the run.
 
 The stage selection is open (`--machine`, `--all`, `--all-targets`); the
-default (no argument at all) is the whole pipeline over the whole target set
-(the `vc++2017/*.vcxproj` files of the checkout).
+default (no machine is selected) is the whole pipeline over the whole target
+set (the `vc++2017/*.vcxproj` files of the checkout).
 """
 
 from __future__ import annotations
@@ -50,6 +60,7 @@ from .batch_build import (
 from .frontend_precheck import run_precheck
 from .machine_generation import generate_machine, summarize as summarize_generation, target_set
 from .machine_plan import GENERATED_CONFIG_DIR
+from .platforms import BUILDABLE_PLATFORMS, PLATFORMS, run_stamp
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH_ROOT = ROOT / "NeoCSCP" / "BuildBatch"
@@ -58,10 +69,6 @@ GENERATION_DIR = "generation"
 GENERATION_LEDGER_JSONL = "generation-ledger.jsonl"
 GENERATION_LEDGER_TEXT = "generation-ledger.txt"
 GENERATION_SUMMARY_JSON = "generation-summary.json"
-
-
-def run_stamp(platform: str) -> str:
-    return f"{platform}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
 
 def format_generation_line(record: Dict[str, object]) -> str:
@@ -211,7 +218,9 @@ def run_generation(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=str(ROOT))
-    parser.add_argument("--platform", default="mac")
+    parser.add_argument("--platform", required=True, choices=list(PLATFORMS),
+                        help="the platform of the run (required); one of: "
+                             + ", ".join(PLATFORMS))
     parser.add_argument("--machine", action="append", default=[],
                         help="machine of the run (repeatable)")
     parser.add_argument("--all", action="store_true",
@@ -221,12 +230,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="run every build target of the checkout (the vcxproj set); "
                              "this is the default when no machine is selected")
     parser.add_argument("--out-dir", default=None,
-                        help="the run directory (default: NeoCSCP/BuildBatch/{platform}_{stamp})")
+                        help="the artifact directory of the run (default: "
+                             "NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}); it holds "
+                             "only the .app bundles")
     parser.add_argument("--works-dir", default=None,
-                        help="the work directory of the precheck "
-                             "(default: NeoCSCP/BuildBatch/works/{platform}_{stamp})")
+                        help="the work directory of the run (default: "
+                             "NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd-hhmmss}); it holds "
+                             "the ledgers, the generation output, the precheck output and "
+                             "the per-machine intermediates")
     parser.add_argument("--release", action="store_true",
-                        help="zip the built apps, write the checksums and the release note")
+                        help="zip the artifact folder, write the checksums and the release note")
     parser.add_argument("--no-sign", action="store_true", help="do not sign the bundles")
     parser.add_argument("--no-launcher", action="store_true",
                         help="do not install the resident-app launcher")
@@ -240,8 +253,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
-    if args.platform != "mac":
-        print(json.dumps({"code": "UNSUPPORTED_PLATFORM", "platform": args.platform}))
+    if args.platform not in BUILDABLE_PLATFORMS:
+        print(json.dumps({"code": "UNSUPPORTED_PLATFORM", "platform": args.platform,
+                          "buildable_platforms": list(BUILDABLE_PLATFORMS)}))
         return 2
 
     machines = select_machines(args, root)
@@ -258,6 +272,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             works_dir = root / works_dir
     else:
         works_dir = BATCH_ROOT / "works" / stamp
+    # TEM-0242: the artifact folder holds nothing but the .app bundles, so a
+    # folder that holds something else is never written into.
+    if run_dir.is_dir():
+        foreign = sorted(path.name for path in run_dir.iterdir()
+                         if not path.name.endswith(".app"))
+        if foreign:
+            print(json.dumps({"code": "ARTIFACT_DIR_NOT_CLEAN",
+                              "artifact_dir": run_dir.as_posix(),
+                              "entries": foreign}))
+            return 2
     run_dir.mkdir(parents=True, exist_ok=True)
     works_dir.mkdir(parents=True, exist_ok=True)
 
@@ -275,7 +299,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         stages["generation"] = {"skipped": True}
     else:
         print("[stage 1/4] generation ...")
-        stages["generation"] = run_generation(root, machines, run_dir, works_dir=works_dir)
+        stages["generation"] = run_generation(root, machines, works_dir, works_dir=works_dir)
 
     # stage 2: the frontend precheck
     if args.skip_precheck:
@@ -291,14 +315,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("[stage 3/4] build: skipped")
     else:
         print("[stage 3/4] build ...")
-        ledger = BuildLedger(run_dir)
+        ledger = BuildLedger(works_dir)
         build_started_at = datetime.now().isoformat(timespec="seconds")
         build_started = time.time()
         for index, machine in enumerate(machines, 1):
             print(f"[build {index}/{len(machines)}] {machine} ...", flush=True)
             record = build_one_machine(
                 machine,
-                run_dir=run_dir,
+                artifact_dir=run_dir,
+                works_dir=works_dir,
                 platform=args.platform,
                 sign=not args.no_sign,
                 with_launcher=not args.no_launcher,
@@ -308,21 +333,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"    {format_ledger_line(record)}", flush=True)
         build_summary = summarize_build(ledger.records)
         build_summary.update({
-            "run_dir": run_dir.as_posix(),
+            "artifact_dir": run_dir.as_posix(),
+            "works_dir": works_dir.as_posix(),
             "platform": args.platform,
             "started_at": build_started_at,
             "duration_seconds": round(time.time() - build_started, 2),
         })
         if args.release:
-            build_summary["release"] = prepare_release(run_dir, ledger.records)
+            build_summary["release"] = prepare_release(
+                artifact_dir=run_dir,
+                records=ledger.records,
+                works_dir=works_dir,
+                release_root=run_dir.parent,
+                run_name=run_dir.name,
+            )
     stages["build"] = build_summary
 
-    # stage 4: the ledgers of the run
+    # stage 4: the ledgers of the run (they live in the work directory)
     summary: Dict[str, object] = {
-        "schema": "neocscp-allexecute/1",
-        "run_dir": run_dir.as_posix(),
+        "schema": "neocscp-allexecute/2",
+        "artifact_dir": run_dir.as_posix(),
         "works_dir": works_dir.as_posix(),
         "platform": args.platform,
+        "stamp": run_dir.name,
         "machines": list(machines),
         "machine_count": len(machines),
         "started_at": started_at,
@@ -340,7 +373,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         })
         if args.release:
             summary["release"] = build_summary.get("release")
-    (run_dir / "summary.json").write_text(
+    (works_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     print("")

@@ -53,4 +53,14 @@ MacAssetsCheck mac_assets_check(const std::string& home,
                                  const std::string& machine,
                                  const std::string& locale);
 
+// Resolves an asset path against the resources of the bundle (TEM-0242).
+//
+// The bundle is self-contained: the icons of the overlay and the font of the
+// menu are inside it.  A relative path is therefore looked up in
+// `Contents/Resources` of the running bundle, and the absolute path of the
+// file is returned.  An absolute path is returned as it is, and a relative
+// path that the bundle does not carry is returned unchanged (the caller then
+// fails with its own message).
+std::string mac_bundle_resource_path(const std::string& relative_path);
+
 }  // namespace neo::mac

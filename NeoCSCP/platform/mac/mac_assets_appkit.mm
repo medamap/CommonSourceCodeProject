@@ -154,6 +154,23 @@ int run_tool(const std::string& home, bool with_progress,
 
 }  // namespace
 
+std::string mac_bundle_resource_path(const std::string& relative_path) {
+  // TEM-0242: the bundle carries the assets of the app (the icons of the
+  // overlay, the font of the menu).  A relative path is looked up in the
+  // resources of the running bundle, so the app needs no file of the
+  // checkout.
+  if (relative_path.empty()) return relative_path;
+  if (relative_path[0] == '/') return relative_path;
+  NSString* resources = [[NSBundle mainBundle] resourcePath];
+  if (resources == nil) return relative_path;
+  const std::string candidate =
+      std::string([resources UTF8String]) + "/" + relative_path;
+  if ([[NSFileManager defaultManager] fileExistsAtPath:ns_string(candidate)]) {
+    return candidate;
+  }
+  return relative_path;
+}
+
 MacAssetsCheck mac_assets_check(const std::string& home,
                                  const std::string& machine,
                                  const std::string& locale) {

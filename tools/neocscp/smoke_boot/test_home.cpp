@@ -3,6 +3,8 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 static int g_fail = 0;
@@ -50,6 +52,39 @@ int main() {
         "no CommonSourceCodeProject folder is created");
   check(!mac_home_read_recorded(base + "/nope.ini", &read_back),
         "missing ini reads as first run");
+
+  // TEM-0242: the ini of the machine is ONE file (the settings of the
+  // emulator, the settings of the shell and the home record).  Writing the
+  // home record must keep the other sections and change only the folder.
+  {
+    const std::string uni = base + "/uni/x1turbo.ini";
+    std::filesystem::create_directories(base + "/uni");
+    std::ofstream out(uni);
+    out << "[mac]\n"
+        << "machine = x1turbo\n"
+        << "menu_font_path = font/DotGothic16-Regular.ttf\n"
+        << "\n"
+        << "[home]\n"
+        << "folder = \n"
+        << "\n"
+        << "[Control]\n"
+        << "DriveType = 0\n";
+    out.close();
+    check(mac_home_write_recorded(uni, home, &err), "write the unified ini");
+    std::string text;
+    {
+      std::ifstream in(uni);
+      text.assign((std::istreambuf_iterator<char>(in)),
+                  std::istreambuf_iterator<char>());
+    }
+    check(text.find("[mac]") != std::string::npos,
+          "the unified ini keeps the [mac] section");
+    check(text.find("[Control]") != std::string::npos,
+          "the unified ini keeps the sections of the emulator");
+    check(text.find("folder = " + home) != std::string::npos,
+          "the unified ini records the home");
+  }
+
   std::filesystem::remove_all(base);
   std::printf("UNIT RESULT: %s\n", g_fail == 0 ? "PASS" : "FAIL");
   return g_fail == 0 ? 0 : 1;

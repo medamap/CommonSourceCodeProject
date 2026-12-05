@@ -37,6 +37,7 @@ if __package__ in (None, ""):
         resolve_icon_from_rc,
         sha256_file,
     )
+    from neocscp.machine_ini import write_unified_machine_ini
     from neocscp.machine_plan import GENERATED_CONFIG_HEADER
 else:
     from .mac_app_icon import (
@@ -44,6 +45,7 @@ else:
         resolve_icon_from_rc,
         sha256_file,
     )
+    from .machine_ini import write_unified_machine_ini
     from .machine_plan import GENERATED_CONFIG_HEADER
 
 
@@ -564,6 +566,66 @@ def compile_x1turbo_bare(
     )
 
 
+def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
+    """Copy the build-time assets of the app into the bundle (TEM-0242).
+
+    The bundle is self-contained: the icons of the overlay and the font of
+    the menu are copied into ``Contents/Resources``, so the app needs no file
+    of the checkout to draw its menu.  The app resolves the icons and the
+    font inside its own bundle (``mac_icons_wallpaper.cpp`` and
+    ``mac_bundle_resource_path()``).
+    """
+    root = Path(root)
+    resources_dir = Path(resources_dir)
+    record: Dict[str, object] = {"icons": [], "font": {}}
+
+    icons_source = root / "persistent" / "icons"
+    icons_target = resources_dir / "icons"
+    if icons_source.is_dir():
+        icons_target.mkdir(parents=True, exist_ok=True)
+        for source in sorted(icons_source.iterdir()):
+            if not source.is_file() or source.suffix.lower() != ".png":
+                continue
+            target = icons_target / source.name
+            shutil.copy2(source, target)
+            record["icons"].append({"path": target.as_posix(),
+                                     "sha256": sha256_file(target)})
+
+    font_source = root / "persistent" / "font" / "dotgothic16"
+    font_target = resources_dir / "font"
+    if font_source.is_dir():
+        font_target.mkdir(parents=True, exist_ok=True)
+        for name in ("DotGothic16-Regular.ttf", "OFL.txt"):
+            source = font_source / name
+            if not source.is_file():
+                continue
+            target = font_target / name
+            shutil.copy2(source, target)
+            record["font"][name] = {"path": target.as_posix(),
+                                    "sha256": sha256_file(target)}
+    return record
+
+
+def install_bundle_ini(machine: str, root: Path, resources_dir: Path) -> Dict[str, object]:
+    """Write the unified ``{machine}.ini`` into the bundle (TEM-0242).
+
+    The ``config/`` folder is abolished: the settings of the emulator, the
+    settings of the Mac shell (``[mac]``) and the ``[home]`` record are one
+    file.  The bundle carries its own copy (``Contents/Resources/{machine}.ini``)
+    so it runs without any file of the checkout; the deployment writes the
+    same file next to the bundle, where the launcher reads it from.
+    """
+    root = Path(root)
+    template = root / "NeoCSCP" / "config" / f"{machine}.ini"
+    destination = Path(resources_dir) / f"{machine}.ini"
+    write_unified_machine_ini(machine, root, destination, template=template)
+    return {
+        "path": destination.as_posix(),
+        "sha256": sha256_file(destination),
+        "template": template.as_posix() if template.is_file() else None,
+    }
+
+
 def package_mac_app(
     machine: str,
     binary: Path,
@@ -583,7 +645,7 @@ def package_mac_app(
     """Create a macOS .app bundle from an existing bare executable and {machine}.rc icon.
 
     ``launcher_binary`` installs the resident-app launcher (compiled from
-    ``datastore/neocscp_launcher.c``) as the bundle's main executable and keeps
+    ``tools/neocscp/neocscp_launcher.c``) as the bundle's main executable and keeps
     the app binary next to it as ``{exec_name}-real``: LaunchServices refuses to
     start a bundle whose main executable is not a Mach-O, and the launcher is
     what passes ``--machine`` / ``--config`` / ``--home-ini`` to the app.
@@ -666,6 +728,15 @@ def package_mac_app(
     # if assets_tool.is_file():
     #     shutil.copy2(assets_tool, resources_dir / "neocscp_home_assets.py")
 
+    # 4.6. TEM-0242: the bundle is self-contained.  Everything the app needs
+    # that is decided at build time goes inside the bundle: the icons of the
+    # overlay, the font of the menu and the unified {machine}.ini (the
+    # settings of the emulator and the [home] record in one file).  The only
+    # file that may live outside the bundle is the {machine}.ini next to it
+    # (the deployment writes it there) and the media files of the home.
+    asset_record = install_bundle_assets(root, resources_dir)
+    ini_record = install_bundle_ini(machine, root, resources_dir)
+
     # 5. Write Contents/Info.plist with CFBundleIconFile pointing to {icon_stem}.
     info_plist_data = {
         "CFBundleDevelopmentRegion": "en",
@@ -738,6 +809,8 @@ def package_mac_app(
             "plutil_lint": plutil_status,
         },
         "icon": icon_record,
+        "assets": asset_record,
+        "ini": ini_record,
     }
 
     if manifest_out is not None:
@@ -1201,6 +1274,45 @@ def _write_l89_home_ini(path: Path, destination: Path) -> None:
     path.write_text(f"[home]\nfolder = {destination}\n", encoding="utf-8")
 
 
+def _set_ini_home_folder(path: Path, home: str) -> None:
+    """Set the ``folder`` key of the ``[home]`` section of an ini file.
+
+    The other sections of the file are kept (the ini of the machine is one
+    file: the settings of the emulator, the settings of the shell and the
+    home record, TEM-0242).
+    """
+    path = Path(path)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    result: List[str] = []
+    in_home = False
+    written = False
+    for line in lines:
+        text = line.strip()
+        if text.startswith("[") and text.endswith("]"):
+            if in_home and not written:
+                result.append(f"folder = {home}")
+                written = True
+            in_home = text == "[home]"
+            result.append(line)
+            continue
+        if in_home and not written and "=" in text:
+            key = text.split("=", 1)[0].strip()
+            if key == "folder":
+                result.append(f"folder = {home}")
+                written = True
+                continue
+        result.append(line)
+    if not written:
+        if in_home:
+            result.append(f"folder = {home}")
+        else:
+            if result and result[-1].strip():
+                result.append("")
+            result.append("[home]")
+            result.append(f"folder = {home}")
+    path.write_text("\n".join(result).rstrip("\n") + "\n", encoding="utf-8")
+
+
 def install_l89_bundle(bundle_dir: Path, destination: Path = L89_DEPLOYMENT_ROOT) -> Dict[str, object]:
     """Install the isolated L89 bundle and bootstrap only missing home assets.
 
@@ -1221,13 +1333,21 @@ def install_l89_bundle(bundle_dir: Path, destination: Path = L89_DEPLOYMENT_ROOT
         raise FileNotFoundError(f"L89 bundle lacks launcher payload: {source_binary}")
 
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ("CommonSourceCodeProject", "DISK", "CART", "TAPE", "CD", "config", "logs"):
+    # TEM-0242: the config/ folder is abolished.  The one ini of the machine
+    # lives next to the bundle ({destination}/x1turbo.ini).
+    for name in ("CommonSourceCodeProject", "DISK", "CART", "TAPE", "CD", "logs"):
         (destination / name).mkdir(exist_ok=True)
     home_ini = destination / "x1turbo.ini"
     home_ini_created = not home_ini.is_file() or home_ini.stat().st_size == 0
     home_ini_repaired = False
+    bundle_ini = bundle_dir / "Contents" / "Resources" / "x1turbo.ini"
     if home_ini_created:
-        _write_l89_home_ini(home_ini, destination)
+        # The unified ini of the bundle, with the home of this deployment.
+        if bundle_ini.is_file():
+            shutil.copy2(bundle_ini, home_ini)
+            _set_ini_home_folder(home_ini, str(destination))
+        else:
+            _write_l89_home_ini(home_ini, destination)
     else:
         recorded = _read_l89_home_folder(home_ini)
         if recorded is None:
@@ -1240,10 +1360,6 @@ def install_l89_bundle(bundle_dir: Path, destination: Path = L89_DEPLOYMENT_ROOT
             raise RuntimeError(
                 f"refusing to replace existing non-empty {home_ini}; [home] folder is {recorded!r}"
             )
-    config_ini = destination / "config" / "x1turbo.ini"
-    root = Path(__file__).resolve().parents[2]
-    if not config_ini.is_file() or config_ini.stat().st_size == 0:
-        shutil.copy2(root / "NeoCSCP" / "config" / "x1turbo.ini", config_ini)
 
     # TEM-0240: the asset provisioner is disabled: the first release is
     # the app only, without the compatible ROM download and without the
@@ -1278,6 +1394,7 @@ def install_l89_bundle(bundle_dir: Path, destination: Path = L89_DEPLOYMENT_ROOT
         shutil.rmtree(backup)
 
     binary = installed_app / "Contents" / "MacOS" / "x1turbo-real"
+    root = Path(__file__).resolve().parents[2]
     commit = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
@@ -1360,6 +1477,16 @@ def deploy_app_bundle(
 
     installed_app = dest_app / "Contents" / "MacOS" / f"{executable_name}-real"
     installed_launcher = dest_app / "Contents" / "MacOS" / executable_name
+
+    # TEM-0242: the one ini of the machine lives next to the bundle.  The
+    # resident deployment writes it there when it is missing; an ini that is
+    # already there is the state of the user and is never replaced.
+    neighbour_ini = dest_app.parent / f"{executable_name}.ini"
+    bundle_ini = dest_app / "Contents" / "Resources" / f"{executable_name}.ini"
+    ini_created = False
+    if not neighbour_ini.is_file() and bundle_ini.is_file():
+        shutil.copy2(bundle_ini, neighbour_ini)
+        ini_created = True
     installed_verification = verify_universal2_binary(installed_app, UNIVERSAL2_SLICES)
     installed_launcher_verification = verify_universal2_binary(
         installed_launcher, UNIVERSAL2_SLICES
@@ -1377,6 +1504,8 @@ def deploy_app_bundle(
         "launcher_verification": installed_launcher_verification,
         "source_verification": verification,
         "source_launcher_verification": launcher_verification,
+        "ini": neighbour_ini.as_posix(),
+        "ini_created": ini_created,
     }
 
 
