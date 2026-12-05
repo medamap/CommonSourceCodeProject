@@ -149,9 +149,20 @@ class MacMenuController {
   // The font path is the path of the DotGothic16 file of the port, the
   // locale names the character set of the atlas, and the pixel size is the
   // size of the em box of the font.
+  //
+  // The machine names the machine the shell runs.  A machine that has its
+  // own registered menu (persistent/menu-data/{machine}.json) gets the menu
+  // of that data; every other machine (x1turbo included) gets the menu of
+  // the shared dataset.
   static Result<std::unique_ptr<MacMenuController>> create(const std::string& font_path,
                                                             const std::string& locale,
-                                                            std::int32_t pixel_size);
+                                                            std::int32_t pixel_size,
+                                                            const std::string& machine = std::string());
+
+  // The items of the menu in the display order: the label and the command
+  // of every node of the tree, the roots first.  It is the dump of the menu
+  // (the verification of the menu of a machine reads it).
+  std::vector<std::pair<std::string, std::string>> items() const;
 
   // The atlas of the font of the locale.
   const MacFontAtlas& atlas() const { return *atlas_; }

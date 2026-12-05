@@ -10,6 +10,7 @@
 
 #include "gui/menu_view.hpp"
 #include "mac_menu_data.hpp"
+#include "mac_menu_data_per_machine.hpp"
 #include "mac_ui_scale.hpp"
 
 #include <algorithm>
@@ -145,7 +146,8 @@ MacMenuController::MacMenuController() : impl_(new Impl()) {}
 MacMenuController::~MacMenuController() = default;
 
 Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
-    const std::string& font_path, const std::string& locale, std::int32_t pixel_size) {
+    const std::string& font_path, const std::string& locale, std::int32_t pixel_size,
+    const std::string& machine) {
   auto atlas = MacFontAtlas::build(font_path, mac_menu_locale_charset(locale), pixel_size);
   if (!atlas.status.ok()) return Result<std::unique_ptr<MacMenuController>>{atlas.status, std::nullopt};
   if (!atlas.value.has_value()) {
@@ -156,9 +158,11 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   auto controller = std::unique_ptr<MacMenuController>(new MacMenuController());
   controller->atlas_ = *atlas.value;
 
-  // The tree of the persistent menu data.
-  const auto& nodes = mac_menu_nodes();
-  const auto& roots = mac_menu_root_indices();
+  // The tree of the persistent menu data.  A machine that has its own
+  // registered menu gets the menu of that data; every other machine (the
+  // x1turbo included) gets the menu of the shared dataset.
+  const auto& nodes = mac_menu_nodes_per_machine(machine);
+  const auto& roots = mac_menu_root_indices_per_machine(machine);
   std::vector<neo::gui::MenuNode> built(nodes.size());
   for (std::size_t index = 0; index < nodes.size(); ++index) {
     const MacMenuNodeData& node = nodes[index];
@@ -214,6 +218,16 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   }
 
   return Result<std::unique_ptr<MacMenuController>>{Status{}, std::move(controller)};
+}
+
+std::vector<std::pair<std::string, std::string>> MacMenuController::items() const {
+  std::vector<std::pair<std::string, std::string>> out;
+  std::function<void(const neo::gui::MenuNode&)> walk = [&](const neo::gui::MenuNode& node) {
+    out.emplace_back(node.label, node.command.has_value() ? node.command->value : std::string());
+    for (const auto& child : node.children) walk(child);
+  };
+  for (const auto& root : impl_->tree.roots) walk(root);
+  return out;
 }
 
 void MacMenuController::select(const std::string& id) {

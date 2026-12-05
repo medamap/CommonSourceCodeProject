@@ -149,6 +149,7 @@ MAC_NEO_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/mac_events_gui.cpp",
     "NeoCSCP/platform/mac/mac_events_board.cpp",
     "NeoCSCP/platform/mac/mac_menu_data.cpp",
+    "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
     "NeoCSCP/platform/mac/mac_menu_config.cpp",
     "NeoCSCP/platform/mac/mac_menu_actions.cpp",
     "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
