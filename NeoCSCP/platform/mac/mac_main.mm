@@ -93,7 +93,6 @@ struct MacHostState {
 @interface MacHostDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, assign) MacHostState* state;
 - (void)quitFromApplicationMenu:(id)sender;
-- (void)setDialogThreshold:(id)sender;
 - (void)toggleFpsDisplay:(id)sender;
 - (void)setWindowScale:(id)sender;
 @end
@@ -140,23 +139,6 @@ void install_application_menu(NSApplication* application, MacHostDelegate* deleg
                                         action:@selector(quitFromApplicationMenu:)
                                  keyEquivalent:@"q"];
   quit.target = delegate;
-  NSMenuItem* dialogs = [app_menu addItemWithTitle:@"Dialog stop thresholds"
-                                            action:nil keyEquivalent:@""];
-  NSMenu* dialog_menu = [[NSMenu alloc] initWithTitle:@"Dialog stop thresholds"];
-  for (NSInteger mode = 0; mode != 2; ++mode) {
-    NSMenuItem* mode_item = [dialog_menu addItemWithTitle:(mode == 0 ? @"GUI" : @"Headless")
-                                                   action:nil keyEquivalent:@""];
-    NSMenu* values = [[NSMenu alloc] initWithTitle:(mode == 0 ? @"GUI" : @"Headless")];
-    for (NSInteger level = 0; level <= 3; ++level) {
-      NSMenuItem* item = [values addItemWithTitle:[NSString stringWithFormat:@"%ld", (long)level]
-                                            action:@selector(setDialogThreshold:)
-                                     keyEquivalent:@""];
-      item.target = delegate;
-      item.tag = mode * 10 + level;
-    }
-    mode_item.submenu = values;
-  }
-  dialogs.submenu = dialog_menu;
   // The FPS display is a Mac host preference: the item lives in the
   // application menu of the host, beside the other Mac only settings.
   NSMenuItem* fps = [app_menu addItemWithTitle:@"FPS Display"
@@ -393,16 +375,6 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
   MacHostState* state = self.state;
   if (state == nullptr || state->shell == nullptr || state->quit_requested) return;
   state->shell->request_exit();
-}
-
-- (void)setDialogThreshold:(id)sender {
-  if (self.state == nullptr || self.state->shell == nullptr || sender == nil) return;
-  const NSInteger tag = [sender tag];
-  const bool headless = tag >= 10;
-  const neo::Status st = self.state->shell->set_dialog_threshold(
-      headless, static_cast<std::uint32_t>(tag % 10));
-  if (!st.ok()) std::fprintf(stderr, "mac_main: could not save dialog threshold: %s\n",
-                             st.detail.c_str());
 }
 
 // Turns the frame rate display of the title bar on or off.
@@ -1081,6 +1053,62 @@ Status MacMainHost::initialize() {
     // the loop is stopped; a non-hit remains an auditable default action.
     MacShell* dialog_shell = impl_->state.shell.get();
     MacAlertGatedFileSpoolControlTransport* alert_transport = impl_->mailbox_transport.get();
+    // TEM-0261: dialog stop thresholds are development/test controls removed
+    // from the user-facing AppKit application menu; expose them via the
+    // mailbox control plane alongside --dialog-threshold and [mac] ini keys.
+    (void)control_plane->register_handler("dialog.set_threshold",
+        [dialog_shell](const MacControlContext& ctx) {
+      MacControlEnvelope reply;
+      reply.request_id = ctx.request.request_id;
+      reply.command = ctx.request.command;
+      reply.sequence = ctx.request.sequence;
+      reply.frame_index = ctx.frame.index;
+      reply.is_reply = true;
+      const std::string& payload = ctx.request.payload;
+      const std::size_t mode_pos = payload.find("mode=");
+      const std::size_t level_pos = payload.find("level=");
+      bool headless = false;
+      bool mode_ok = false;
+      if (mode_pos != std::string::npos) {
+        const std::string rest = payload.substr(mode_pos + 5);
+        if (rest.rfind("headless", 0) == 0) {
+          headless = true;
+          mode_ok = true;
+        } else if (rest.rfind("gui", 0) == 0) {
+          headless = false;
+          mode_ok = true;
+        }
+      }
+      int level = -1;
+      if (level_pos != std::string::npos && level_pos + 6 < payload.size()) {
+        const char ch = payload[level_pos + 6];
+        const bool next_ok = (level_pos + 7 == payload.size()) ||
+                             !std::isdigit(static_cast<unsigned char>(payload[level_pos + 7]));
+        if (ch >= '0' && ch <= '3' && next_ok) {
+          level = ch - '0';
+        }
+      }
+      if (dialog_shell == nullptr || !mode_ok || level < 0 || level > 3) {
+        reply.status_code = Status::InvalidArgument;
+        reply.status_detail = "dialog.set_threshold requires mode=gui|headless and level=0..3";
+        reply.payload = "{\"status\":\"error\"}";
+        return reply;
+      }
+      const Status st = dialog_shell->set_dialog_threshold(
+          headless, static_cast<std::uint32_t>(level));
+      if (!st.ok()) {
+        reply.status_code = st.code;
+        reply.status_detail = st.detail;
+        reply.payload = "{\"status\":\"error\"}";
+        return reply;
+      }
+      reply.status_code = Status::Ok;
+      reply.status_detail = "dialog threshold updated";
+      reply.payload = std::string("{\"status\":\"ok\",\"mode\":\"") +
+          (headless ? "headless" : "gui") + "\",\"threshold\":" +
+          std::to_string(dialog_shell->dialog_threshold(headless)) + "}";
+      return reply;
+    });
     (void)control_plane->register_handler("dialog.raise",
         [dialog_shell, outbox, alert_transport](const MacControlContext& ctx) {
       MacControlEnvelope reply;
