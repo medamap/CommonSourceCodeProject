@@ -154,6 +154,20 @@ class IMacBlankMediaPort {
 // Maps gui::MediaIconKind back to neo::media::MediaKind.
 std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind);
 
+// TEM-0254: the command keys that identify the menu of a media slot.
+//
+// The menu of a media is the popup of the menu tree that carries the
+// commands of that media: the popup that carries "ID_OPEN_FD1" is the menu
+// of the floppy slot 0, the popup that carries "ID_PLAY_TAPE1" is the menu
+// of the tape deck, and so on.  The keys are the candidates of the lookup,
+// in the order of the priority: the first key that the menu of the machine
+// carries names the menu of the media.
+//
+// The number of the key is the number of the slot in the machine, counted
+// from one, as the commands of the original count it.
+std::vector<std::string> mac_media_menu_command_keys(media::MediaKind kind,
+                                                      std::uint32_t slot);
+
 // ---------------------------------------------------------------------------
 // TEM-0252: the transport of the tape deck
 // ---------------------------------------------------------------------------
@@ -202,6 +216,8 @@ struct MacMediaEvent {
     DropProcessed,
     // TEM-0252: a transport operation of the tape deck was pushed.
     TapeTransport,
+    // TEM-0254: the menu of a media was opened by the tap of its icon.
+    MediaMenuOpened,
   };
   Kind event_kind = Kind::PickerOpened;
   media::MediaKind media_kind = media::MediaKind::Floppy;
@@ -235,6 +251,12 @@ struct MacMediaOptions {
   gui::IMediaFilePickerPort* external_picker = nullptr;
   // Optional downstream icon action target receiving non-media system icons.
   IMacIconActionTarget* downstream_icon_target = nullptr;
+  // TEM-0254: the opener of the media menu.  The tap of a media icon opens
+  // the menu of that media ("Root > {media}") through this hook; the file
+  // picker is not opened by the tap, it opens when the "insert" item of the
+  // menu is chosen.  The hook reports whether it opened a menu.
+  using MediaMenuOpener = std::function<bool(media::MediaKind, std::uint32_t)>;
+  MediaMenuOpener media_menu_opener;
 };
 
 // Connects MediaManager + IMediaPort + IconsWallpaperLayer + MacMenuController
@@ -273,6 +295,11 @@ class MacMediaController final : public IMacIconActionTarget,
   void set_downstream_icon_target(IMacIconActionTarget* target) {
     downstream_icon_target_ = target;
   }
+  // TEM-0254: the opener of the media menu (the hook of the host that owns
+  // the menu).  The tap of a media icon opens the menu of that media.
+  void set_media_menu_opener(MacMediaOptions::MediaMenuOpener opener) {
+    media_menu_opener_ = std::move(opener);
+  }
   void set_viewport(const Rect& viewport) { viewport_ = viewport; }
   const Rect& viewport() const { return viewport_; }
 
@@ -304,6 +331,11 @@ class MacMediaController final : public IMacIconActionTarget,
   // or the portable in-canvas MediaFilePicker otherwise.
   Status request_open_for_slot(media::MediaKind kind, std::uint32_t slot,
                                bool focus_recent = false);
+
+  // TEM-0254: opens the menu of the media slot ("Root > {media}") through
+  // the opener of the host.  It reports whether a menu was opened; the
+  // file picker is not opened here.
+  bool open_media_menu(media::MediaKind kind, std::uint32_t slot);
 
   // Applies an outcome emitted by MediaFilePicker or IMediaFilePickerPort.
   Status apply_picker_outcome(const gui::MediaPickerOutcome& outcome);
@@ -343,8 +375,9 @@ class MacMediaController final : public IMacIconActionTarget,
   void clear_event_history() { history_.clear(); }
   const std::string& last_error() const { return last_error_; }
 
-  // IMacIconActionTarget: intercepts media icon taps/clicks to open file
-  // selection; forwards system icon taps/clicks to downstream_icon_target_.
+  // IMacIconActionTarget: intercepts media icon taps/clicks to open the
+  // menu of that media (TEM-0254); forwards system icon taps/clicks to
+  // downstream_icon_target_.
   void on_icon_action(const gui::OverlayActionEvent& action) override;
 
   // IWsObjectHandler: topmost modal handler for the in-canvas MediaFilePicker.
@@ -383,6 +416,8 @@ class MacMediaController final : public IMacIconActionTarget,
   const IMediaActivitySource* activity_source_ = nullptr;
   gui::IMediaFilePickerPort* external_picker_ = nullptr;
   IMacIconActionTarget* downstream_icon_target_ = nullptr;
+  // TEM-0254: the opener of the media menu (the host that owns the menu).
+  MacMediaOptions::MediaMenuOpener media_menu_opener_;
   gui::MediaFilePicker picker_;
   MacCreateMediaDialog create_dialog_;
   std::uint8_t pending_blank_floppy_type_ = 0;

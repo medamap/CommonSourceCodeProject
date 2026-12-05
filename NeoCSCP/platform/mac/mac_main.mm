@@ -1222,12 +1222,15 @@ Status MacMainHost::initialize() {
                                    "control.reset", "vm.reset"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->common_ops(),
-        std::array<const char*, 23>{
+        std::array<const char*, 26>{
             "menu.invoke", "menu.click", "menu.command", "menu.execute", "menu.query",
             "menu.state", "menu.status", "param.get", "config.get", "control.param.get",
             "param.set", "config.set", "control.param.set", "param.list", "config.list",
             "control.param.list", "media.mount", "media.open", "media.insert",
-            "media.eject", "media.close", "media.status", "media.list"});
+            "media.eject", "media.close", "media.status", "media.list",
+            // TEM-0254: the icon tap of the mailbox: the menu of a media
+            // opens, exactly as the tap of the icon on the screen opens it.
+            "media.menu", "media.open_menu", "icon.tap"});
   }
   if (impl_->state.shell->media() == nullptr) {
     IMacVmMedia* vm_media = impl_->state.shell->vm_media();

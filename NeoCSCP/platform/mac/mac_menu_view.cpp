@@ -368,6 +368,40 @@ std::string MacMenuController::popup_id_by_label(const std::string& label) const
   return std::string();
 }
 
+std::string MacMenuController::root_popup_id_for_command(
+    const std::string& command) const {
+  if (command.empty()) return std::string();
+  // The command of a node of the tree.  A command that appears in several
+  // nodes (the same command in two popups) belongs to the first popup that
+  // carries it, the one that is the first in the display order.
+  std::function<bool(const neo::gui::MenuNode&)> has_command =
+      [&](const neo::gui::MenuNode& node) {
+        if (node.command.has_value() && node.command->value == command) return true;
+        for (const auto& child : node.children) {
+          if (has_command(child)) return true;
+        }
+        return false;
+      };
+  for (const auto& root : impl_->tree.roots) {
+    if (root.kind != neo::gui::MenuNodeKind::Popup) continue;
+    if (has_command(root)) return root.id;
+  }
+  return std::string();
+}
+
+std::vector<std::pair<std::string, std::string>> MacMenuController::current_level_items()
+    const {
+  std::vector<std::pair<std::string, std::string>> items;
+  for (const std::string& id : current_level_ids()) {
+    const auto label = impl_->labels.find(id);
+    const auto command = impl_->commands.find(id);
+    items.emplace_back(label != impl_->labels.end() ? label->second : id,
+                        command != impl_->commands.end() ? command->second
+                                                        : std::string());
+  }
+  return items;
+}
+
 void MacMenuController::activate(const std::string& id) {
   if (!click_hook_) return;
   const std::string command = command_of(id);

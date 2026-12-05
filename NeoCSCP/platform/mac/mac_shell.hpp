@@ -450,6 +450,18 @@ class MacShell {
   const MacMediaController* media() const { return media_.get(); }
   void sync_media_icons();
 
+  // TEM-0254: opens the menu of a media slot ("Root > {media}").
+  //
+  // The menu of the media is the popup of the menu tree that carries the
+  // commands of that media ("ID_OPEN_FD1" for the floppy slot 0, "ID_PLAY_TAPE1"
+  // for the tape deck), so the machine specific name of the menu is found
+  // through the commands and not through a table of names.  The menu is
+  // opened at the Root level and the popup of the media is opened under it.
+  //
+  // It reports whether a menu was opened: a machine whose menu has no entry
+  // for the media opens no menu.
+  bool open_media_menu(media::MediaKind kind, std::uint32_t slot);
+
   // Enables TEM-0093 state save/load wiring (core FILEIO save_state/load_state,
   // Android-compatible .scr<slot> thumbnails, local datetime menu labels, and
   // menu preview). Auto-enabled during initialize() when the VM implements

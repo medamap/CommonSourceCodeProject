@@ -1,5 +1,6 @@
 #include "mac_cp_common_ops.hpp"
 
+#include "mac_cp_media.hpp"
 #include "mac_menu_actions.hpp"
 #include "mac_menu_config.hpp"
 #include "mac_shell.hpp"
@@ -7,7 +8,12 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <sstream>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace neo::mac {
@@ -689,15 +695,199 @@ class MacMediaOpsPortAdapter final : public IMediaOpsPort {
   MacShell* shell_ = nullptr;
 };
 
+// ---------------------------------------------------------------------------
+// TEM-0254: the icon tap of the mailbox (the menu of a media)
+// ---------------------------------------------------------------------------
+
+// The topics of the icon tap of the mailbox.  The tap of a media icon
+// opens the menu of that media, exactly as the tap on the screen opens it,
+// and the items of the menu are invoked with "menu.invoke" afterwards.
+bool is_media_menu_topic(const std::string& topic) {
+  return topic == "media.menu" || topic == "media.open_menu" || topic == "icon.tap";
+}
+
+std::string trim_ascii_text(const std::string& text) {
+  std::size_t begin = 0;
+  while (begin < text.size() &&
+         std::isspace(static_cast<unsigned char>(text[begin])) != 0) {
+    ++begin;
+  }
+  std::size_t end = text.size();
+  while (end > begin &&
+         std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+    --end;
+  }
+  return text.substr(begin, end - begin);
+}
+
+std::string json_escape_text(const std::string& input) {
+  std::string out;
+  out.reserve(input.size() + 8);
+  for (unsigned char c : input) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\b': out += "\\b"; break;
+      case '\f': out += "\\f"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20u) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+          out += buf;
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
+        break;
+    }
+  }
+  return out;
+}
+
+// The value of a key of the payload.  The payload is a flat JSON object
+// ({"kind":"floppy","slot":0}) or a list of "key=value" pairs; both are
+// accepted, as the other mailbox commands accept both.
+bool payload_value(const std::string& payload, const std::string& key,
+                   std::string* out) {
+  if (out == nullptr) return false;
+  out->clear();
+  const std::string trimmed = trim_ascii_text(payload);
+  if (trimmed.empty()) return false;
+  if (trimmed.front() == '{') {
+    const std::string needle = "\"" + key + "\"";
+    std::size_t pos = trimmed.find(needle);
+    if (pos == std::string::npos) return false;
+    pos = trimmed.find(':', pos + needle.size());
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < trimmed.size() &&
+           std::isspace(static_cast<unsigned char>(trimmed[pos])) != 0) {
+      ++pos;
+    }
+    if (pos >= trimmed.size()) return false;
+    if (trimmed[pos] == '"') {
+      ++pos;
+      const std::size_t end = trimmed.find('"', pos);
+      if (end == std::string::npos) return false;
+      *out = trimmed.substr(pos, end - pos);
+      return true;
+    }
+    const std::size_t end = trimmed.find_first_of(",}", pos);
+    *out = trim_ascii_text(trimmed.substr(pos, end - pos));
+    return true;
+  }
+  const std::string needle = key + "=";
+  std::size_t pos = trimmed.find(needle);
+  while (pos != std::string::npos) {
+    const bool boundary = pos == 0 || std::isspace(static_cast<unsigned char>(trimmed[pos - 1])) != 0;
+    if (boundary) {
+      const std::size_t value_begin = pos + needle.size();
+      const std::size_t end = trimmed.find_first_of(" \t", value_begin);
+      std::string value = trimmed.substr(value_begin, end - value_begin);
+      if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+        value = value.substr(1, value.size() - 2);
+      }
+      *out = value;
+      return true;
+    }
+    pos = trimmed.find(needle, pos + 1);
+  }
+  return false;
+}
+
+bool parse_slot_text(const std::string& text, std::uint32_t* out) {
+  if (out == nullptr) return false;
+  const std::string trimmed = trim_ascii_text(text);
+  if (trimmed.empty()) return false;
+  char* end = nullptr;
+  const unsigned long value = std::strtoul(trimmed.c_str(), &end, 10);
+  if (end == trimmed.c_str() || *end != '\0' || value > 64ul) return false;
+  *out = static_cast<std::uint32_t>(value);
+  return true;
+}
+
+std::string media_menu_reply(const std::string& topic, const std::string& request_id,
+                             const std::string& kind_text, std::uint32_t slot,
+                             bool opened, const std::string& detail,
+                             const std::string& path,
+                             const std::vector<std::pair<std::string, std::string>>& items) {
+  std::ostringstream oss;
+  oss << "{"
+      << "\"status\":\"" << (opened ? "ok" : "error") << "\""
+      << ",\"command\":\"" << json_escape_text(topic) << "\""
+      << ",\"request_id\":\"" << json_escape_text(request_id) << "\""
+      << ",\"kind\":\"" << json_escape_text(kind_text) << "\""
+      << ",\"slot\":" << slot
+      << ",\"menu_opened\":" << (opened ? "true" : "false")
+      << ",\"menu_path\":\"" << json_escape_text(path) << "\""
+      << ",\"error_code\":\"" << (opened ? "" : "unsupported") << "\""
+      << ",\"error\":\"" << json_escape_text(detail) << "\""
+      << ",\"items\":[";
+  for (std::size_t index = 0; index < items.size(); ++index) {
+    if (index > 0) oss << ",";
+    oss << "{\"label\":\"" << json_escape_text(items[index].first)
+        << "\",\"command\":\"" << json_escape_text(items[index].second) << "\"}";
+  }
+  oss << "]}";
+  return oss.str();
+}
+
+// The icon tap of the mailbox: the menu of the media opens, and the reply
+// carries the path of the menu and its items, so that the flow is
+// observable and the items can be invoked with "menu.invoke".
+MacControlMessage dispatch_media_menu(MacShell* shell, const MacControlMessage& message) {
+  std::string kind_text;
+  std::string slot_text;
+  payload_value(message.payload, "kind", &kind_text);
+  if (kind_text.empty()) payload_value(message.payload, "media_kind", &kind_text);
+  if (kind_text.empty()) payload_value(message.payload, "media", &kind_text);
+  payload_value(message.payload, "slot", &slot_text);
+  if (slot_text.empty()) payload_value(message.payload, "drive_index", &slot_text);
+  std::uint32_t slot = 0;
+  if (!parse_slot_text(slot_text, &slot)) {
+    slot = 0;
+  }
+  const std::string reply_topic = message.topic + ".reply";
+  if (shell == nullptr) {
+    return MacControlMessage{reply_topic,
+                             media_menu_reply(message.topic, message.request_id, kind_text,
+                                              slot, false, "the shell is not available",
+                                              std::string(), {})};
+  }
+  const auto kind = parse_media_kind_token(kind_text);
+  if (!kind.has_value()) {
+    return MacControlMessage{reply_topic,
+                             media_menu_reply(message.topic, message.request_id, kind_text,
+                                              slot, false, "unknown media kind",
+                                              std::string(), {})};
+  }
+  const bool opened = shell->open_media_menu(*kind, slot);
+  MacMenuController* menu = shell->menu();
+  const std::string path = menu != nullptr ? menu->breadcrumb() : std::string();
+  const std::vector<std::pair<std::string, std::string>> items =
+      menu != nullptr ? menu->current_level_items()
+                      : std::vector<std::pair<std::string, std::string>>();
+  const std::string detail =
+      opened ? std::string()
+             : std::string("the menu of the machine has no entry for this media");
+  return MacControlMessage{reply_topic,
+                           media_menu_reply(message.topic, message.request_id, kind_text,
+                                            slot, opened, detail, path, items)};
+}
+
 }  // namespace
 
 struct MacCommonOpsController::Impl {
   explicit Impl(MacShell* shell)
-      : menu_adapter(shell),
+      : shell(shell),
+        menu_adapter(shell),
         param_adapter(shell),
         media_adapter(shell),
         dispatcher(&menu_adapter, &param_adapter, &media_adapter) {}
 
+  MacShell* shell = nullptr;
   MacMenuCommandPortAdapter menu_adapter;
   MacParameterPortAdapter param_adapter;
   MacMediaOpsPortAdapter media_adapter;
@@ -727,6 +917,12 @@ const neo::mailbox::MailboxOpsDispatcher& MacCommonOpsController::dispatcher() c
 MacControlMessage MacCommonOpsController::dispatch_message(
     const MacControlMessage& message,
     std::uint64_t frame_index) {
+  // TEM-0254: the icon tap of the mailbox (the topic of the media menu).
+  // It is a Mac only topic: the portable dispatcher of the mailbox does
+  // not know it, so it is answered here.
+  if (is_media_menu_topic(message.topic)) {
+    return dispatch_media_menu(impl_->shell, message);
+  }
   const MailboxMessage req{message.topic, message.payload};
   const MailboxMessage rep = impl_->dispatcher.dispatch(req, frame_index);
   return MacControlMessage{rep.topic, rep.payload};

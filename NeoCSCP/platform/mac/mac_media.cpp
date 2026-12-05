@@ -300,6 +300,53 @@ std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kin
   return std::nullopt;
 }
 
+std::vector<std::string> mac_media_menu_command_keys(media::MediaKind kind,
+                                                      std::uint32_t slot) {
+  // The prefixes of the commands of a media kind, in the order of the
+  // priority of the lookup.  The first prefix that the menu of the machine
+  // carries names the menu of the media: the machines name the drive of a
+  // media differently ("FD0", "5inch-FD1", "CD-ROM"), but the commands of
+  // the media are the same everywhere ("ID_OPEN_FD1", "ID_PLAY_TAPE1").
+  const std::string number = std::to_string(slot + 1u);
+  std::vector<std::string> prefixes;
+  switch (kind) {
+    case media::MediaKind::Floppy:
+      prefixes = {"ID_OPEN_FD", "ID_CLOSE_FD", "ID_RECENT_FD"};
+      break;
+    case media::MediaKind::HardDisk:
+      prefixes = {"ID_OPEN_HD", "ID_CLOSE_HD", "ID_RECENT_HD"};
+      break;
+    case media::MediaKind::Tape:
+      prefixes = {"ID_PLAY_TAPE", "ID_CLOSE_TAPE", "ID_RECENT_TAPE"};
+      break;
+    case media::MediaKind::CompactDisc:
+      prefixes = {"ID_OPEN_CD", "ID_OPEN_COMPACT_DISC", "ID_CLOSE_CD",
+                  "ID_CLOSE_COMPACT_DISC"};
+      break;
+    case media::MediaKind::QuickDisk:
+      prefixes = {"ID_OPEN_QD", "ID_CLOSE_QD", "ID_RECENT_QD"};
+      break;
+    case media::MediaKind::Cartridge:
+      prefixes = {"ID_OPEN_CART", "ID_CLOSE_CART", "ID_RECENT_CART"};
+      break;
+    case media::MediaKind::Bubble:
+      prefixes = {"ID_OPEN_BUBBLE", "ID_CLOSE_BUBBLE", "ID_RECENT_BUBBLE"};
+      break;
+    case media::MediaKind::MemoryCard:
+      prefixes = {"ID_OPEN_MEMCARD", "ID_LOAD_BINARY", "ID_CLOSE_MEMCARD"};
+      break;
+    case media::MediaKind::LaserDisc:
+      prefixes = {"ID_OPEN_LD", "ID_OPEN_LASER_DISC", "ID_CLOSE_LD",
+                  "ID_CLOSE_LASER_DISC"};
+      break;
+  }
+  std::vector<std::string> keys;
+  for (const std::string& prefix : prefixes) {
+    keys.push_back(prefix + number);
+  }
+  return keys;
+}
+
 MacMediaController::MacMediaController(
     std::unique_ptr<media::MediaManager> manager,
     media::IMediaPort* port,
@@ -312,6 +359,7 @@ MacMediaController::MacMediaController(
       activity_source_(options.activity_source),
       external_picker_(options.external_picker),
       downstream_icon_target_(options.downstream_icon_target),
+      media_menu_opener_(options.media_menu_opener),
       picker_(fs),
       create_dialog_(fs),
       current_directory_(options.initial_directory),
@@ -933,13 +981,29 @@ void MacMediaController::on_icon_action(const gui::OverlayActionEvent& action) {
   if (action.band == gui::IconBandKind::Media) {
     const auto kind = media_kind_from_icon(action.media_kind);
     if (kind.has_value()) {
-      (void)request_open_for_slot(*kind, action.drive_index, false);
+      // TEM-0254: the tap of a media icon opens the menu of that media
+      // ("Root > {media}").  The file picker is not opened by the tap: the
+      // picker opens when the "insert" item of the menu is chosen.
+      if (!open_media_menu(*kind, action.drive_index)) {
+        // No menu is bound to the controller, or the menu of the machine
+        // has no entry for this media: the picker opens, so that the media
+        // stays reachable.
+        (void)request_open_for_slot(*kind, action.drive_index, false);
+      }
     }
     return;
   }
   if (downstream_icon_target_ != nullptr) {
     downstream_icon_target_->on_icon_action(action);
   }
+}
+
+bool MacMediaController::open_media_menu(media::MediaKind kind, std::uint32_t slot) {
+  if (!media_menu_opener_) return false;
+  if (!media_menu_opener_(kind, slot)) return false;
+  record_event(MacMediaEvent::Kind::MediaMenuOpened, kind, slot, 0u, "",
+               "media menu");
+  return true;
 }
 
 bool MacMediaController::pointer(const MacPointerEvent& event,

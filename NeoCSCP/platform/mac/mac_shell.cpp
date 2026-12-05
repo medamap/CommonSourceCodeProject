@@ -3051,6 +3051,13 @@ Status MacShell::enable_media(const media::MediaMachineProfile& profile,
     media_activity_adapter_.reset(new VmMediaActivityAdapter(vm_media_));
     opts.activity_source = media_activity_adapter_.get();
   }
+  // TEM-0254: the tap of a media icon opens the menu of that media.  The
+  // shell owns the menu, so the shell is the opener of the media menu.
+  if (!opts.media_menu_opener) {
+    opts.media_menu_opener = [this](media::MediaKind kind, std::uint32_t slot) {
+      return open_media_menu(kind, slot);
+    };
+  }
   auto created = MacMediaController::create(profile, port, icons_wallpaper_.get(), opts);
   if (!created.status.ok() || !created.value.has_value()) {
     return created.status.ok()
@@ -3084,6 +3091,28 @@ void MacShell::sync_media_icons() {
   if (media_ != nullptr) {
     media_->sync_icons();
   }
+}
+
+bool MacShell::open_media_menu(media::MediaKind kind, std::uint32_t slot) {
+  if (menu_ == nullptr) return false;
+  // The menu of the media is the popup that carries the commands of that
+  // media.  The first command that the menu of the machine carries names
+  // it (the machines name the drive of a media differently, the commands
+  // are the same everywhere).
+  for (const std::string& command : mac_media_menu_command_keys(kind, slot)) {
+    const std::string popup = menu_->root_popup_id_for_command(command);
+    if (popup.empty()) continue;
+    // The menu opens at the Root level, and the popup of the media opens
+    // under it: the breadcrumb reads "Root > FD0" (the name of the machine).
+    menu_->open_root();
+    if (!menu_->open_popup(popup)) continue;
+    const std::vector<std::string> level = menu_->current_level_ids();
+    if (!level.empty()) {
+      menu_->select(level.front());
+    }
+    return true;
+  }
+  return false;
 }
 
 Status MacShell::invoke_menu_command(const std::string& command,

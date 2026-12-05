@@ -194,6 +194,22 @@ class MacMenuController {
   std::string node_id_for_command(const std::string& command) const;
   std::string popup_id_by_label(const std::string& label) const;
 
+  // TEM-0254: the id of the root popup that carries the given command, or
+  // the empty string when the command is not in the menu.
+  //
+  // The menu of a media is found by the command of that media: the popup
+  // that carries "ID_OPEN_FD1" is the menu of the floppy slot 0 ("FD0" on
+  // the machines whose menu names the drive that way, "5inch-FD1" on the
+  // others), and the popup that carries "ID_PLAY_TAPE1" is the menu of the
+  // tape deck ("CMT").  The lookup answers the machine specific name of
+  // the menu without a table of names.
+  std::string root_popup_id_for_command(const std::string& command) const;
+
+  // The items of the level that is open: the label and the command key of
+  // every row, in the display order.  A row that carries no command (the
+  // separator and the popup) has an empty command key.
+  std::vector<std::pair<std::string, std::string>> current_level_items() const;
+
   // Selects an item.  An id that is not in the menu is ignored.
   void select(const std::string& id);
 
