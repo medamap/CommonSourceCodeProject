@@ -446,3 +446,6 @@ tools/neocscp/smoke_boot/evidence_i18n/
 persistent/menu/
 persistent/resource-labels/
 tools/neocscp/**/__pycache__/
+
+# Runtime emulator INI files written to the repository root when launched from root
+/*.ini
