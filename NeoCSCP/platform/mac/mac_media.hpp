@@ -83,6 +83,15 @@ enum class MacMediaMenuAction : std::uint8_t {
   Open = 0,
   Close,
   Recent,
+  // TEM-0252: the transport buttons of the tape deck.  One action per
+  // command of the original (the play button, the stop button, the fast
+  // forward, the fast rewind, the APSS forward and the APSS rewind).
+  PlayButton,
+  StopButton,
+  FastForward,
+  FastRewind,
+  ApssForward,
+  ApssRewind,
 };
 
 struct MacBlankFloppyCommand {
@@ -146,6 +155,40 @@ class IMacBlankMediaPort {
 std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind);
 
 // ---------------------------------------------------------------------------
+// TEM-0252: the transport of the tape deck
+// ---------------------------------------------------------------------------
+
+// The transport operations of the tape deck.  The names are the names of the
+// core API they reach (EMU::push_play / push_stop / push_fast_forward /
+// push_fast_rewind / push_apss_forward / push_apss_rewind).
+enum class MacTapeTransport : std::uint8_t {
+  Play = 0,
+  Stop,
+  FastForward,
+  FastRewind,
+  ApssForward,
+  ApssRewind,
+};
+
+// The transport of the tape deck as the original wires it: the transport
+// commands of the media menu reach the core through the VM adapter (the
+// live media port), which pushes the operation of the deck into the core.
+// The observation of the transport (the playing state and the position of
+// the tape) is the observation of the core, so that the effect of a pushed
+// transport is measurable.
+class IMacTapeTransportPort {
+ public:
+  virtual ~IMacTapeTransportPort() = default;
+  // Pushes one transport operation of the deck of the tape slot.
+  virtual Status push_tape_transport(MacTapeTransport transport,
+                                      std::uint32_t slot) = 0;
+  // True while the tape of the slot plays (the core is_tape_playing).
+  virtual bool tape_playing(std::uint32_t slot) const = 0;
+  // The position of the tape of the slot (the core get_tape_position).
+  virtual int tape_position(std::uint32_t slot) const = 0;
+};
+
+// ---------------------------------------------------------------------------
 // Media event log entry for verification & diagnostics
 // ---------------------------------------------------------------------------
 
@@ -157,6 +200,8 @@ struct MacMediaEvent {
     MediaClosed,
     MediaError,
     DropProcessed,
+    // TEM-0252: a transport operation of the tape deck was pushed.
+    TapeTransport,
   };
   Kind event_kind = Kind::PickerOpened;
   media::MediaKind media_kind = media::MediaKind::Floppy;
@@ -264,6 +309,13 @@ class MacMediaController final : public IMacIconActionTarget,
   Status apply_picker_outcome(const gui::MediaPickerOutcome& outcome);
   Status request_create_blank_floppy(std::uint32_t slot, std::uint8_t d88_type);
   Status request_create_blank_hard_disk(const MacBlankHardDiskCommand& command);
+
+  // TEM-0252: the transport of the tape deck.  The transport port is the
+  // media port of the live VM when it can drive the deck (it reaches the
+  // core EMU API); it is null on a port without the tape deck.
+  const IMacTapeTransportPort* tape_transport_port() const;
+  // Pushes one transport operation of the deck of a tape slot into the core.
+  Status push_tape_transport(MacTapeTransport transport, std::uint32_t slot);
 
   // Menu integration:
   //   - query_menu_command_state: fills dynamic enabled/checked/label for media

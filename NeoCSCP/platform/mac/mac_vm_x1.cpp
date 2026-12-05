@@ -179,9 +179,62 @@ Status validate_d88_container(const std::string& path,
 // Concrete IMediaPort wired directly to core EMU media entry points according
 // to neo::media::MediaCatalog bindings (TEM-0126).
 class MacX1MediaPort final : public media::IMediaPort,
-                             public IMacBlankMediaPort {
+                             public IMacBlankMediaPort,
+                             public IMacTapeTransportPort {
  public:
   explicit MacX1MediaPort(EMU* emu) : emu_(emu) {}
+
+  // TEM-0252: the transport of the tape deck reaches the core through the
+  // same API the original uses (EMU::push_play and its siblings).
+  Status push_tape_transport(MacTapeTransport transport,
+                              std::uint32_t slot) override {
+#ifdef USE_TAPE
+    if (emu_ == nullptr) {
+      return Status{Status::Unavailable, "the core X1 VM is not built"};
+    }
+    if (slot >= static_cast<std::uint32_t>(USE_TAPE)) {
+      return invalid("tape slot out of range");
+    }
+    const int drv = static_cast<int>(slot);
+    switch (transport) {
+      case MacTapeTransport::Play: emu_->push_play(drv); break;
+      case MacTapeTransport::Stop: emu_->push_stop(drv); break;
+      case MacTapeTransport::FastForward: emu_->push_fast_forward(drv); break;
+      case MacTapeTransport::FastRewind: emu_->push_fast_rewind(drv); break;
+      case MacTapeTransport::ApssForward: emu_->push_apss_forward(drv); break;
+      case MacTapeTransport::ApssRewind: emu_->push_apss_rewind(drv); break;
+    }
+    return Status{};
+#else
+    (void)transport;
+    (void)slot;
+    return Status{Status::Unsupported, "the core VM was built without USE_TAPE"};
+#endif
+  }
+
+  bool tape_playing(std::uint32_t slot) const override {
+#ifdef USE_TAPE
+    if (emu_ == nullptr || slot >= static_cast<std::uint32_t>(USE_TAPE)) {
+      return false;
+    }
+    return emu_->is_tape_playing(static_cast<int>(slot));
+#else
+    (void)slot;
+    return false;
+#endif
+  }
+
+  int tape_position(std::uint32_t slot) const override {
+#ifdef USE_TAPE
+    if (emu_ == nullptr || slot >= static_cast<std::uint32_t>(USE_TAPE)) {
+      return 0;
+    }
+    return emu_->get_tape_position(static_cast<int>(slot));
+#else
+    (void)slot;
+    return 0;
+#endif
+  }
 
   Status create_blank_floppy(const std::string& path,
                              std::uint8_t d88_type,

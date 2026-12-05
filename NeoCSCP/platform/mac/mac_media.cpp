@@ -36,6 +36,17 @@ constexpr CommandPattern kCommandPatterns[] = {
     {"ID_PLAY_TAPE", MacMediaMenuAction::Open, media::MediaKind::Tape},
     {"ID_CLOSE_TAPE", MacMediaMenuAction::Close, media::MediaKind::Tape},
     {"ID_RECENT_TAPE", MacMediaMenuAction::Recent, media::MediaKind::Tape},
+    // TEM-0252: the transport buttons of the tape deck (the original binds
+    // them to emu->push_play / push_stop / push_fast_forward /
+    // push_fast_rewind / push_apss_forward / push_apss_rewind).  The slot
+    // is the trailing digit of the command, exactly as for the other
+    // commands; there is no machine name in the table.
+    {"ID_PLAY_BUTTON", MacMediaMenuAction::PlayButton, media::MediaKind::Tape},
+    {"ID_STOP_BUTTON", MacMediaMenuAction::StopButton, media::MediaKind::Tape},
+    {"ID_FAST_FORWARD", MacMediaMenuAction::FastForward, media::MediaKind::Tape},
+    {"ID_FAST_REWIND", MacMediaMenuAction::FastRewind, media::MediaKind::Tape},
+    {"ID_APSS_FORWARD", MacMediaMenuAction::ApssForward, media::MediaKind::Tape},
+    {"ID_APSS_REWIND", MacMediaMenuAction::ApssRewind, media::MediaKind::Tape},
 
     {"ID_OPEN_CD", MacMediaMenuAction::Open, media::MediaKind::CompactDisc},
     {"ID_CLOSE_CD", MacMediaMenuAction::Close, media::MediaKind::CompactDisc},
@@ -69,6 +80,36 @@ constexpr CommandPattern kCommandPatterns[] = {
     {"ID_LOAD_BINARY", MacMediaMenuAction::Open, media::MediaKind::MemoryCard},
     {"ID_RECENT_BINARY", MacMediaMenuAction::Recent, media::MediaKind::MemoryCard},
 };
+
+const char* tape_transport_name(MacTapeTransport transport) {
+  switch (transport) {
+    case MacTapeTransport::Play: return "play";
+    case MacTapeTransport::Stop: return "stop";
+    case MacTapeTransport::FastForward: return "fast_forward";
+    case MacTapeTransport::FastRewind: return "fast_rewind";
+    case MacTapeTransport::ApssForward: return "apss_forward";
+    case MacTapeTransport::ApssRewind: return "apss_rewind";
+  }
+  return "unknown";
+}
+
+// TEM-0252: the transport operation of a tape command of the media menu.
+// The action of the command table is the transport of the tape deck.
+std::optional<MacTapeTransport> tape_transport_of(MacMediaMenuAction action) {
+  switch (action) {
+    case MacMediaMenuAction::PlayButton: return MacTapeTransport::Play;
+    case MacMediaMenuAction::StopButton: return MacTapeTransport::Stop;
+    case MacMediaMenuAction::FastForward: return MacTapeTransport::FastForward;
+    case MacMediaMenuAction::FastRewind: return MacTapeTransport::FastRewind;
+    case MacMediaMenuAction::ApssForward: return MacTapeTransport::ApssForward;
+    case MacMediaMenuAction::ApssRewind: return MacTapeTransport::ApssRewind;
+    case MacMediaMenuAction::Open:
+    case MacMediaMenuAction::Close:
+    case MacMediaMenuAction::Recent:
+      return std::nullopt;
+  }
+  return std::nullopt;
+}
 
 bool parse_positive_suffix(const std::string& text, std::size_t pos, std::uint32_t* out) {
   if (pos >= text.size()) return false;
@@ -705,6 +746,18 @@ bool MacMediaController::query_menu_command_state(
   const std::string label =
       (st.status.ok() && st.value.has_value()) ? st.value->label : std::string();
 
+  // TEM-0252: the rule of the original (update_tape_menu) asks the VM
+  // whether a tape is inserted in the slot (the core is_tape_inserted), so
+  // the transport buttons follow the state of the core and not only the
+  // bookkeeping of the media manager.
+  bool tape_inserted = occupied;
+  if (parsed->kind == media::MediaKind::Tape && port_ != nullptr) {
+    const auto port_state = port_->query(parsed->kind, parsed->slot);
+    if (port_state.status.ok() && port_state.value.has_value()) {
+      tape_inserted = port_state.value->occupied;
+    }
+  }
+
   switch (parsed->action) {
     case MacMediaMenuAction::Open:
       if (enabled != nullptr) *enabled = true;
@@ -731,8 +784,56 @@ bool MacMediaController::query_menu_command_state(
       }
       return true;
     }
+    // TEM-0252: the rule of the original (update_tape_menu): the transport
+    // buttons of the deck are enabled exactly while a tape is inserted in the
+    // slot of the command, and gray otherwise.
+    case MacMediaMenuAction::PlayButton:
+    case MacMediaMenuAction::StopButton:
+    case MacMediaMenuAction::FastForward:
+    case MacMediaMenuAction::FastRewind:
+    case MacMediaMenuAction::ApssForward:
+    case MacMediaMenuAction::ApssRewind:
+      if (enabled != nullptr) *enabled = tape_inserted;
+      if (checked != nullptr) *checked = false;
+      return true;
   }
   return false;
+}
+
+const IMacTapeTransportPort* MacMediaController::tape_transport_port() const {
+  return dynamic_cast<const IMacTapeTransportPort*>(port_);
+}
+
+Status MacMediaController::push_tape_transport(MacTapeTransport transport,
+                                                std::uint32_t slot) {
+  if (port_ == nullptr) {
+    last_error_ = "media port is not attached";
+    return {Status::Unavailable, last_error_};
+  }
+  auto* transport_port = dynamic_cast<IMacTapeTransportPort*>(port_);
+  if (transport_port == nullptr) {
+    last_error_ = "the active media port cannot drive the tape deck";
+    return {Status::Unsupported, last_error_};
+  }
+  const Status st = transport_port->push_tape_transport(transport, slot);
+  if (!st.ok()) {
+    last_error_ = st.detail;
+    record_event(MacMediaEvent::Kind::MediaError, media::MediaKind::Tape, slot,
+                 0u, "", st.detail);
+    return st;
+  }
+  last_error_.clear();
+  // The transport of the deck is an operation of the VM: the log of the app
+  // carries it with the state of the core after the push (the playing state
+  // and the position of the tape), so that the effect of a pushed transport
+  // is observable on the real app.
+  std::fprintf(stderr, "tape transport: operation=%s slot=%u playing=%d position=%d\n",
+               tape_transport_name(transport), slot,
+               transport_port->tape_playing(slot) ? 1 : 0,
+               transport_port->tape_position(slot));
+  record_event(MacMediaEvent::Kind::TapeTransport, media::MediaKind::Tape, slot,
+               0u, "", "tape transport");
+  return Status{};
 }
 
 std::optional<Status> MacMediaController::handle_menu_command(const std::string& command) {
@@ -751,6 +852,18 @@ std::optional<Status> MacMediaController::handle_menu_command(const std::string&
       return close_media(parsed->kind, parsed->slot);
     case MacMediaMenuAction::Recent:
       return request_open_for_slot(parsed->kind, parsed->slot, true);
+    // TEM-0252: the transport commands of the tape deck push their
+    // operation into the core through the VM adapter.
+    case MacMediaMenuAction::PlayButton:
+    case MacMediaMenuAction::StopButton:
+    case MacMediaMenuAction::FastForward:
+    case MacMediaMenuAction::FastRewind:
+    case MacMediaMenuAction::ApssForward:
+    case MacMediaMenuAction::ApssRewind: {
+      const auto transport = tape_transport_of(parsed->action);
+      if (!transport.has_value()) return std::nullopt;
+      return push_tape_transport(*transport, parsed->slot);
+    }
   }
   return std::nullopt;
 }
