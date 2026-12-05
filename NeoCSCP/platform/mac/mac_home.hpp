@@ -46,9 +46,10 @@ bool mac_home_write_recorded(const std::string& ini_path, const std::string& hom
 // ini exists and the folder is still there. False means first run.
 bool mac_home_resolve(const std::string& ini_path, std::string* home_out);
 
-// Creates the home folder tree: the home itself plus the
-// CommonSourceCodeProject folder the core reads ROMs from and the
-// media folders DISK/ CART/ TAPE/ CD/.
+// Creates the home folder tree: the home itself plus the media
+// folders DISK/ CART/ TAPE/ CD/.  The ROM/FONT files of the machine
+// are placed in the home itself (TEM-0246), so no ROM folder is
+// created.
 bool mac_home_ensure_tree(const std::string& home, std::string* error);
 
 bool mac_path_is_directory(const std::string& path);

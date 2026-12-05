@@ -19,10 +19,11 @@ namespace neo::mac {
 struct MacX1VmOptions {
   // The directory the core looks for the ROM files of the machine in.
   //
-  // The core builds the path of the ROM files from the home directory of the
-  // port: <home>/CommonSourceCodeProject/<program>/<file>. The home
-  // directory of the mac port is the directory that holds the link named
-  // "CommonSourceCodeProject" to the ROM directory of the machine.
+  // The core builds the path of the ROM files from the home directory of
+  // the port: the application path of the port is the home directory
+  // itself, so the ROM/FONT files are read from <home>/<file>, on the
+  // same level as the media folders (DISK/, CART/, TAPE/, CD/, STATE/).
+  // The CommonSourceCodeProject folder is neither needed nor created.
   // Empty means the environment variable NEO_CSCP_X1_ROM_HOME is used, and
   // the current directory of the process when the variable is missing.
   std::string rom_home;

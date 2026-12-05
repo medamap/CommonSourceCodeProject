@@ -868,10 +868,13 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
     if (environment != nullptr && environment[0] != '\0') home = environment;
     else home = ".";
   }
-  if (home.back() != '/') home.push_back('/');
+  while (home.size() > 1 && home.back() == '/') home.pop_back();
 
-  // The core looks for the ROM files of the machine below the home directory
-  // of the port.
+  // TEM-0246: the core looks for the ROM files of the machine in the
+  // application path of the port, and that path is the machine home
+  // itself: the ROM/FONT files sit directly in the home, on the same
+  // level as the media folders (DISK/, CART/, ...).  The CommonSourceCode
+  // Project folder is neither needed nor created.
   cpp_homedir = home;
   my_procname.clear();
 

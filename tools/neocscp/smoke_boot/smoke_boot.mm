@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
   {
     std::string disk_sha;
     const std::string ipl_path =
-        join_path(join_path(rom_home, "CommonSourceCodeProject"), "IPLROM.X1T");
+        join_path(rom_home, "IPLROM.X1T");
     std::FILE* fp = std::fopen(ipl_path.c_str(), "rb");
     if (fp != nullptr) {
       std::uint8_t buf[64];

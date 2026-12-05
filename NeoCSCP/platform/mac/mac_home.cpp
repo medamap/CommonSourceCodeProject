@@ -110,8 +110,12 @@ bool mac_home_resolve(const std::string& ini_path, std::string* home_out) {
 }
 
 bool mac_home_ensure_tree(const std::string& home, std::string* error) {
+  // TEM-0246: the ROM/FONT files of the machine live in the home itself,
+  // so only the media folders are created here.  The
+  // CommonSourceCodeProject folder of the old layout is not created any
+  // more.
   static const char* const kSubdirs[] = {
-      "CommonSourceCodeProject", "DISK", "CART", "TAPE", "CD",
+      "DISK", "CART", "TAPE", "CD",
   };
   std::error_code ec;
   std::filesystem::create_directories(home, ec);

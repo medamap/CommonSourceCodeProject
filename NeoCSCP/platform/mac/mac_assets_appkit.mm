@@ -32,8 +32,11 @@ std::string join_names(const std::vector<std::string>& names) {
   return out;
 }
 
+// TEM-0246: the ROM/FONT files of the machine are placed in the machine
+// home itself, on the same level as the media folders (DISK/, CART/, ...).
+// The CommonSourceCodeProject folder is neither needed nor created.
 std::string assets_folder(const std::string& home) {
-  return home + "/CommonSourceCodeProject";
+  return home;
 }
 
 // TEM-0240: the compatible ROM/FONT download is not public any more.

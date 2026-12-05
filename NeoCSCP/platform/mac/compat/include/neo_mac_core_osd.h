@@ -209,7 +209,44 @@ typedef struct pen_s {
 
 // The core reaches the home directory of the port through these globals on
 // the platforms that have no Win32 API. The mac port owns them.
-extern std::string cpp_homedir;
+//
+// The core builds the directory it reads the ROM files of the machine from
+// out of them (src/common.cpp):
+//
+//     cpp_homedir + "CommonSourceCodeProject" + <separator>   (csppath)
+//     csppath + my_procname + <separator>                     (app path)
+//
+// and every ROM file of the core is opened below that application path
+// (create_local_path, src/common.cpp).
+//
+// TEM-0246: the mac port reads the ROM/FONT files of the machine from the
+// machine home itself, on the same level as the media folders (DISK/,
+// CART/, ...), so the CommonSourceCodeProject folder is neither needed nor
+// created.  The prefix below is the seam: it owns the application path of
+// the port and drops the literal of the core, so the core reads
+// <home>/<file> and the core code itself stays untouched.
+class NeoMacHomePrefix {
+ public:
+  NeoMacHomePrefix() = default;
+  explicit NeoMacHomePrefix(const std::string& home) : home_(home) {}
+
+  // The literal of the core ("CommonSourceCodeProject") is dropped: the
+  // application path of the port is the machine home.
+  std::string operator+(const char*) const { return home_; }
+  std::string operator+(const std::string&) const { return home_; }
+
+  NeoMacHomePrefix& operator=(const std::string& home) {
+    home_ = home;
+    return *this;
+  }
+
+  const std::string& home() const { return home_; }
+
+ private:
+  std::string home_;
+};
+
+extern NeoMacHomePrefix cpp_homedir;
 extern std::string my_procname;
 
 // The core starts the thread of the debugger with an int handle

@@ -2127,8 +2127,8 @@ int main(int argc, char** argv) {
     resolved_machine = machine;
   }
   // Missing-assets check (TEM-0173, TEM-0240).  With a home known, the
-  // machine needs its own ROM and font files in the home's
-  // CommonSourceCodeProject folder; when some are missing the user is
+  // machine needs its own ROM and font files in the home itself (the
+  // same level as the media folders); when some are missing the user is
   // guided to the files they dumped from the machine they own, and the
   // app quits here, before any window opens.  The compatible ROM/FONT
   // download is not offered any more.

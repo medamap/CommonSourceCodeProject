@@ -41,9 +41,13 @@ int main() {
   check(mac_home_ensure_tree(home, &err), "ensure tree");
   check(mac_home_resolve(ini, &read_back) && read_back == home,
         "resolve succeeds once home exists");
-  for (const char* sub : {"CommonSourceCodeProject", "DISK", "CART", "TAPE", "CD"}) {
+  // TEM-0246: the ROM/FONT files live in the home itself, so only the
+  // media folders are created.
+  for (const char* sub : {"DISK", "CART", "TAPE", "CD"}) {
     check(std::filesystem::is_directory(home + "/" + sub), sub);
   }
+  check(!std::filesystem::exists(home + "/CommonSourceCodeProject"),
+        "no CommonSourceCodeProject folder is created");
   check(!mac_home_read_recorded(base + "/nope.ini", &read_back),
         "missing ini reads as first run");
   std::filesystem::remove_all(base);

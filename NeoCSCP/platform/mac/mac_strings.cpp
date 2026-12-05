@@ -28,11 +28,9 @@ const UiString kUiStrings[] = {
      "{machine} のホームフォルダを選んでください"},
     {"wizard.done.info",
      "Put your ROM and disk files in this folder:\n\n{home}\n\n"
-     "ROM files go in the CommonSourceCodeProject folder inside it; "
-     "disks go in DISK/.",
+     "ROM files go directly into it; disks go in DISK/.",
      "ROMファイルとディスクはこのフォルダに置いてください:\n\n{home}\n\n"
-     "ROMファイルはその中の CommonSourceCodeProject フォルダへ、"
-     "ディスクは DISK/ へ置きます。"},
+     "ROMファイルはこのフォルダに直接、ディスクは DISK/ へ置きます。"},
     {"wizard.ask.info",
      "The home folder holds this machine's ROM files and disks. "
      "You can change it later from the menu.",

@@ -7,11 +7,11 @@ namespace neo::mac {
 
 // Required asset files of a home folder (TEM-0173).
 //
-// The core reads its ROMs and fonts from the CommonSourceCodeProject
-// folder inside the home.  When a required file is absent (or empty),
-// the machine cannot start in a useful way, so the shell checks before
-// the host is created and guides the user to the files they dumped
-// from the machine they own.
+// The core reads its ROMs and fonts from the machine home itself
+// (TEM-0246), on the same level as the media folders (DISK/, CART/, ...).
+// When a required file is absent (or empty), the machine cannot start in
+// a useful way, so the shell checks before the host is created and guides
+// the user to the files they dumped from the machine they own.
 //
 // The set is per machine (TEM-0240): it comes from the generated
 // table of mac_home_assets_roms.hpp, which the derivation tool

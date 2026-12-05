@@ -43,8 +43,9 @@ bool mac_assets_machine_needs_rom(const std::string& machine) {
 }
 
 bool mac_assets_home_has_rom_file(const std::string& home) {
-  const std::filesystem::path dir =
-      std::filesystem::path(home) / "CommonSourceCodeProject";
+  // TEM-0246: the ROM/FONT files of the machine sit directly in the
+  // machine home, on the same level as the media folders.
+  const std::filesystem::path dir = std::filesystem::path(home);
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec)) return false;
   for (const auto& item : std::filesystem::directory_iterator(dir, ec)) {
@@ -58,8 +59,9 @@ bool mac_assets_home_has_rom_file(const std::string& home) {
 std::vector<std::string> mac_assets_missing_files(
     const std::string& home, const std::string& machine) {
   std::vector<std::string> missing;
-  const std::filesystem::path dir =
-      std::filesystem::path(home) / "CommonSourceCodeProject";
+  // TEM-0246: the ROM/FONT files of the machine sit directly in the
+  // machine home, on the same level as the media folders.
+  const std::filesystem::path dir = std::filesystem::path(home);
   for (const std::string& name : mac_assets_required_files(machine)) {
     std::error_code ec;
     const auto size = std::filesystem::file_size(dir / name, ec);

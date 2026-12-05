@@ -13,8 +13,10 @@ cd "$(dirname "$0")/../../.." || exit 2
 ROOT="$PWD"
 EVIDENCE="${1:-$ROOT/tools/neocscp/smoke_boot/evidence}"
 BUILD_DIR="${SMOKE_BUILD_DIR:-$ROOT/tools/neocscp/smoke_boot/.build}"
-# The core VM resolves its ROM files below <rom_home>/CommonSourceCodeProject/,
-# which is the checkout home the application itself runs with.
+# The core VM resolves its ROM files in the home itself (TEM-0246): the ROM
+# files are read from <rom_home>/<file>, on the same level as the media
+# folders.
+# The default is the checkout home the application itself runs with.
 export NEO_CSCP_X1_ROM_HOME="${NEO_CSCP_X1_ROM_HOME:-$ROOT/NeoCSCP/home}"
 
 mkdir -p "$EVIDENCE" "$BUILD_DIR/obj"

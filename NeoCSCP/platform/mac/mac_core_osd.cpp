@@ -4,7 +4,12 @@
 #include <cstdlib>
 #include <cstring>
 
-std::string cpp_homedir;
+// TEM-0246: the application path of the core is the machine home itself:
+// the ROM/FONT files of the machine are read from <home>/<file>, on the
+// same level as the media folders (DISK/, CART/, ...).  The prefix owns
+// that path and drops the "CommonSourceCodeProject" literal of the core
+// (see the compat prelude).
+NeoMacHomePrefix cpp_homedir;
 std::string my_procname;
 
 void neo_mac_my_mkdir(const std::string& dir) { (void)dir; }

@@ -44,9 +44,12 @@ if alive "$PID"; then note "a: app running after wizard"; else bad "a: app exite
 stop_app "$PID"
 grep -q "folder = $WORK/fakehome/Documents/NeoCSCP/x1turboROM" "$INI" \
   && note "a: ini records the Documents home" || bad "a: ini content wrong"
-for d in CommonSourceCodeProject DISK CART TAPE CD; do
+for d in DISK CART TAPE CD; do
   [ -d "$WORK/fakehome/Documents/NeoCSCP/x1turboROM/$d" ] || bad "a: missing $d"
 done
+[ -d "$WORK/fakehome/Documents/NeoCSCP/x1turboROM/CommonSourceCodeProject" ] \
+  && bad "a: the CommonSourceCodeProject folder must not be created" \
+  || note "a: no CommonSourceCodeProject folder is created"
 grep -q "render_backend" "$LOG" && note "a: startup proceeded" || bad "a: startup did not proceed"
 
 # (b) second run: ini resolves, wizard must not run (choice=cancel would exit)

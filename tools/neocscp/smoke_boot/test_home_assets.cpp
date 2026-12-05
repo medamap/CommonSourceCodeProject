@@ -89,7 +89,8 @@ int main() {
       home.string(), "x1turbo");
   expect(missing.size() == 4, "empty home misses everything");
 
-  const std::filesystem::path cscp = home / "CommonSourceCodeProject";
+  // TEM-0246: the ROM/FONT files sit directly in the home itself.
+  const std::filesystem::path cscp = home;
   write_file(cscp / "IPLROM.X1T", 2042);
   write_file(cscp / "FNT0808.X1", 0);  // zero bytes counts as missing
   missing = mac_assets_missing_files(home.string(), "x1turbo");
