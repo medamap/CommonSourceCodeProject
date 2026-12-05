@@ -177,6 +177,7 @@ class MacX1Vm final : public IMacVm,
 
   // The name of the machine of the core.
   const std::string& device_name() const;
+  std::string vm_device_name() const override { return device_name(); }
 
   // Read-only core execution probes (main CPU PC / next PC, event manager
   // clock, and active EMU sound sample rate) for diagnostics and verification.

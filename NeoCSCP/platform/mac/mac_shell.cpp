@@ -1235,6 +1235,10 @@ ISurfacePort* MacShell::active_surface() const {
   return chain_ != nullptr ? chain_->active_surface() : nullptr;
 }
 
+std::string MacShell::machine_device_name() const {
+  return vm_ != nullptr ? vm_->vm_device_name() : std::string();
+}
+
 PresentationPath MacShell::active_path() const {
   return chain_ != nullptr ? chain_->active_path() : PresentationPath::Direct;
 }

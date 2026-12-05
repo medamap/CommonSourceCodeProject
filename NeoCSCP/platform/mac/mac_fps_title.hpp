@@ -1,10 +1,11 @@
 // The window title of the Mac version and the measured frame rate.
 //
-// The title has one base form, "X1 turbo Emulator" (the wording of the
-// machine), and the measured frame rate is appended to it while the FPS
-// display is on.  The module is header only on purpose: it holds the
-// formatting and the measuring rules only, so the host (mac_main.mm) and the
-// fixtures (tests/mac_fps_title_test.cpp) share exactly one implementation.
+// The title base form is "{DEVICE_NAME} Emulator" (TEM-0247), where
+// DEVICE_NAME comes from the running machine's generated/VM configuration,
+// and the measured frame rate is appended to it while the FPS display is on
+// (TEM-0192).  The module is header only on purpose: it holds the formatting
+// and the measuring rules only, so the host (mac_main.mm) and the fixtures
+// (tests/mac_fps_title_test.cpp) share exactly one implementation.
 
 #ifndef NEO_MAC_FPS_TITLE_HPP
 #define NEO_MAC_FPS_TITLE_HPP
@@ -15,8 +16,11 @@
 
 namespace neo::mac {
 
-// The base form of the title of the window.
-inline const char* mac_window_title_base() { return "X1 turbo Emulator"; }
+// The base form of the title of the window: "{DEVICE_NAME} Emulator".
+inline std::string mac_window_title_base(const std::string& device_name) {
+  if (device_name.empty()) return "Emulator";
+  return device_name + " Emulator";
+}
 
 // Builds the text of the title.
 //
@@ -24,13 +28,20 @@ inline const char* mac_window_title_base() { return "X1 turbo Emulator"; }
 // display on the measured frame rate is appended as " - <value> FPS"; the
 // value has one decimal so that the title does not change its width (and
 // does not flicker) on small frame rate differences.
-inline std::string mac_window_title_text(double fps, bool show_fps) {
-  std::string text = mac_window_title_base();
+inline std::string mac_window_title_text(const std::string& device_name,
+                                         double fps, bool show_fps) {
+  std::string text = mac_window_title_base(device_name);
   if (!show_fps) return text;
   char buffer[64];
   std::snprintf(buffer, sizeof(buffer), " - %.1f FPS", fps);
   text += buffer;
   return text;
+}
+
+// The display-sleep / accessibility activity text for the running machine:
+// "{DEVICE_NAME} Emulator emulation active".
+inline std::string mac_emulation_active_text(const std::string& device_name) {
+  return mac_window_title_base(device_name) + " emulation active";
 }
 
 // Measures the frame rate of the machine and throttles the title updates.

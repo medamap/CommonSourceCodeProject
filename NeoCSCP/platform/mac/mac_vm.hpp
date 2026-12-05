@@ -31,6 +31,10 @@ class IMacVm : public IMacFrameProvider, public IVmFrameSource {
   // Advances the VM by one frame. The step hook of the shell calls it once
   // per frame of the display synchronization.
   virtual Status step() = 0;
+
+  // The human-readable device name of the running machine (from DEVICE_NAME,
+  // e.g. "SHARP X1turbo", "NEC PC-8801MA", "SHARP MZ-700 (NTSC)").
+  virtual std::string vm_device_name() const { return {}; }
 };
 
 // Optional state save/load capability of a Mac VM backend (TEM-0093).

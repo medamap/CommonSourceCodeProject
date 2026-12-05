@@ -49,14 +49,41 @@ std::uint64_t now_us() {
       std::chrono::duration_cast<std::chrono::microseconds>(since).count());
 }
 
-// The tests of the text of the title.
+// The tests of the text of the title per machine (TEM-0247).
 void test_title_text() {
-  check_equal(neo::mac::mac_window_title_text(0.0, false), "X1 turbo Emulator",
-              "the base form of the title");
-  check_equal(neo::mac::mac_window_title_text(59.94, true),
-              "X1 turbo Emulator - 59.9 FPS", "the title with the frame rate");
-  check_equal(neo::mac::mac_window_title_text(59.94, false), "X1 turbo Emulator",
-              "the title without the frame rate");
+  struct MachineTitleCase {
+    const char* machine;
+    const char* device_name;
+    const char* expected_base;
+    const char* expected_fps;
+    const char* expected_active;
+  };
+  const MachineTitleCase cases[] = {
+      {"x1turbo", "SHARP X1turbo", "SHARP X1turbo Emulator",
+       "SHARP X1turbo Emulator - 59.9 FPS",
+       "SHARP X1turbo Emulator emulation active"},
+      {"pc8801ma", "NEC PC-8801MA", "NEC PC-8801MA Emulator",
+       "NEC PC-8801MA Emulator - 59.9 FPS",
+       "NEC PC-8801MA Emulator emulation active"},
+      {"mz700", "SHARP MZ-700 (NTSC)", "SHARP MZ-700 (NTSC) Emulator",
+       "SHARP MZ-700 (NTSC) Emulator - 59.9 FPS",
+       "SHARP MZ-700 (NTSC) Emulator emulation active"},
+  };
+  for (const auto& c : cases) {
+    const std::string tag = std::string(c.machine) + ": ";
+    check_equal(neo::mac::mac_window_title_base(c.device_name), c.expected_base,
+                tag + "base form of the title");
+    check_equal(neo::mac::mac_window_title_text(c.device_name, 0.0, false),
+                c.expected_base, tag + "title with FPS off (0.0)");
+    check_equal(neo::mac::mac_window_title_text(c.device_name, 59.94, true),
+                c.expected_fps, tag + "title with FPS on");
+    check_equal(neo::mac::mac_window_title_text(c.device_name, 59.94, false),
+                c.expected_base, tag + "title with FPS off (59.94)");
+    check_equal(neo::mac::mac_emulation_active_text(c.device_name),
+                c.expected_active, tag + "emulation active text");
+  }
+  check_equal(neo::mac::mac_window_title_base(""), "Emulator",
+              "empty device name fallback");
 }
 
 // The tests of the throttle of the updates.
@@ -142,7 +169,9 @@ void fixture_real_clock() {
   neo::mac::MacFpsTitleMeter meter;
   const std::uint64_t start = now_us();
   meter.reset(start);
-  std::printf("fixture: title base = %s\n", neo::mac::mac_window_title_base());
+  const std::string fixture_device = "SHARP X1turbo";
+  std::printf("fixture: title base = %s\n",
+              neo::mac::mac_window_title_base(fixture_device).c_str());
   std::printf("fixture: update interval = %llu us\n",
               static_cast<unsigned long long>(meter.update_interval_us()));
   const std::uint64_t frame_period_us = 16667;
@@ -155,7 +184,8 @@ void fixture_real_clock() {
       ++updates;
       std::printf("fixture: update %d at %.3f s: %s (measured %.2f fps)\n", updates,
                   static_cast<double>(now_us() - start) / 1000000.0,
-                  neo::mac::mac_window_title_text(meter.fps(), true).c_str(), meter.fps());
+                  neo::mac::mac_window_title_text(fixture_device, meter.fps(), true).c_str(),
+                  meter.fps());
     }
   }
   std::printf("fixture: updates = %d\n", updates);

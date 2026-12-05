@@ -250,6 +250,10 @@ class MacShell {
   // chain is initialized.
   ISurfacePort* active_surface() const;
 
+  // The human-readable device name of the running machine (DEVICE_NAME from
+  // the core VM), or empty before the VM is created.
+  std::string machine_device_name() const;
+
   // The path the frames are presented on.
   PresentationPath active_path() const;
 

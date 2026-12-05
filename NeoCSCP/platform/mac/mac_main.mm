@@ -198,13 +198,36 @@ std::uint64_t mac_steady_now_us() {
       std::chrono::duration_cast<std::chrono::microseconds>(since).count());
 }
 
+// Resolves the running machine's DEVICE_NAME from the initialized shell/VM,
+// falling back to the app bundle's CFBundleDisplayName / CFBundleName (which
+// mac_app_bundle.py populates from the same DEVICE_NAME derivation chain).
+std::string mac_resolved_device_name(const MacHostState* state) {
+  if (state != nullptr && state->shell != nullptr) {
+    std::string name = state->shell->machine_device_name();
+    if (!name.empty()) return name;
+  }
+  NSBundle* main_bundle = [NSBundle mainBundle];
+  if (main_bundle != nil) {
+    NSString* display = [main_bundle objectForInfoDictionaryKey:@"CFBundleDisplayName"];
+    if ([display isKindOfClass:[NSString class]] && display.length > 0) {
+      return std::string([display UTF8String]);
+    }
+    NSString* bundle_name = [main_bundle objectForInfoDictionaryKey:@"CFBundleName"];
+    if ([bundle_name isKindOfClass:[NSString class]] && bundle_name.length > 0) {
+      return std::string([bundle_name UTF8String]);
+    }
+  }
+  return {};
+}
+
 // The text of the title of the window: the base form, with the measured
 // frame rate appended while the FPS display is on.
 std::string mac_window_title_text_of(MacHostState* state) {
+  const std::string device_name = mac_resolved_device_name(state);
   if (state == nullptr || !state->fps_meter.has_fps()) {
-    return std::string(neo::mac::mac_window_title_base());
+    return neo::mac::mac_window_title_base(device_name);
   }
-  return neo::mac::mac_window_title_text(state->fps_meter.fps(), state->show_fps);
+  return neo::mac::mac_window_title_text(device_name, state->fps_meter.fps(), state->show_fps);
 }
 
 // Writes the title of the window and returns the title the window holds
@@ -567,9 +590,15 @@ Status MacSleepInhibitor::set_enabled(bool enabled) {
     return {Status::Unavailable, "IOKit has no IOPMAssertionCreateWithName"};
   }
   std::uint32_t created = 0;
+  const std::string activity_text =
+      assertion_name_.empty() ? mac_emulation_active_text("") : assertion_name_;
+  CFStringRef cf_activity = CFStringCreateWithCString(
+      kCFAllocatorDefault, activity_text.c_str(), kCFStringEncodingUTF8);
   const std::int32_t result = create(
       CFSTR("PreventUserIdleDisplaySleep"), kIOPMAssertionLevelOnValue,
-      CFSTR("X1 turbo Emulator emulation active"), &created);
+      cf_activity != nullptr ? cf_activity : CFSTR("Emulator emulation active"),
+      &created);
+  if (cf_activity != nullptr) CFRelease(cf_activity);
   if (result != 0 || created == 0) {
     return {Status::Unavailable,
             "IOPMAssertionCreateWithName failed: " + std::to_string(result)};
@@ -999,6 +1028,8 @@ Result<std::unique_ptr<MacMainHost>> MacMainHost::create(const MacShellOptions& 
 Status MacMainHost::initialize() {
   const Status init = impl_->state.shell->initialize();
   if (!init.ok()) return init;
+  impl_->sleep_inhibitor.set_assertion_name(
+      mac_emulation_active_text(mac_resolved_device_name(&impl_->state)));
   impl_->state.shell->set_sleep_inhibit_handler([this](bool enabled) {
     return impl_->sleep_inhibitor.set_enabled(enabled);
   });
