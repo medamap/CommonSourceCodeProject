@@ -184,7 +184,11 @@ MacAssetsCheck mac_assets_check(const std::string& home,
     result.ok = true;
     return result;
   }
-  if (!known && mac_assets_home_has_rom_file(home)) {
+  // TEM-0245: a machine whose derived required set is empty misses nothing
+  // the app knows of: there is no file name to guide with, so there is no
+  // guidance that could stop the startup.  The machine starts, and how the
+  // core treats the files it cannot read is the core's own business.
+  if (!known) {
     result.ok = true;
     return result;
   }
@@ -192,11 +196,9 @@ MacAssetsCheck mac_assets_check(const std::string& home,
   // The guidance is drawn by the home folder wizard of the app's own GUI
   // (TEM-0241): the user places the ROM/FONT files they dumped from the
   // machine they own into the home folder.
-  result.missing_files = known ? missing : std::vector<std::string>();
-  result.guidance = fill_token(
-      known ? mac_ui_string("wizard.missing.info", locale)
-            : mac_ui_string("wizard.missing.generic", locale),
-      "{machine}", machine);
+  result.missing_files = missing;
+  result.guidance = fill_token(mac_ui_string("wizard.missing.info", locale),
+                               "{machine}", machine);
   result.error = "the required ROM/FONT files are missing";
   return result;
 }

@@ -37,7 +37,9 @@ namespace neo::mac {
 //   MissingRom the guidance for the ROM/FONT files the machine still needs
 //              (the user places the files they dumped from the machine they
 //              own; the compatible ROM/FONT download is not offered, it is
-//              disabled since TEM-0240);
+//              disabled since TEM-0240).  The guidance never ends the
+//              application: the stage has a "Continue" row (TEM-0245), the
+//              user closes the wizard with it and the startup continues.
 //   Failed     the failure notice.
 //
 // The keys: the cursor keys move the selection, Enter decides, a double
@@ -508,6 +510,10 @@ class MacHomeWizard {
         }
         rows.push_back(Row{RowKind::OpenInFinder, "", chosen_path_});
         rows.push_back(Row{RowKind::CheckAgain, "", ""});
+        // TEM-0245: the way forward.  The guidance names the files the
+        // machine still needs, but it never ends the application: the user
+        // closes the wizard with "Continue" and the startup continues.
+        rows.push_back(Row{RowKind::Continue, "", ""});
         rows.push_back(Row{RowKind::Quit, "", ""});
         set_rows(rows);
         break;

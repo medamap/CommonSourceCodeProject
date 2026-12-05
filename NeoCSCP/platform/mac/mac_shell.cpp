@@ -2136,6 +2136,20 @@ std::string home_fill_token(std::string text, const std::string& token,
   return text;
 }
 
+// TEM-0245: the log of the guidance.  The line names the files the machine
+// still needs, so the guidance is observable outside the GUI as well (the
+// prefix "required files are missing" is the line the checks of TEM-0246
+// read).
+void log_missing_assets(const MacAssetsCheck& check) {
+  std::string names;
+  for (const std::string& file : check.missing_files) {
+    if (!names.empty()) names += " ";
+    names += file;
+  }
+  std::fprintf(stderr, "mac_shell: required files are missing: %s%s%s\n",
+               check.error.c_str(), names.empty() ? "" : ": ", names.c_str());
+}
+
 }  // namespace
 
 void MacShell::set_home_wizard_context(const HomeWizardContext& context) {
@@ -2252,10 +2266,12 @@ void MacShell::check_home_assets(const std::string& home) {
   if (home.empty()) return;
   const MacAssetsCheck check = mac_assets_check(home, home_machine_name(), ui_locale_);
   if (check.ok) return;
-  std::fprintf(stderr, "mac_shell: required files are missing: %s\n",
-               check.error.c_str());
+  log_missing_assets(check);
   // The guidance is drawn by the wizard: the user places the ROM/FONT files
   // they dumped from the machine they own into the home folder.
+  // TEM-0245: the guidance never ends the application: the stage
+  // MissingRom has a "Continue" row, so the user closes the wizard and the
+  // startup continues.
   if (!home_wizard_.is_open()) home_wizard_.open(home);
   refresh_home_wizard_title();
   home_wizard_.set_chosen_path(home);
@@ -2281,8 +2297,11 @@ void MacShell::apply_home_choice(const std::string& home) {
   home_folder_ = home;
   home_wizard_.set_chosen_path(home);
   // The files of the machine: the guidance when they are still missing.
+  // TEM-0245: the guidance names the files and the startup continues (the
+  // wizard has a "Continue" row); it never ends the application.
   const MacAssetsCheck check = mac_assets_check(home, home_machine_name(), ui_locale_);
   if (!check.ok) {
+    log_missing_assets(check);
     home_wizard_.set_missing_files(check.missing_files);
     home_wizard_.set_stage(MacHomeWizard::Stage::MissingRom, check.guidance);
     mark_visual_dirty();

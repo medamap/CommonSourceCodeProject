@@ -193,10 +193,14 @@ int main() {
   assert(notices.rows()[0].kind == MacHomeWizard::RowKind::OpenInFinder);
   assert(notices.rows()[1].kind == MacHomeWizard::RowKind::Continue);
   notices.set_stage(MacHomeWizard::Stage::MissingRom, "the ROM files are missing");
-  assert(notices.rows().size() == 3);
+  // TEM-0245: the guidance has a way forward: the user closes it with
+  // "Continue" and the startup continues (the application is never ended
+  // over the missing files).
+  assert(notices.rows().size() == 4);
   assert(notices.rows()[0].kind == MacHomeWizard::RowKind::OpenInFinder);
   assert(notices.rows()[1].kind == MacHomeWizard::RowKind::CheckAgain);
-  assert(notices.rows()[2].kind == MacHomeWizard::RowKind::Quit);
+  assert(notices.rows()[2].kind == MacHomeWizard::RowKind::Continue);
+  assert(notices.rows()[3].kind == MacHomeWizard::RowKind::Quit);
   notices.set_stage(MacHomeWizard::Stage::Failed, "the folder is not writable");
   assert(notices.rows().size() == 2);
   assert(notices.rows()[0].kind == MacHomeWizard::RowKind::Retry);

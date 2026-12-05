@@ -74,7 +74,7 @@ const UiString kUiStrings[] = {
      "{machine} needs a ROM.\n\nPut the ROM/FONT files you dumped from "
      "your own {machine} into {folder} and start again.",
      "{machine} の ROM が必要です。\n\n"
-     "自分が 가진実機から吸い出した ROM/FONT ファイルを {folder} に"
+     "自分が所有する実機から吸い出した ROM/FONT ファイルを {folder} に"
      "入れて、もう一度起動してください。"},
     {"assets.need.ok", "OK", "OK"},
     // TEM-0241: the home folder wizard of the app's own GUI.  These texts

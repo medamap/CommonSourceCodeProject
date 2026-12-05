@@ -15,9 +15,15 @@ namespace neo::mac {
 //
 // The required set is per machine: the file names come from the generated
 // table of mac_home_assets_roms.hpp, which the derivation tool builds from
-// the file names each machine's own core reads.  A machine whose set the
-// derivation could not establish is named in the guidance without any file
-// name.
+// the file names each machine's own core reads.  TEM-0245: a machine whose
+// derived set is empty misses nothing the app knows of, so the check is
+// `ok` for it and the startup continues (no guidance can stop it).
+//
+// TEM-0245: the check never ends the application.  The guidance it answers
+// with is drawn by the home folder wizard (the stage `MissingRom`), and that
+// stage has a "Continue" row: the user closes the guidance and the startup
+// continues.  How the core treats the files it cannot read is the core's
+// own behaviour.
 //
 // TEM-0240: the compatible ROM/FONT download is not public any more.  The
 // app no longer offers it and no longer runs the home-assets tool; the tool
@@ -30,7 +36,7 @@ namespace neo::mac {
 // is disabled.
 struct MacAssetsCheck {
   // True when the machine finds the files it needs (or when the check was
-  // skipped by the seam).
+  // skipped by the seam, or when the derived set of the machine is empty).
   bool ok = false;
   // True when the file names of the machine are known.
   bool known = false;
