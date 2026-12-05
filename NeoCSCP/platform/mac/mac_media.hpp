@@ -20,6 +20,7 @@
 #include "neo/types.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,6 +29,30 @@
 #include <vector>
 
 namespace neo::mac {
+
+// ---------------------------------------------------------------------------
+// TEM-0250: the initial folder of the media picker of a media kind
+// ---------------------------------------------------------------------------
+
+// The name of the folder of a media kind in the home tree.  The name of the
+// kind IS the name of the folder (the original names the folder of a media
+// kind after the kind itself: "DISK" / "HDD" / "CD" / "QD" / "TAPE" / "CART" /
+// "BUBBLE" / "BIN" -- see the addPath of selectDialog in
+// src/Android/android_main.cpp).  There is no conversion table and no
+// machine name in the decision.  nullptr is returned for a kind that has no
+// folder of its own (the laser disc: the original has no laser disc picker).
+const char* mac_media_kind_folder_name(media::MediaKind kind);
+
+// The directory the picker of a media kind opens on:
+//   * the place the user left this kind (`remembered_directory`), when it is
+//     still a directory -- the picker of a kind reopens there;
+//   * otherwise the folder of the kind in the home (`home_directory`), when
+//     it exists -- the first open of a kind is on the folder of the kind;
+//   * otherwise the home itself;
+//   * otherwise the empty string (the picker still opens).
+std::string mac_media_initial_directory_for_kind(
+    const std::string& home_directory, const std::string& remembered_directory,
+    media::MediaKind kind, const std::function<bool(const std::string&)>& is_directory);
 
 // ---------------------------------------------------------------------------
 // Media access / loading indicator source (VM -> icon green/red illumination)
@@ -146,8 +171,14 @@ struct MacMediaEvent {
 // ---------------------------------------------------------------------------
 
 struct MacMediaOptions {
-  // Initial directory shown by the in-canvas MediaFilePicker.
+  // Initial directory shown by the in-canvas MediaFilePicker.  It is the
+  // fallback that is used when the home folder is unknown.
   std::string initial_directory;
+  // TEM-0250: the home folder of the machine.  The picker of a media kind
+  // opens on the subfolder of the home that carries the name of the kind
+  // (DISK / HDD / CD / QD / TAPE / CART / BUBBLE / BIN); the home itself is
+  // the fallback when the folder of the kind does not exist.
+  std::string home_directory;
   // Optional root directory limit for PosixFileSystemPort (when filesystem is null).
   std::string root_directory_limit;
   // Optional injected filesystem port (defaults to PosixFileSystemPort).
@@ -206,6 +237,14 @@ class MacMediaController final : public IMacIconActionTarget,
   Status close_media(media::MediaKind kind, std::uint32_t slot);
   std::vector<media::MediaManager::DropOutcome> accept_drop(
       const std::vector<std::string>& paths);
+
+  // TEM-0250: the directory the picker of a media kind opens on.  It is the
+  // folder of the home that carries the name of the kind (DISK / HDD / CD /
+  // QD / TAPE / CART / BUBBLE / BIN); the home itself is the fallback when
+  // the folder of the kind does not exist (the picker always opens).
+  std::string initial_directory_for_kind(media::MediaKind kind) const;
+  // The home folder the per-kind folders live in ("" when it is unknown).
+  const std::string& home_directory() const { return home_directory_; }
 
   // Explicit loading indicator control (combined with IMediaActivitySource).
   Status set_slot_loading(media::MediaKind kind, std::uint32_t slot,
@@ -282,6 +321,9 @@ class MacMediaController final : public IMacIconActionTarget,
                     std::uint32_t bank,
                     const std::string& path,
                     const std::string& detail);
+  // TEM-0250: true when `path` is a directory (the filesystem port of the
+  // picker is used when it is available).
+  bool path_is_directory(const std::string& path) const;
 
   std::unique_ptr<media::MediaManager> manager_;
   media::IMediaPort* port_ = nullptr;
@@ -294,6 +336,12 @@ class MacMediaController final : public IMacIconActionTarget,
   std::uint8_t pending_blank_floppy_type_ = 0;
   std::optional<MacBlankHardDiskGeometry> pending_blank_hard_disk_;
   std::string current_directory_;
+  // TEM-0250: the home folder and the last directory of every media kind
+  // (the picker of a kind reopens on the folder of the kind, and on the
+  // place the user left the kind after that).
+  std::string home_directory_;
+  std::map<media::MediaKind, std::string> kind_directories_;
+  std::shared_ptr<const gui::IFileSystemPort> filesystem_;
   mutable Rect viewport_{};
   std::map<SlotKey, MediaAccessState> loading_overrides_;
   std::vector<MacMediaEvent> history_;

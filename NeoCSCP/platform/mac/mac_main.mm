@@ -1235,13 +1235,16 @@ Status MacMainHost::initialize() {
       MacMediaOptions media_options;
       const std::string& home = impl_->state.shell->home_folder();
       if (!home.empty()) {
-        // The floppy picker opens on the home's DISK folder
-        // (TEM-0155); the user can navigate elsewhere from there.
-        const std::string disk =
-            (home.back() == '/' ? home.substr(0, home.size() - 1) : home) + "/DISK";
+        // TEM-0250: the picker of a media kind opens on the folder of the
+        // home that carries the name of the kind (DISK / HDD / CD / QD /
+        // TAPE / CART / BUBBLE / BIN), the way the original names the
+        // folders after the media kinds (src/Android/android_main.cpp).
+        // The controller computes the folder of the kind of the slot; the
+        // home itself is the fallback when the folder does not exist.
+        media_options.home_directory = home;
         std::error_code ec;
-        if (std::filesystem::is_directory(disk, ec)) {
-          media_options.initial_directory = disk;
+        if (std::filesystem::is_directory(home, ec)) {
+          media_options.initial_directory = home;
         }
       }
       const Status media_ok = impl_->state.shell->enable_media(
@@ -2212,6 +2215,19 @@ int main(int argc, char** argv) {
         // The wizard is pending: the shell opens it in its GUI overlay. The
         // provisional home keeps the machine alive while the wizard is open.
         home = neo::mac::mac_home_documents_default(user_home, machine);
+      }
+    } else {
+      // TEM-0250: the home carries one folder per media kind (DISK / HDD /
+      // CD / QD / TAPE / CART / BUBBLE / BIN); the picker of a kind opens on
+      // the folder of its kind.  The tree of a home that was created by an
+      // older version is completed here (only the folders that are missing
+      // are created).  A failure is not fatal: the picker of a kind falls
+      // back to the home itself.
+      std::string error;
+      if (!neo::mac::mac_home_ensure_tree(home, &error)) {
+        std::fprintf(stderr,
+                     "mac_main: the home tree could not be completed: %s\n",
+                     error.c_str());
       }
     }
     setenv("NEO_CSCP_X1_ROM_HOME", home.c_str(), 1);

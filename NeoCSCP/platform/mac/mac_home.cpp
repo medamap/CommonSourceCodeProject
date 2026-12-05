@@ -205,8 +205,13 @@ bool mac_home_ensure_tree(const std::string& home, std::string* error) {
   // so only the media folders are created here.  The
   // CommonSourceCodeProject folder of the old layout is not created any
   // more.
+  // TEM-0250: the home carries one folder per media kind, and the names of
+  // the folders are the names of the media kinds themselves (the way the
+  // original names them in src/Android/android_main.cpp: "DISK" / "HDD" /
+  // "CD" / "QD" / "TAPE" / "CART" / "BUBBLE" / "BIN").  The picker of a
+  // media kind opens on the folder of its kind.
   static const char* const kSubdirs[] = {
-      "DISK", "CART", "TAPE", "CD",
+      "DISK", "HDD", "CD", "QD", "TAPE", "CART", "BUBBLE", "BIN",
   };
   std::error_code ec;
   std::filesystem::create_directories(home, ec);

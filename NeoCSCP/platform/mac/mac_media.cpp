@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 // Kept as an included implementation unit so the reusable dialog remains
@@ -195,6 +198,51 @@ std::optional<MacBlankHardDiskCommand> parse_blank_hard_disk_menu_command(
   return std::nullopt;
 }
 
+// TEM-0250: the name of the folder of a media kind in the home tree.  The
+// names are the names of the media kinds of the original (the original
+// names the folder of a media kind after the kind itself: "DISK" / "HDD" /
+// "CD" / "QD" / "TAPE" / "CART" / "BUBBLE" / "BIN" -- see the addPath of
+// selectDialog in src/Android/android_main.cpp).  There is no conversion
+// table: the name of the kind IS the name of the folder.
+const char* mac_media_kind_folder_name(media::MediaKind kind) {
+  switch (kind) {
+    case media::MediaKind::Floppy: return "DISK";
+    case media::MediaKind::HardDisk: return "HDD";
+    case media::MediaKind::CompactDisc: return "CD";
+    case media::MediaKind::Cartridge: return "CART";
+    case media::MediaKind::QuickDisk: return "QD";
+    case media::MediaKind::Tape: return "TAPE";
+    case media::MediaKind::Bubble: return "BUBBLE";
+    case media::MediaKind::MemoryCard: return "BIN";
+    // The original has no laser disc picker and therefore no folder of its
+    // own: the laser disc picker falls back to the home itself.
+    case media::MediaKind::LaserDisc: return nullptr;
+  }
+  return nullptr;
+}
+
+std::string mac_media_initial_directory_for_kind(
+    const std::string& home_directory, const std::string& remembered_directory,
+    media::MediaKind kind, const std::function<bool(const std::string&)>& is_directory) {
+  // The place the user left this kind is remembered: the picker of the kind
+  // reopens there (the first open of a kind is on the folder of the kind).
+  if (!remembered_directory.empty() && is_directory &&
+      is_directory(remembered_directory)) {
+    return remembered_directory;
+  }
+  const char* const folder = mac_media_kind_folder_name(kind);
+  if (folder != nullptr && !home_directory.empty()) {
+    const std::string path = home_directory + "/" + folder;
+    if (is_directory && is_directory(path)) return path;
+  }
+  // The folder of the kind does not exist (a home of an older layout): the
+  // picker opens on the home itself; the picker always opens.
+  if (!home_directory.empty() && is_directory && is_directory(home_directory)) {
+    return home_directory;
+  }
+  return std::string();
+}
+
 std::optional<media::MediaKind> media_kind_from_icon(gui::MediaIconKind icon_kind) {
   switch (icon_kind) {
     case gui::MediaIconKind::Floppy: return media::MediaKind::Floppy;
@@ -224,8 +272,16 @@ MacMediaController::MacMediaController(
       external_picker_(options.external_picker),
       downstream_icon_target_(options.downstream_icon_target),
       picker_(fs),
-      create_dialog_(std::move(fs)),
-      current_directory_(options.initial_directory) {}
+      create_dialog_(fs),
+      current_directory_(options.initial_directory),
+      home_directory_(options.home_directory),
+      filesystem_(std::move(fs)) {
+  // TEM-0250: a trailing slash would make the path of the folder of a kind
+  // carry a double slash; the home is stored without it.
+  while (home_directory_.size() > 1 && home_directory_.back() == '/') {
+    home_directory_.pop_back();
+  }
+}
 
 Result<std::unique_ptr<MacMediaController>> MacMediaController::create(
     media::MediaMachineProfile profile,
@@ -287,6 +343,29 @@ void MacMediaController::record_event(MacMediaEvent::Kind event_kind,
   history_.push_back(std::move(ev));
 }
 
+bool MacMediaController::path_is_directory(const std::string& path) const {
+  if (path.empty()) return false;
+  if (filesystem_ != nullptr) return filesystem_->is_directory(path);
+  std::error_code ec;
+  return std::filesystem::is_directory(path, ec);
+}
+
+std::string MacMediaController::initial_directory_for_kind(media::MediaKind kind) const {
+  // TEM-0250: the picker of a media kind opens on the folder of the home
+  // that carries the name of the kind (DISK / HDD / CD / QD / TAPE / CART /
+  // BUBBLE / BIN).  The name of the kind IS the name of the folder; there is
+  // no conversion table and no machine name in the decision.
+  if (home_directory_.empty()) return current_directory_;
+  const auto last = kind_directories_.find(kind);
+  const std::string remembered =
+      last == kind_directories_.end() ? std::string() : last->second;
+  const std::string resolved = mac_media_initial_directory_for_kind(
+      home_directory_, remembered, kind,
+      [this](const std::string& path) { return path_is_directory(path); });
+  if (!resolved.empty()) return resolved;
+  return current_directory_;
+}
+
 Status MacMediaController::open_media(media::MediaKind kind, std::uint32_t slot,
                                       const std::string& path, std::uint32_t bank) {
   if (port_ == nullptr) {
@@ -302,7 +381,12 @@ Status MacMediaController::open_media(media::MediaKind kind, std::uint32_t slot,
   }
   last_error_.clear();
   const std::string parent = parent_dir_of_file(path);
-  if (!parent.empty()) current_directory_ = parent;
+  if (!parent.empty()) {
+    current_directory_ = parent;
+    // TEM-0250: the place the file of this kind was taken from is the place
+    // the picker of this kind reopens on.
+    kind_directories_[kind] = parent;
+  }
   record_event(MacMediaEvent::Kind::MediaOpened, kind, slot, bank, path, "mounted");
   sync_icons();
   return Status{};
@@ -413,7 +497,7 @@ Status MacMediaController::request_open_for_slot(media::MediaKind kind, std::uin
   req.kind = kind;
   req.slot = slot;
   req.title = desc.label + " #" + std::to_string(slot);
-  req.initial_directory = current_directory_;
+  req.initial_directory = initial_directory_for_kind(kind);
   req.allowed_extensions = manager_->profile().extensions_for(kind, desc);
   req.recent_paths = manager_->recent_items(kind, slot);
   req.slot_occupied = st.value->occupied;
@@ -425,6 +509,15 @@ Status MacMediaController::request_open_for_slot(media::MediaKind kind, std::uin
   record_event(MacMediaEvent::Kind::PickerOpened, kind, slot, req.initial_bank,
                req.initial_directory,
                external_picker_ != nullptr ? "external_picker" : "in_canvas_picker");
+
+  // TEM-0250: the folder the picker opens on is written to the log of the
+  // app: it is the folder of the home that carries the name of the kind.
+  {
+    const char* const folder = mac_media_kind_folder_name(kind);
+    std::fprintf(stderr, "media picker: kind=%s slot=%u directory=%s\n",
+                 folder != nullptr ? folder : "LASER_DISC", slot,
+                 req.initial_directory.c_str());
+  }
 
   if (external_picker_ != nullptr) {
     const auto picked = external_picker_->pick_media(req);
@@ -487,7 +580,7 @@ Status MacMediaController::request_create_blank_floppy(std::uint32_t slot,
   request.kind = media::MediaKind::Floppy;
   request.slot = slot;
   request.title = "Create Blank Floppy Disk";
-  request.initial_directory = current_directory_;
+  request.initial_directory = initial_directory_for_kind(media::MediaKind::Floppy);
   request.default_filename = d88_type == 0x20u ? "blank-2hd.d88"
                              : d88_type == 0x10u ? "blank-2dd.d88"
                                                  : "blank-2d.d88";
@@ -518,7 +611,7 @@ Status MacMediaController::request_create_blank_hard_disk(
   request.kind = media::MediaKind::HardDisk;
   request.slot = command.slot;
   request.title = "Create Blank Hard Disk";
-  request.initial_directory = current_directory_;
+  request.initial_directory = initial_directory_for_kind(media::MediaKind::HardDisk);
   request.default_filename = command.default_filename;
   request.default_extension = ".hdi";
   // The current core HDI reader parses its full geometry in the first 256
