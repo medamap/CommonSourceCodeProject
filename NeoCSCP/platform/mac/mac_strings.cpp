@@ -77,6 +77,40 @@ const UiString kUiStrings[] = {
      "自分が 가진実機から吸い出した ROM/FONT ファイルを {folder} に"
      "入れて、もう一度起動してください。"},
     {"assets.need.ok", "OK", "OK"},
+    // TEM-0241: the home folder wizard of the app's own GUI.  These texts
+    // are drawn into the overlay of the canvas, so their Japanese is kana
+    // only (the atlas of the menu font carries no kanji).
+    {"wizard.title", "Home folder: {machine}", "ホームフォルダ: {machine}"},
+    {"wizard.legend",
+     "Arrow keys: choose | Enter: decide | Double-click: decide | Esc: cancel",
+     "カーソルキー: せんたく   Enter: けってい   "
+     "ダブルクリック: けってい   Esc: キャンセル"},
+    {"wizard.list.use_current", "Use this folder", "このフォルダをつかう"},
+    {"wizard.list.documents", "Documents folder", "ドキュメントフォルダ"},
+    {"wizard.list.app_support", "Application Support folder",
+     "Application Support フォルダ"},
+    {"wizard.list.parent", "Parent folder", "おやのフォルダ"},
+    {"wizard.list.custom_path", "Type another path", "べつのパスを うちゅうする"},
+    {"wizard.list.use_path", "Use the typed path", "うちゅうしたパスをつかう"},
+    {"wizard.list.back", "Choose another folder", "べつのフォルダを えらぶ"},
+    {"wizard.list.open", "Open in Finder", "Finderでひらく"},
+    {"wizard.list.continue", "Continue", "つづける"},
+    {"wizard.list.check_again", "Check again", "もういちど しらべる"},
+    {"wizard.list.retry", "Try again", "もういちど"},
+    {"wizard.list.quit", "Quit", "おわる"},
+    {"wizard.missing.info",
+     "The ROM/FONT files of {machine} are missing. Put the files you "
+     "dumped from your own {machine} into this folder.",
+     "{machine} の ROM/FONT ファイルが ありません。 自分の {machine} から "
+     "吸い出した ファイルを このフォルダに いれてください。"},
+    {"wizard.missing.generic",
+     "{machine} needs a ROM. Put the ROM/FONT files you dumped from your "
+     "own {machine} into this folder.",
+     "{machine} の ROM が ひつようです。 自分の {machine} から 吸い出した "
+     "ROM/FONT ファイルを このフォルダに いれてください。"},
+    {"wizard.done.message",
+     "The home folder is set. The machine starts from it.",
+     "ホームフォルダを けっていしました。 マシンは このフォルダから はじまります。"},
 };
 
 // The Japanese labels of the menu, keyed by the English label.

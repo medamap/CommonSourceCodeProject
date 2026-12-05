@@ -42,6 +42,7 @@
 #include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
+#include <mach-o/dyld.h>
 #include <memory>
 #include <set>
 #include <thread>
@@ -1271,20 +1272,36 @@ Status MacMainHost::initialize() {
   MacMainHost* raw_host = this;
   MacShell* raw_shell = impl_->state.shell.get();
   if (impl_->router) {
+    // TEM-0241: the home folder wizard is a modal of the canvas too.  It
+    // comes first: it asks for the home folder before the machine runs.
     impl_->router->set_modal_handlers(
-        [raw_shell]() { return raw_shell->quit_confirmation_open(); },
+        [raw_shell]() {
+          return raw_shell->home_wizard_open() || raw_shell->quit_confirmation_open();
+        },
         [raw_shell](const MacHostKeyEvent& event) {
+          if (raw_shell->home_wizard_open()) {
+            return raw_shell->handle_home_wizard_key(event);
+          }
           return raw_shell->handle_quit_confirmation_key(event);
         },
         [raw_shell](const MacPointerEvent& event) {
+          if (raw_shell->home_wizard_open()) {
+            return raw_shell->handle_home_wizard_pointer(event);
+          }
           return raw_shell->handle_quit_confirmation_pointer(event);
         },
         [raw_shell](const MacScrollIntent& intent) {
+          if (raw_shell->home_wizard_open()) {
+            return raw_shell->handle_home_wizard_scroll(intent);
+          }
           return raw_shell->handle_quit_confirmation_scroll(intent);
         });
   }
   if (MacControlController* control = raw_shell->control()) {
     control->set_ui_key_handler([raw_shell](const MacHostKeyEvent& event) {
+      if (raw_shell->home_wizard_open()) {
+        return raw_shell->handle_home_wizard_key(event);
+      }
       return raw_shell->handle_quit_confirmation_key(event);
     });
   }
@@ -2059,6 +2076,19 @@ Status MacMainHost::sync_media_events() {
 } // namespace neo::mac
 
 #if !defined(NEO_MAC_MAIN_NO_ENTRY)
+namespace {
+
+// The path of the running executable (the restart after the home folder
+// was chosen, TEM-0241).
+std::string mac_main_executable_path() {
+  char buffer[1024];
+  std::uint32_t size = sizeof(buffer);
+  if (_NSGetExecutablePath(buffer, &size) != 0) return std::string();
+  return std::string(buffer);
+}
+
+}  // namespace
+
 // The entry point of the Mac version.
 //
 // The entry point only wires the modules of the port together: it reads the
@@ -2118,11 +2148,13 @@ int main(int argc, char** argv) {
   if (options.dialog_threshold_headless_overridden && options.mailbox_dir.empty()) {
     std::fprintf(stderr, "mac_main: --dialog-threshold requires --mailbox-dir\n"); return 2;
   }
-  // Home folder resolution (TEM-0155). The launcher passes
+  // Home folder resolution (TEM-0155, TEM-0241). The launcher passes
   // --home-ini; when the ini records a home that still exists it
-  // is used as-is, otherwise the first-run wizard asks. Until a
-  // home is chosen nothing else starts (the screen stays dark);
-  // cancelling the wizard quits.
+  // is used as-is, otherwise the first-run wizard asks. The wizard is the
+  // app's own GUI now: it is drawn into the overlay of the canvas by the
+  // shell and it is driven by the keys and the pointer of the host. Until a
+  // home is chosen nothing else starts (the screen stays dark); cancelling
+  // the wizard quits.
   std::string resolved_home;
   std::string resolved_machine;
   if (!options.home_ini_path.empty()) {
@@ -2137,59 +2169,92 @@ int main(int argc, char** argv) {
       machine = leaf;
     }
     const std::string user_home = neo::mac::mac_user_home_directory();
+    options.user_home = user_home;
     std::string home;
     if (!neo::mac::mac_home_resolve(options.home_ini_path, &home)) {
-      std::string wizard_error;
-      // The wizard runs before the shell exists, so its locale is
-      // resolved from the system language (TEM-0156).
-      const std::string wizard_locale = neo::mac::mac_resolve_ui_locale(
-          neo::mac::mac_system_preferred_language(), "system");
-      if (!neo::mac::mac_home_run_wizard(options.home_ini_path, machine,
-                                         neo::mac::mac_main_bundle_path(),
-                                         user_home, wizard_locale, &home,
-                                         &wizard_error)) {
-        std::fprintf(stderr, "mac_main: no home folder was chosen: %s\n",
-                     wizard_error.c_str());
+      // The verification seam of the wizard (the headless path): the choice
+      // of the seam is applied here, before the VM is created, so the machine
+      // starts with the home the seam names.  Without the seam the wizard
+      // opens in the GUI overlay of the shell.
+      const char* scripted_env = std::getenv("NEO_CSCP_HOME_CHOICE");
+      const std::string scripted = scripted_env != nullptr ? scripted_env : "";
+      if (scripted == "cancel") {
+        std::fprintf(stderr,
+                     "mac_main: no home folder was chosen: the wizard was cancelled\n");
         return 0;
+      }
+      bool applied = false;
+      if (scripted == "documents") {
+        home = neo::mac::mac_home_documents_default(user_home, machine);
+        applied = true;
+      } else if (scripted == "appsupport") {
+        home = neo::mac::mac_home_appsupport_default(user_home, machine);
+        applied = true;
+      } else if (scripted.rfind("custom:", 0) == 0 && scripted.size() > 7) {
+        home = scripted.substr(7);
+        applied = true;
+      } else if (!scripted.empty()) {
+        std::fprintf(stderr, "mac_main: unknown NEO_CSCP_HOME_CHOICE: %s\n",
+                     scripted.c_str());
+        return 0;
+      }
+      if (applied) {
+        std::string error;
+        if (!neo::mac::mac_home_ensure_tree(home, &error) ||
+            !neo::mac::mac_home_write_recorded(options.home_ini_path, home,
+                                               &error)) {
+          std::fprintf(stderr,
+                       "mac_main: the home folder could not be prepared: %s\n",
+                       error.c_str());
+          return 0;
+        }
+      } else {
+        // The wizard is pending: the shell opens it in its GUI overlay. The
+        // provisional home keeps the machine alive while the wizard is open.
+        home = neo::mac::mac_home_documents_default(user_home, machine);
       }
     }
     setenv("NEO_CSCP_X1_ROM_HOME", home.c_str(), 1);
     resolved_home = home;
     resolved_machine = machine;
   }
-  // Missing-assets check (TEM-0173, TEM-0240).  With a home known, the
-  // machine needs its own ROM and font files in the home itself (the
-  // same level as the media folders); when some are missing the user is
-  // guided to the files they dumped from the machine they own, and the
-  // app quits here, before any window opens.  The compatible ROM/FONT
-  // download is not offered any more.
-  {
-    std::string assets_home = resolved_home;
-    if (assets_home.empty()) {
-      if (const char* env_home = std::getenv("NEO_CSCP_X1_ROM_HOME");
-          env_home != nullptr && env_home[0] != '\0') {
-        assets_home = env_home;
-      }
-    }
-    if (!assets_home.empty()) {
-      std::string assets_machine = resolved_machine;
-      if (assets_machine.empty()) assets_machine = "x1turbo";
-      const std::string assets_locale = neo::mac::mac_resolve_ui_locale(
-          neo::mac::mac_system_preferred_language(), "system");
-      std::string assets_error;
-      if (!neo::mac::mac_assets_ensure(assets_home, assets_machine,
-                                       assets_locale, &assets_error)) {
-        std::fprintf(stderr, "mac_main: required files are missing: %s\n",
-                     assets_error.c_str());
-        return 0;
-      }
-    }
-  }
+  // The missing-assets check (TEM-0173, TEM-0240, TEM-0241) runs in the
+  // shell now: the guidance for the missing ROM/FONT files is drawn by the
+  // wizard of the app's own GUI, not by a native alert.  The compatible
+  // ROM/FONT download is not offered any more.
   auto host = neo::mac::MacMainHost::create(options, &error);
   if (!host.status.ok() || !host.value.has_value()) {
     std::fprintf(stderr, "mac_main: the host could not be created: %s\n",
                  host.status.detail.c_str());
     return 1;
+  }
+  // TEM-0241: the context of the home folder wizard of the app's own GUI.
+  if (neo::mac::MacShell* shell = (*host.value)->shell()) {
+    neo::mac::MacShell::HomeWizardContext context;
+    context.ini_path = options.home_ini_path;
+    context.machine = resolved_machine;
+    context.user_home = options.user_home;
+    shell->set_home_wizard_context(context);
+    shell->set_home_open_folder_handler([](const std::string& path) {
+      neo::mac::mac_open_folder_in_finder(path);
+    });
+    // The machine starts with the chosen home: the application starts again
+    // after the wizard is done (the headless path keeps running instead).
+    neo::mac::MacMainHost* restart_host = (*host.value).get();
+    const std::string executable = mac_main_executable_path();
+    shell->set_home_restart_handler([restart_host, executable, argv]() {
+      if (const char* restarted = std::getenv("NEO_CSCP_HOME_RESTARTED");
+          restarted != nullptr && restarted[0] != '\0') {
+        return;
+      }
+      if (!restart_host->window_opened()) return;
+      if (executable.empty()) return;
+      setenv("NEO_CSCP_HOME_RESTARTED", "1", 1);
+      execv(executable.c_str(), argv);
+      std::fprintf(stderr,
+                   "mac_main: the application could not start again: %s\n",
+                   executable.c_str());
+    });
   }
   const neo::Status initialized = (*host.value)->initialize();
   if (!initialized.ok()) {

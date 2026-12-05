@@ -1,6 +1,9 @@
 #include "mac_shell.hpp"
 
 #include "mac_cp_observe.hpp"
+#include "mac_home.hpp"
+#include "mac_home_assets.hpp"
+#include "mac_assets_appkit.hpp"
 #include "mac_screenshot.hpp"
 #include "mac_state_grid.hpp"
 #include "mac_process_priority.hpp"
@@ -492,14 +495,21 @@ std::int64_t toast_now_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
 }
 
+// The alignment of a line of text in its box.
+enum class GridTextAlign { Center, Left };
+
 // Appends one line of text to a draw list, centered in its box and
 // shrunk to fit when the text is wider than the box (the way the
 // fit-shrink run of the menu works).  Used for the save-timestamp
 // strips of the STATE thumbnail grid (TEM-0151) and for the
 // toast (TEM-0153).  The glyph scale starts at `max_scale`.
+//
+// The rows of a list are left aligned (TEM-0241): a list of folders reads
+// better from the left than from the centre.
 void append_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
                       TextureKey atlas_key, const std::string& text,
-                      const Rect& box, PackedRgba8 tint, double max_scale) {
+                      const Rect& box, PackedRgba8 tint, double max_scale,
+                      GridTextAlign align = GridTextAlign::Center) {
   if (box.width <= 0 || box.height <= 0 || atlas_key.slot == 0) return;
   const auto codepoints = grid_decode_utf8(text);
   std::int32_t pen_total = 0;
@@ -515,7 +525,9 @@ void append_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
   }
   const auto scaled = [&](double pixels) { return grid_scale_pixels(pixels, scale); };
   const std::int32_t line_height = scaled(font_atlas.line_height());
-  const std::int32_t x0 = box.x + (box.width - scaled(pen_total)) / 2;
+  const std::int32_t x0 = align == GridTextAlign::Left
+                              ? box.x
+                              : box.x + (box.width - scaled(pen_total)) / 2;
   const std::int32_t y0 = box.y + (box.height - line_height) / 2;
   DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
   std::int32_t pen = 0;
@@ -544,6 +556,8 @@ struct MacShell::GuiOverlayState {
   MacMediaController* media = nullptr;
   MacStateController* state = nullptr;
   MacQuitConfirmation* quit_confirmation = nullptr;
+  // TEM-0241: the home folder wizard of the app's own GUI.
+  MacHomeWizard* home_wizard = nullptr;
   const std::string* ui_locale = nullptr;
   std::shared_ptr<const MacFontAtlas> quit_atlas;
   MacScreen* screen = nullptr;
@@ -710,7 +724,9 @@ struct MacShell::GuiOverlayState {
     const bool draw_picker = (media != nullptr && media->picker_open());
     const bool draw_toast = toast.visible(toast_now_ms());
     const bool draw_quit = quit_confirmation != nullptr && quit_confirmation->is_open();
-    if (screen == nullptr || (!draw_menu && !draw_picker && !draw_toast && !draw_quit)) {
+    const bool draw_wizard = home_wizard != nullptr && home_wizard->is_open();
+    if (screen == nullptr ||
+        (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -907,6 +923,71 @@ struct MacShell::GuiOverlayState {
                          PackedRgba8{0xFFFFFFFF}, 1.0);
         append_grid_text(*combined, font_atlas, atlas, footer, layout.footer,
                          PackedRgba8{0xFFFFFFFF}, 0.72);
+      }
+    }
+    if (draw_wizard) {
+      // TEM-0241: the home folder wizard of the app's own GUI.
+      combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
+      const auto layout = MacHomeWizard::layout(viewport);
+      combined->commands.push_back({DrawKind::FillRect, layout.panel, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x20283AFF}, {}});
+      const auto border = [&](const Rect& rect, PackedRgba8 color) {
+        constexpr std::int32_t b = 2;
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y, rect.width, b}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y + rect.height - b, rect.width, b}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y, b, rect.height}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x + rect.width - b, rect.y, b, rect.height}, {}, {}, Sampling::Nearest, color, {}});
+      };
+      border(layout.panel, PackedRgba8{0x9AA9C8FF});
+      combined->commands.push_back({DrawKind::FillRect, layout.path_field, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x101722FF}, {}});
+      border(layout.path_field, PackedRgba8{0x77819AFF});
+      const std::int32_t first = home_wizard->first_visible();
+      const std::int32_t count = static_cast<std::int32_t>(home_wizard->rows().size());
+      const PackedRgba8 selected_fill{0x476A9EFF};
+      const PackedRgba8 idle_fill{0x30384AFF};
+      const PackedRgba8 selected_border{0xFFE082FF};
+      for (std::int32_t index = 0; index < layout.visible_rows; ++index) {
+        const std::int32_t row_index = first + index;
+        if (row_index >= count) break;
+        const Rect row_rect = MacHomeWizard::row_rect(layout, index);
+        const bool is_selected = row_index == home_wizard->selected();
+        combined->commands.push_back({DrawKind::FillRect, row_rect, {}, {},
+                                     Sampling::Nearest,
+                                     is_selected ? selected_fill : idle_fill, {}});
+        if (is_selected) border(row_rect, selected_border);
+      }
+      combined->commands.push_back({DrawKind::FillRect, layout.footer, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x101521E8}, {}});
+      if (has_atlas && overlay_font != nullptr) {
+        const MacFontAtlas& font_atlas = *overlay_font;
+        const double scale = mac_ui_scale_for_viewport(viewport);
+        append_grid_text(*combined, font_atlas, atlas, home_wizard->title(),
+                         layout.title, PackedRgba8{0xFFFFFFFF}, scale);
+        if (!home_wizard->message().empty()) {
+          append_grid_text(*combined, font_atlas, atlas, home_wizard->message(),
+                           layout.message, PackedRgba8{0xC8CED8FF}, 0.8);
+        }
+        append_grid_text(*combined, font_atlas, atlas, home_wizard->path_field_text(),
+                         layout.path_field, PackedRgba8{0x9AD8FFFF}, 0.8,
+                         GridTextAlign::Left);
+        for (std::int32_t index = 0; index < layout.visible_rows; ++index) {
+          const std::int32_t row_index = first + index;
+          if (row_index >= count) break;
+          const std::string& label = home_wizard->rows()[static_cast<std::size_t>(row_index)].label;
+          if (label.empty()) continue;
+          const Rect row_rect = MacHomeWizard::row_rect(layout, index);
+          append_grid_text(*combined, font_atlas, atlas, label, row_rect,
+                           PackedRgba8{0xFFFFFFFF}, 0.9, GridTextAlign::Left);
+        }
+        append_grid_text(*combined, font_atlas, atlas,
+                         mac_ui_string("wizard.legend", ui_locale != nullptr ? *ui_locale : "en"),
+                         layout.footer, PackedRgba8{0xFFFFFFFF}, 0.72);
       }
     }
     if (combined->commands.empty()) {
@@ -1339,6 +1420,16 @@ std::uint64_t MacShell::visual_state_hash() const {
     mix_u64(0x51554954u);
     mix_u64(static_cast<std::uint64_t>(quit_confirmation_.selected()));
   }
+  // TEM-0241: the home folder wizard is drawn into the same surface, so its
+  // state is part of the fingerprint of the presented picture.
+  if (home_wizard_.is_open()) {
+    mix_u64(0x57495A44u);
+    mix_u64(static_cast<std::uint64_t>(home_wizard_.stage()));
+    mix_u64(static_cast<std::uint64_t>(home_wizard_.selected()));
+    mix_str(home_wizard_.message());
+    mix_str(home_wizard_.browse_dir());
+    mix_str(home_wizard_.path_field_text());
+  }
   if (icons_wallpaper_ != nullptr) {
     mix_u64(icons_wallpaper_->layout_generation());
     mix_u64(static_cast<std::uint64_t>(icons_wallpaper_->action_history().size()));
@@ -1706,6 +1797,7 @@ Status MacShell::initialize() {
   gui_overlay_->media = media_.get();
   gui_overlay_->state = state_.get();
   gui_overlay_->quit_confirmation = &quit_confirmation_;
+  gui_overlay_->home_wizard = &home_wizard_;
   gui_overlay_->ui_locale = &ui_locale_;
   if (menu_ == nullptr) {
     auto atlas = MacFontAtlas::build(config_.menu_font_path, mac_menu_locale_charset("ja"),
@@ -1857,6 +1949,23 @@ Status MacShell::initialize() {
 
   init_trace_.push_back(MacInitStep::Render);
   initialized_ = true;
+
+  // TEM-0241: the home folder wizard of the app's own GUI.
+  //
+  // The wizard is the app's own GUI: it is drawn into the overlay of the
+  // canvas and it is driven by the keys and the pointer of the host.  When
+  // the ini does not record a home that is still there, the wizard asks the
+  // user for one; when the home is known, the files of the machine are
+  // checked and the guidance for the missing ROM/FONT files is drawn by the
+  // same wizard.
+  if (!options_.home_ini_path.empty()) {
+    std::string recorded;
+    if (mac_home_resolve(options_.home_ini_path, &recorded)) {
+      check_home_assets(recorded);
+    } else {
+      open_home_wizard();
+    }
+  }
   return Status{};
 }
 
@@ -2012,6 +2121,247 @@ bool MacShell::handle_quit_confirmation_pointer(const MacPointerEvent& event) {
 bool MacShell::handle_quit_confirmation_scroll(const MacScrollIntent& intent) {
   (void)intent;
   return quit_confirmation_.is_open();
+}
+
+// --- TEM-0241: the home folder wizard of the app's own GUI ---------------
+
+namespace {
+
+// Fills the {token} of a UI string.
+std::string home_fill_token(std::string text, const std::string& token,
+                            const std::string& value) {
+  if (const std::size_t at = text.find(token); at != std::string::npos) {
+    text.replace(at, token.size(), value);
+  }
+  return text;
+}
+
+}  // namespace
+
+void MacShell::set_home_wizard_context(const HomeWizardContext& context) {
+  home_context_ = context;
+  home_wizard_.set_row_provider([this]() { return home_wizard_rows(); });
+  home_wizard_.set_label_provider(
+      [this](MacHomeWizard::RowKind kind, const std::string& path) {
+        return home_wizard_label(kind, path);
+      });
+  refresh_home_wizard_title();
+}
+
+// The title of the wizard names the machine.  The locale of the shell is
+// resolved during the initialization path, so the title is refreshed
+// whenever the wizard opens.
+void MacShell::refresh_home_wizard_title() {
+  home_wizard_.set_title(home_fill_token(
+      mac_ui_string("wizard.title", ui_locale_), "{machine}",
+      home_machine_name()));
+}
+
+std::string MacShell::home_machine_name() const {
+  if (!options_.machine.empty()) return options_.machine;
+  const std::string& ini = options_.home_ini_path;
+  const std::size_t slash = ini.find_last_of('/');
+  std::string leaf = slash == std::string::npos ? ini : ini.substr(slash + 1);
+  if (leaf.size() > 4 && leaf.substr(leaf.size() - 4) == ".ini") {
+    leaf = leaf.substr(0, leaf.size() - 4);
+  }
+  if (leaf.empty()) return "x1turbo";
+  return leaf;
+}
+
+std::vector<MacHomeWizard::Row> MacShell::home_wizard_rows() {
+  std::vector<MacHomeWizard::Row> rows;
+  const std::string dir = home_wizard_.browse_dir();
+  rows.push_back({MacHomeWizard::RowKind::UseCurrent, "", dir});
+  rows.push_back({MacHomeWizard::RowKind::Documents, "",
+                  mac_home_documents_default(home_context_.user_home,
+                                            home_context_.machine)});
+  rows.push_back({MacHomeWizard::RowKind::AppSupport, "",
+                  mac_home_appsupport_default(home_context_.user_home,
+                                              home_context_.machine)});
+  rows.push_back({MacHomeWizard::RowKind::CustomPath, "", dir});
+  // The folders inside the browsed folder.
+  std::vector<std::string> names;
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+    if (ec) break;
+    std::error_code entry_ec;
+    if (!entry.is_directory(entry_ec)) continue;
+    names.push_back(entry.path().filename().string());
+  }
+  std::sort(names.begin(), names.end());
+  for (const std::string& name : names) {
+    std::string path = dir;
+    if (!path.empty() && path.back() != '/') path += "/";
+    path += name;
+    rows.push_back({MacHomeWizard::RowKind::Directory, name, path});
+  }
+  return rows;
+}
+
+std::string MacShell::home_wizard_label(MacHomeWizard::RowKind kind,
+                                        const std::string& path) {
+  const std::string& locale = ui_locale_;
+  switch (kind) {
+    case MacHomeWizard::RowKind::None:
+      return std::string();
+    case MacHomeWizard::RowKind::UseCurrent:
+    case MacHomeWizard::RowKind::Accept:
+      return mac_ui_string("wizard.list.use_current", locale);
+    case MacHomeWizard::RowKind::Documents:
+      return mac_ui_string("wizard.list.documents", locale);
+    case MacHomeWizard::RowKind::AppSupport:
+      return mac_ui_string("wizard.list.app_support", locale);
+    case MacHomeWizard::RowKind::Parent:
+      return mac_ui_string("wizard.list.parent", locale);
+    case MacHomeWizard::RowKind::Directory:
+      return path;
+    case MacHomeWizard::RowKind::CustomPath:
+      return mac_ui_string("wizard.list.custom_path", locale);
+    case MacHomeWizard::RowKind::UsePath:
+      return mac_ui_string("wizard.list.use_path", locale);
+    case MacHomeWizard::RowKind::Back:
+      return mac_ui_string("wizard.list.back", locale);
+    case MacHomeWizard::RowKind::OpenInFinder:
+      return mac_ui_string("wizard.list.open", locale);
+    case MacHomeWizard::RowKind::Continue:
+      return mac_ui_string("wizard.list.continue", locale);
+    case MacHomeWizard::RowKind::CheckAgain:
+      return mac_ui_string("wizard.list.check_again", locale);
+    case MacHomeWizard::RowKind::Retry:
+      return mac_ui_string("wizard.list.retry", locale);
+    case MacHomeWizard::RowKind::Quit:
+      return mac_ui_string("wizard.list.quit", locale);
+    case MacHomeWizard::RowKind::File:
+      return path;
+  }
+  return std::string();
+}
+
+void MacShell::open_home_wizard() {
+  const std::string browse = home_context_.user_home.empty()
+                                 ? home_folder_
+                                 : home_context_.user_home;
+  home_before_wizard_ = home_folder_;
+  if (!home_wizard_.open(browse)) return;
+  refresh_home_wizard_title();
+  mark_visual_dirty();
+}
+
+void MacShell::check_home_assets(const std::string& home) {
+  if (home.empty()) return;
+  const MacAssetsCheck check = mac_assets_check(home, home_machine_name(), ui_locale_);
+  if (check.ok) return;
+  std::fprintf(stderr, "mac_shell: required files are missing: %s\n",
+               check.error.c_str());
+  // The guidance is drawn by the wizard: the user places the ROM/FONT files
+  // they dumped from the machine they own into the home folder.
+  if (!home_wizard_.is_open()) home_wizard_.open(home);
+  refresh_home_wizard_title();
+  home_wizard_.set_chosen_path(home);
+  home_wizard_.set_missing_files(check.missing_files);
+  home_wizard_.set_stage(MacHomeWizard::Stage::MissingRom, check.guidance);
+  mark_visual_dirty();
+}
+
+void MacShell::apply_home_choice(const std::string& home) {
+  if (home.empty()) return;
+  std::string error;
+  if (!mac_home_ensure_tree(home, &error)) {
+    home_wizard_.set_stage(MacHomeWizard::Stage::Failed, error);
+    mark_visual_dirty();
+    return;
+  }
+  if (!home_context_.ini_path.empty() &&
+      !mac_home_write_recorded(home_context_.ini_path, home, &error)) {
+    home_wizard_.set_stage(MacHomeWizard::Stage::Failed, error);
+    mark_visual_dirty();
+    return;
+  }
+  home_folder_ = home;
+  home_wizard_.set_chosen_path(home);
+  // The files of the machine: the guidance when they are still missing.
+  const MacAssetsCheck check = mac_assets_check(home, home_machine_name(), ui_locale_);
+  if (!check.ok) {
+    home_wizard_.set_missing_files(check.missing_files);
+    home_wizard_.set_stage(MacHomeWizard::Stage::MissingRom, check.guidance);
+    mark_visual_dirty();
+    return;
+  }
+  home_wizard_.set_stage(MacHomeWizard::Stage::Done,
+                          mac_ui_string("wizard.done.message", ui_locale_));
+  mark_visual_dirty();
+}
+
+void MacShell::apply_home_wizard_decision(MacHomeWizard::Decision decision) {
+  if (decision == MacHomeWizard::Decision::Cancelled) {
+    // Esc cancels the wizard: the application quits, as before.
+    home_wizard_.close();
+    exit_requested_ = true;
+    if (exit_handler_) exit_handler_();
+    mark_visual_dirty();
+    return;
+  }
+  if (decision == MacHomeWizard::Decision::Accepted) {
+    apply_home_choice(home_wizard_.chosen_path());
+    return;
+  }
+  switch (home_wizard_.activated_kind()) {
+    case MacHomeWizard::RowKind::OpenInFinder:
+      if (home_open_folder_handler_) {
+        home_open_folder_handler_(home_wizard_.chosen_path());
+      }
+      break;
+    case MacHomeWizard::RowKind::CheckAgain:
+      check_home_assets(home_wizard_.chosen_path());
+      break;
+    case MacHomeWizard::RowKind::Retry:
+      home_wizard_.set_stage(MacHomeWizard::Stage::Location);
+      break;
+    case MacHomeWizard::RowKind::Continue:
+      home_wizard_.close();
+      // The machine starts with the chosen home: the application starts
+      // again (the AppKit layer owns the restart).
+      if (!home_before_wizard_.empty() &&
+          home_before_wizard_ != home_wizard_.chosen_path() &&
+          home_restart_handler_) {
+        home_restart_handler_();
+      }
+      break;
+    case MacHomeWizard::RowKind::Quit:
+      home_wizard_.close();
+      exit_requested_ = true;
+      if (exit_handler_) exit_handler_();
+      break;
+    default:
+      break;
+  }
+}
+
+bool MacShell::handle_home_wizard_key(const MacHostKeyEvent& event) {
+  const bool owned = home_wizard_.is_open() || home_wizard_.owns_key(event);
+  if (!owned) return false;
+  const MacHomeWizard::Decision decision = home_wizard_.key(event);
+  apply_home_wizard_decision(decision);
+  mark_visual_dirty();
+  return true;
+}
+
+bool MacShell::handle_home_wizard_pointer(const MacPointerEvent& event) {
+  if (!home_wizard_.is_open()) return false;
+  std::uint32_t width = 0, height = 0;
+  if (!screen_.draw_size(&width, &height).ok()) return true;
+  const Rect viewport{0, 0, static_cast<std::int32_t>(width),
+                      static_cast<std::int32_t>(height)};
+  const MacHomeWizard::Decision decision = home_wizard_.pointer(event, viewport);
+  apply_home_wizard_decision(decision);
+  mark_visual_dirty();
+  return true;
+}
+
+bool MacShell::handle_home_wizard_scroll(const MacScrollIntent& intent) {
+  (void)intent;
+  return home_wizard_.is_open();
 }
 
 Status MacShell::shutdown() {
@@ -2878,7 +3228,7 @@ Status MacShell::enable_observe(const MacObserveOptions& options) {
 void MacShell::bind_presented_screenshot_reader() {
   if (observe_ == nullptr) return;
   observe_->set_presented_frame_reader(
-      [this]() { return quit_confirmation_.is_open(); },
+      [this]() { return quit_confirmation_.is_open() || home_wizard_.is_open(); },
       [this](std::uint32_t* width, std::uint32_t* height) -> Result<ByteBuffer> {
         // Mailbox commands can be dispatched in the same frame as menu.invoke
         // or a selection change. Present any dirty GUI before reading it back.

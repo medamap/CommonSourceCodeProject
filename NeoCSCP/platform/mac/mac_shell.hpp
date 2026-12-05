@@ -13,6 +13,7 @@
 #include "mac_media.hpp"
 #include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
+#include "mac_home_wizard.hpp"
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
 #include "mac_step.hpp"
@@ -68,6 +69,9 @@ struct MacShellOptions {
   // Path of the home-resolution ini (TEM-0155), passed by the
   // launcher. Empty disables home resolution (development runs).
   std::string home_ini_path;
+  // The home directory of the user (TEM-0241). The home folder wizard
+  // browses it; empty means the folder of the temporary directory.
+  std::string user_home;
   // The machine the shell runs. Empty means the machine of the configuration.
   std::string machine;
   // The size of the window in pixels when the configuration names none and
@@ -574,6 +578,39 @@ class MacShell {
     quit_dialog_started_handler_ = std::move(handler);
   }
   bool quit_confirmation_open() const { return quit_confirmation_.is_open(); }
+
+  // TEM-0241: the home folder wizard of the app's own GUI.
+  //
+  // The wizard is a modal overlay of the canvas: the cursor keys move its
+  // selection, Enter decides, a double click decides, Esc cancels.  The
+  // shell draws it into the GUI overlay and applies its decisions (the ini,
+  // the folder tree, the Finder, the quit).
+  struct HomeWizardContext {
+    // The ini the chosen home is recorded in (empty: the home is not
+    // recorded).
+    std::string ini_path;
+    // The machine the home belongs to.
+    std::string machine;
+    // The home directory of the user (the folder the wizard browses).
+    std::string user_home;
+  };
+  void set_home_wizard_context(const HomeWizardContext& context);
+  bool home_wizard_open() const { return home_wizard_.is_open(); }
+  const MacHomeWizard& home_wizard() const { return home_wizard_; }
+  bool handle_home_wizard_key(const MacHostKeyEvent& event);
+  bool handle_home_wizard_pointer(const MacPointerEvent& event);
+  bool handle_home_wizard_scroll(const MacScrollIntent& intent);
+  // The handler that opens a folder in the Finder (the AppKit layer owns it).
+  using HomeOpenFolderHandler = std::function<void(const std::string&)>;
+  void set_home_open_folder_handler(HomeOpenFolderHandler handler) {
+    home_open_folder_handler_ = std::move(handler);
+  }
+  // The handler that starts the application again after the home folder was
+  // chosen (the machine then starts with the chosen home).
+  using HomeRestartHandler = std::function<void()>;
+  void set_home_restart_handler(HomeRestartHandler handler) {
+    home_restart_handler_ = std::move(handler);
+  }
   bool handle_quit_confirmation_key(const MacHostKeyEvent& event);
   bool handle_quit_confirmation_pointer(const MacPointerEvent& event);
   bool handle_quit_confirmation_scroll(const MacScrollIntent& intent);
@@ -589,6 +626,15 @@ class MacShell {
   MacShell();
   void refresh_menu_hooks();
   void bind_presented_screenshot_reader();
+  std::vector<MacHomeWizard::Row> home_wizard_rows();
+  std::string home_wizard_label(MacHomeWizard::RowKind kind,
+                                const std::string& path);
+  void refresh_home_wizard_title();
+  std::string home_machine_name() const;
+  void open_home_wizard();
+  void check_home_assets(const std::string& home);
+  void apply_home_choice(const std::string& home);
+  void apply_home_wizard_decision(MacHomeWizard::Decision decision);
 
   MacShellOptions options_;
   MacShellConfig config_{};
@@ -637,6 +683,12 @@ class MacShell {
   ExitHandler exit_handler_;
   QuitDialogStartedHandler quit_dialog_started_handler_;
   MacQuitConfirmation quit_confirmation_;
+  // TEM-0241: the home folder wizard of the app's own GUI.
+  MacHomeWizard home_wizard_;
+  HomeWizardContext home_context_;
+  HomeRestartHandler home_restart_handler_;
+  HomeOpenFolderHandler home_open_folder_handler_;
+  std::string home_before_wizard_;
   SleepInhibitHandler sleep_inhibit_handler_;
   PresentationChangedHandler presentation_changed_handler_;
   bool exit_requested_ = false;

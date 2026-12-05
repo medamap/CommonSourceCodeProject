@@ -176,6 +176,12 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       key.repeat = event.type == NSEventTypeKeyDown && event.isARepeat;
       key.modifiers = static_cast<std::uint32_t>(event.modifierFlags);
       key.source_id = event.keyCode;
+      // TEM-0241: the text of the key (the printable characters) reaches the
+      // GUI, so a self-drawn input line (the path of the home folder wizard)
+      // can be typed into.
+      if (event.type == NSEventTypeKeyDown && event.characters != nil) {
+        key.text = event.characters.UTF8String != nullptr ? event.characters.UTF8String : "";
+      }
       return impl->router->key(key);
     }
     default:
