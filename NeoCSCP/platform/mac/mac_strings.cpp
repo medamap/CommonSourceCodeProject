@@ -3,6 +3,7 @@
 
 #include "mac_strings.hpp"
 
+#include <algorithm>
 #include <vector>
 
 namespace neo::mac {
@@ -15,21 +16,23 @@ struct UiString {
 };
 
 // The shell's own UI strings.  The {name} placeholders are filled by
-// the caller.  The toast texts render through the menu font atlas,
-// so their Japanese is kana; the wizard texts are native dialogs and
-// use ordinary Japanese.
+// the caller.  TEM-0253: the Japanese of the table is proofread (the
+// texts of the wizard of the app's own GUI are written in kanji, like
+// the older texts of the native wizard); the kanji they need is added
+// to the charset of the font atlas by `mac_ui_ja_extra_charset`, so
+// every text of the table renders in the canvas.
 const UiString kUiStrings[] = {
     {"toast.color_vision", "Color Vision: {mode}", "色覚フィルタ: {mode}"},
     {"toast.screenshot_saved", "Screenshot saved: {file}",
-     "スクリーンショットをほぞんした: {file}"},
+     "スクリーンショットを保存しました: {file}"},
     {"toast.screenshot_failed", "Screenshot failed",
-     "スクリーンショットにしっぱいした"},
+     "スクリーンショットに失敗しました"},
     {"wizard.ask.title", "Choose the home folder for {machine}",
      "{machine} のホームフォルダを選んでください"},
     {"wizard.done.info",
      "Put your ROM and disk files in this folder:\n\n{home}\n\n"
      "ROM files go directly into it; disks go in DISK/.",
-     "ROMファイルとディスクはこのフォルダに置いてください:\n\n{home}\n\n"
+     "ROMファイルとディスクをこのフォルダに置いてください:\n\n{home}\n\n"
      "ROMファイルはこのフォルダに直接、ディスクは DISK/ へ置きます。"},
     {"wizard.ask.info",
      "The home folder holds this machine's ROM files and disks. "
@@ -37,14 +40,14 @@ const UiString kUiStrings[] = {
      "ホームフォルダには、この機種のROMファイルとディスクを置きます。"
      "あとでメニューから変更できます。"},
     {"wizard.ask.documents", "Use Documents Folder (Recommended)",
-     "ドキュメントフォルダを使う「おすすめ」"},
+     "ドキュメントフォルダを使う (おすすめ)"},
     {"wizard.ask.app_support", "Use Application Support Folder",
-     "Application Supportフォルダを使う"},
+     "Application Support フォルダを使う"},
     {"wizard.ask.choose", "Choose Folder...", "フォルダを選ぶ..."},
     {"wizard.panel.prompt", "Choose", "選ぶ"},
     {"wizard.done.title", "Your home folder is ready",
      "ホームフォルダの準備ができました"},
-    {"wizard.done.open", "Open in Finder", "Finderで開く"},
+    {"wizard.done.open", "Open in Finder", "Finder で開く"},
     {"wizard.done.ok", "OK", "OK"},
     {"wizard.must.title", "You must choose home folder",
      "ホームフォルダを選んでください"},
@@ -78,30 +81,44 @@ const UiString kUiStrings[] = {
      "入れて、もう一度起動してください。"},
     {"assets.need.ok", "OK", "OK"},
     // TEM-0241: the home folder wizard of the app's own GUI.  These texts
-    // are drawn into the overlay of the canvas, so their Japanese is kana
-    // only (the atlas of the menu font carries no kanji).
-    {"wizard.title", "Home folder: {machine}", "ホームフォルダ: {machine}"},
+    // are drawn into the overlay of the canvas, so their Japanese is
+    // written in kanji (the charset of the font atlas carries the kanji
+    // the table needs: see `mac_ui_ja_extra_charset`).
+    {"wizard.title", "Home folder: {machine}", "ホームフォルダ選択 : {machine}"},
+    // TEM-0253: the explanation of the first run (the wording of the
+    // boss, the {machine} is the machine of the app).
+    {"wizard.first_run.info",
+     "{machine}.app has no {machine}.ini beside it, so one is created and "
+     "the standard home folder is decided. Please choose one of the options "
+     "below: the home folder holds the ROM files, the fonts and the disk "
+     "images.",
+     "{machine}.app と同一パスに {machine}.ini が無いため、生成及び、規定の"
+     "ホームフォルダを決定します、下記の選択肢から選んでください、"
+     "ホームフォルダには、ロムやフォント、ディスクイメージ等を配置します"},
+    // TEM-0253: the legend of the keys.  It sits inside the panel, at its
+    // bottom, and it is drawn as large as the content of the dialog.
     {"wizard.legend",
-     "Arrow keys: choose | Enter: decide | Double-click: decide | Esc: cancel",
-     "カーソルキー: せんたく   Enter: けってい   "
-     "ダブルクリック: けってい   Esc: キャンセル"},
-    {"wizard.list.use_current", "Use this folder", "このフォルダをつかう"},
+     "[↑] [↓] Choose a folder  [Enter] Confirm the home folder",
+     "[↑] [↓] フォルダの選択  [Enter] ホームフォルダの決定"},
+    {"wizard.list.use_current", "Use this folder", "このフォルダを使う"},
     {"wizard.list.documents", "Documents folder", "ドキュメントフォルダ"},
     {"wizard.list.app_support", "Application Support folder",
      "Application Support フォルダ"},
-    {"wizard.list.parent", "Parent folder", "おやのフォルダ"},
-    {"wizard.list.custom_path", "Type another path", "べつのパスを うちゅうする"},
-    {"wizard.list.use_path", "Use the typed path", "うちゅうしたパスをつかう"},
-    {"wizard.list.back", "Choose another folder", "べつのフォルダを えらぶ"},
-    {"wizard.list.open", "Open in Finder", "Finderでひらく"},
-    {"wizard.list.continue", "Continue", "つづける"},
-    {"wizard.list.check_again", "Check again", "もういちど しらべる"},
-    {"wizard.list.retry", "Try again", "もういちど"},
-    {"wizard.list.quit", "Quit", "おわる"},
+    // TEM-0253: the two texts the instruction named.  The row of the typed
+    // path is not offered at the first run any more (the shape of the boss),
+    // but the coinages are gone: the texts are proper Japanese now.
+    {"wizard.list.custom_path", "Type another path", "べつのパスを入力する"},
+    {"wizard.list.use_path", "Use the typed path", "入力したパスをつかう"},
+    {"wizard.list.back", "Choose another folder", "別のフォルダを選ぶ"},
+    {"wizard.list.open", "Open in Finder", "Finder で開く"},
+    {"wizard.list.continue", "Continue", "続ける"},
+    {"wizard.list.check_again", "Check again", "もう一度調べる"},
+    {"wizard.list.retry", "Try again", "もう一度試す"},
+    {"wizard.list.quit", "Quit", "終了する"},
     {"wizard.missing.info",
      "The ROM/FONT files of {machine} are missing. Put the files you "
      "dumped from your own {machine} into this folder.",
-     "{machine} の ROM/FONT ファイルが ありません。 自分の {machine} から "
+     "{machine} の ROM/FONT ファイルがありません。 自分の {machine} から "
      "吸い出した ファイルを このフォルダに いれてください。"},
     {"wizard.missing.generic",
      "{machine} needs a ROM. Put the ROM/FONT files you dumped from your "
@@ -111,11 +128,21 @@ const UiString kUiStrings[] = {
     {"wizard.done.message",
      "The home folder is set. The machine starts from it.",
      "ホームフォルダを けっていしました。 マシンは このフォルダから はじまります。"},
+    // TEM-0253: the quit confirmation of the app's own GUI (the same
+    // drawing path as the wizard).
+    {"quit.title", "Quit the application?", "アプリケーションを終了しますか?"},
+    {"quit.cancel", "Keep Running", "続行する"},
+    {"quit.confirm", "Quit", "終了する"},
+    {"quit.legend",
+     "[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel",
+     "[↑] [↓] 選択  [Enter] 決定  [Esc] キャンセル"},
 };
 
 // The Japanese labels of the menu, keyed by the English label.
-// Kana only (the atlas charset has no kanji).  Labels that read the
-// same in Japanese (proper nouns, numbers, units) are not listed.
+// Kana only: the labels are drawn into the menu of the canvas, and the
+// charset of the atlas of the menu carries the kana (the unit checks of
+// the i18n require it).  Labels that read the same in Japanese (proper
+// nouns, numbers, units) are not listed.
 const std::map<std::string, std::string> kMenuLabelsJa = {
     {"Control", "コントロール"},
     {"Reset", "リセット"},
@@ -179,7 +206,7 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
     {"Write Printer to File", "プリンタをファイルへ"},
     {"None", "なし"},
     {"Serial", "シリアル"},
-    {"Physical Comm Port", "Commポート「ぶつり」"},
+    {"Physical Comm Port", "Commポート"},
     {"Named Pipe", "ネームドパイプ"},
     {"MIDI Device", "MIDIデバイス"},
     {"Host", "ホスト"},
@@ -203,10 +230,10 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
     {"Rotate +90deg", "かいてん +90ど"},
     {"Rotate 180deg", "かいてん 180ど"},
     {"Rotate -90deg", "かいてん -90ど"},
-    {"H System Icon Size", "システムアイコンサイズ「よこ」"},
-    {"H File Icon Size", "ファイルアイコンサイズ「よこ」"},
-    {"V System Icon Size", "システムアイコンサイズ「たて」"},
-    {"V File Icon Size", "ファイルアイコンサイズ「たて」"},
+    {"H System Icon Size", "システムアイコンサイズ (よこ)"},
+    {"H File Icon Size", "ファイルアイコンサイズ (よこ)"},
+    {"V System Icon Size", "システムアイコンサイズ (たて)"},
+    {"V File Icon Size", "ファイルアイコンサイズ (たて)"},
     {"Screen Top Margin", "スクリーンうえマージン"},
     {"Screen Bottom Margin", "スクリーンしたマージン"},
     {"Filter", "フィルタ"},
@@ -217,9 +244,9 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
     {"SuperImpose Mode", "スーパーインポーズモード"},
     {"Switch On / Off", "オン/オフ"},
     {"Realtime Mix", "リアルタイムミックス"},
-    {"Light Weight Mix", "ライトミックス"},
+    {"Light Weight Mix", "けいりょうミックス"},
     {"Volume", "ボリューム"},
-    {"Input", "インプット"},
+    {"Input", "にゅうりょく"},
     {"Joystick #1", "ジョイスティック #1"},
     {"Joystick #2", "ジョイスティック #2"},
     {"Joystick To Keyboard", "ジョイスティックをキーボードに"},
@@ -239,6 +266,41 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
 
 const std::map<std::string, std::string> kMenuLabelsNone;
 
+// The codepoints of a UTF-8 text.
+std::vector<std::uint32_t> decode_utf8(const std::string& text) {
+  std::vector<std::uint32_t> out;
+  std::size_t index = 0;
+  while (index < text.size()) {
+    const auto lead = static_cast<unsigned char>(text[index]);
+    std::uint32_t codepoint = 0;
+    std::size_t length = 0;
+    if (lead < 0x80) {
+      codepoint = lead;
+      length = 1;
+    } else if ((lead & 0xE0) == 0xC0) {
+      codepoint = lead & 0x1Fu;
+      length = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+      codepoint = lead & 0x0Fu;
+      length = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+      codepoint = lead & 0x07u;
+      length = 4;
+    } else {
+      codepoint = lead;
+      length = 1;
+    }
+    if (index + length > text.size()) break;
+    for (std::size_t i = 1; i < length; ++i) {
+      codepoint = (codepoint << 6) |
+                  (static_cast<unsigned char>(text[index + i]) & 0x3Fu);
+    }
+    out.push_back(codepoint);
+    index += length;
+  }
+  return out;
+}
+
 }  // namespace
 
 std::string mac_ui_string(const std::string& id, const std::string& locale) {
@@ -253,6 +315,24 @@ std::string mac_ui_string(const std::string& id, const std::string& locale) {
   // only as a last resort; the unit checks keep the table complete,
   // so a shipping string never reaches this line.
   return id;
+}
+
+// The codepoints the Japanese texts of the table need beyond the
+// charset of the atlas of the menu (the kanji).  TEM-0253: the texts of
+// the dialogs of the app's own GUI are written in kanji, so the atlas
+// has to carry them.
+std::vector<std::uint32_t> mac_ui_ja_extra_charset() {
+  std::vector<std::uint32_t> out;
+  for (const UiString& entry : kUiStrings) {
+    for (const std::uint32_t codepoint : decode_utf8(entry.ja)) {
+      if (codepoint <= 0x7E) continue;
+      if (codepoint >= 0x3000 && codepoint <= 0x30FF) continue;
+      if (std::find(out.begin(), out.end(), codepoint) == out.end()) {
+        out.push_back(codepoint);
+      }
+    }
+  }
+  return out;
 }
 
 const std::map<std::string, std::string>& mac_menu_label_overrides(

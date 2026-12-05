@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace neo::mac {
 
@@ -53,5 +54,13 @@ bool mac_home_resolve(const std::string& ini_path, std::string* home_out);
 bool mac_home_ensure_tree(const std::string& home, std::string* error);
 
 bool mac_path_is_directory(const std::string& path);
+
+// The names of the sub folders of `dir` that are not hidden.
+//
+// A folder whose name starts with a dot is a hidden folder of the file
+// system (".Trash", ".codex", ".agents" and the like): it is never a
+// candidate for the home folder of a machine, so it is not shown when
+// the folders of a folder are listed (TEM-0253).  The names are sorted.
+std::vector<std::string> mac_home_visible_subfolders(const std::string& dir);
 
 }  // namespace neo::mac

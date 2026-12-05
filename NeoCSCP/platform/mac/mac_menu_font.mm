@@ -13,6 +13,8 @@
 
 #include "mac_menu_font.hpp"
 
+#include "mac_strings.hpp"
+
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
 
@@ -62,6 +64,12 @@ std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale) {
   // The Japanese locale adds the CJK punctuation and the kana.
   if (locale == "ja" || locale == "ja_JP" || locale == "ja-JP") {
     for (std::uint32_t codepoint = 0x3000; codepoint <= 0x30FF; ++codepoint) {
+      charset.push_back(codepoint);
+    }
+    // TEM-0253: the Japanese texts of the UI string table are written in
+    // kanji, so the atlas has to carry the kanji they use (the table
+    // names them itself, so the charset follows the texts).
+    for (const std::uint32_t codepoint : mac_ui_ja_extra_charset()) {
       charset.push_back(codepoint);
     }
   }

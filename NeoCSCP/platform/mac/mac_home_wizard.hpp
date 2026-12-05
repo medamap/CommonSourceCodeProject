@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mac_dialog_layout.hpp"
 #include "mac_events.hpp"
 
 #include <algorithm>
@@ -29,11 +30,14 @@ namespace neo::mac {
 //
 // The stages:
 //
-//   Location   the list of the candidate folders (the two standard places,
-//              the current folder and the folders inside it);
-//   Custom     the input line for a path the user types;
-//   Confirm    the confirmation of the chosen folder;
-//   Done       the completion notice;
+//   Location   the choice of the home folder.  TEM-0253 (the decision of
+//              the boss) narrowed this stage down to exactly three choices:
+//              the folder the app sits in, the Documents place and the
+//              Application Support place.  The list of the sub folders and
+//              the line for a typed path are gone: the stage is the choice
+//              of the first run, not a browser.
+//   Confirm    the confirmation of the chosen folder.
+//   Done       the completion notice.
 //   MissingRom the guidance for the ROM/FONT files the machine still needs
 //              (the user places the files they dumped from the machine they
 //              own; the compatible ROM/FONT download is not offered, it is
@@ -44,13 +48,12 @@ namespace neo::mac {
 //
 // The keys: the cursor keys move the selection, Enter decides, a double
 // click decides, Esc cancels.  The legend of the keys is drawn by the shell
-// at the bottom of the wizard.
+// at the bottom of the wizard, inside the panel of the wizard.
 class MacHomeWizard {
  public:
   enum class Stage : std::uint8_t {
     Hidden = 0,
     Location,
-    Custom,
     Confirm,
     Done,
     MissingRom,
@@ -67,10 +70,6 @@ class MacHomeWizard {
     UseCurrent,       // "use the folder that is shown"
     Documents,        // the Documents place of the machine
     AppSupport,       // the Application Support place of the machine
-    Parent,           // the parent of the browsed folder
-    Directory,        // a folder inside the browsed folder
-    CustomPath,       // "type a path"
-    UsePath,          // "use the typed path"
     Back,             // "choose another folder"
     Accept,           // "use this folder"
     OpenInFinder,     // "open in the Finder"
@@ -82,7 +81,7 @@ class MacHomeWizard {
   };
 
   struct Row {
-    RowKind kind = RowKind::Directory;
+    RowKind kind = RowKind::UseCurrent;
     std::string label;
     std::string path;
   };
@@ -96,10 +95,24 @@ class MacHomeWizard {
     neo::Rect footer{};
     std::int32_t row_height = 22;
     std::int32_t visible_rows = 8;
+    // The margin the text keeps on the left and on the right inside the
+    // panel (TEM-0253: no text touches the edge of the panel).
+    std::int32_t margin = 0;
+    // The number of the lines of the message.
+    std::int32_t message_lines = 5;
+    // The factor of the atlas of the title and of the content (the body
+    // of the text and the legend of the keys).  TEM-0253.
+    double title_scale = 1.0;
+    double content_scale = 1.0;
+    // The effective height of the text of the title and of the content,
+    // in pixels.  TEM-0253.
+    std::int32_t title_height = 16;
+    std::int32_t content_height = 16;
   };
 
-  // The provider of the rows of the folder list.  The shell answers with the
-  // entries of the browsed folder.
+  // The provider of the rows of the choice list.  The shell answers with
+  // the three choices of the first run (the folder of the app, the
+  // Documents place and the Application Support place).
   using RowProvider = std::function<std::vector<Row>()>;
 
   // The provider of the text of a row (the localized labels of the wizard).
@@ -107,14 +120,15 @@ class MacHomeWizard {
 
   // --- the lifecycle of the wizard -------------------------------------
 
-  // Opens the wizard in the Location stage.
-  bool open(const std::string& browse_dir) {
+  // Opens the wizard in the Location stage.  The folder is the folder the
+  // app sits in (the folder of the ini of the machine), not the home
+  // directory of the user: TEM-0253.
+  bool open(const std::string& app_folder) {
     if (is_open()) return false;
     stage_ = Stage::Location;
     decision_ = Decision::None;
     activated_ = RowKind::UseCurrent;
-    browse_dir_ = browse_dir;
-    typed_path_ = browse_dir;
+    app_folder_ = app_folder;
     chosen_path_.clear();
     first_visible_ = 0;
     selected_ = 0;
@@ -153,14 +167,13 @@ class MacHomeWizard {
 
   // --- the state of the wizard -----------------------------------------
 
-  const std::string& browse_dir() const { return browse_dir_; }
-  void set_browse_dir(std::string dir) {
-    browse_dir_ = std::move(dir);
+  // The folder the app sits in (the folder of the ini of the machine).
+  // It is the folder the first choice of the wizard offers.
+  const std::string& app_folder() const { return app_folder_; }
+  void set_app_folder(std::string dir) {
+    app_folder_ = std::move(dir);
     refresh_rows();
   }
-
-  const std::string& typed_path() const { return typed_path_; }
-  void set_typed_path(std::string path) { typed_path_ = std::move(path); }
 
   const std::string& chosen_path() const { return chosen_path_; }
   void set_chosen_path(std::string path) { chosen_path_ = std::move(path); }
@@ -200,44 +213,79 @@ class MacHomeWizard {
   // The text of the path field of the wizard.
   //
   // In the Location stage it is the path of the selected row (the folder
-  // the selection points at), in the Custom stage the typed path, and in
-  // the notice stages the chosen home.
+  // the selection points at), in the notice stages the chosen home.
   std::string path_field_text() const {
-    if (stage_ == Stage::Custom) return typed_path_;
     if (stage_ == Stage::Location) {
       const Row* row = selected_row();
       if (row != nullptr && !row->path.empty()) return row->path;
-      return browse_dir_;
+      return app_folder_;
     }
-    return chosen_path_.empty() ? browse_dir_ : chosen_path_;
+    return chosen_path_.empty() ? app_folder_ : chosen_path_;
   }
 
   // --- the layout ------------------------------------------------------
 
-  static Layout layout(const neo::Rect& viewport) {
+  // The number of the lines of the message of a stage.  The first run
+  // explains itself (five lines), the notices are short.
+  static std::int32_t message_lines_of(Stage stage) {
+    switch (stage) {
+      case Stage::Location:
+        return kMessageLines;
+      case Stage::MissingRom:
+        return 4;
+      default:
+        return 2;
+    }
+  }
+
+  // The stage that shows the field of the path.  The first run does not
+  // show it: it shows the title, the explanation, the three choices and
+  // the legend of the keys (TEM-0253).
+  static bool shows_path_field(Stage stage) { return stage != Stage::Location; }
+
+  // The layout of the wizard in a window.
+  //
+  // `visible_rows` is the number of the rows of the list that are shown
+  // (the stage decides it: the first run shows three choices).  The
+  // layout follows the size of the window (TEM-0253): the panel grows
+  // with it, the content is drawn about three times as large as it was,
+  // and the legend of the keys is a band inside the panel, at its bottom.
+  static Layout layout(const neo::Rect& viewport, Stage stage,
+                       std::int32_t visible_rows) {
     Layout out;
-    const std::int32_t footer_y = viewport.y + std::max(0, viewport.height - 40);
-    const std::int32_t width = std::min<std::int32_t>(
-        560, std::max(0, viewport.width - 32));
-    const std::int32_t height = std::min<std::int32_t>(
-        340, std::max(0, footer_y - viewport.y - 16));
-    const std::int32_t x = viewport.x + (viewport.width - width) / 2;
-    const std::int32_t y = viewport.y + (viewport.height - height) / 2;
-    const std::int32_t pad = 16;
-    const std::int32_t row_height = 22;
-    const std::int32_t visible_rows = kVisibleRows;
-    out.row_height = row_height;
-    out.visible_rows = visible_rows;
-    out.panel = {x, y, width, height};
-    out.title = {x + pad, y + 14, width - 2 * pad, 26};
-    out.message = {x + pad, y + 44, width - 2 * pad, 24};
-    out.path_field = {x + pad, y + 72, width - 2 * pad, 24};
-    out.list = {x + pad, y + 102, width - 2 * pad, visible_rows * row_height};
-    out.footer = {viewport.x + std::min<std::int32_t>(
-                      8, std::max(0, viewport.width / 2)),
-                  footer_y, std::max(0, viewport.width - 16),
-                  std::min<std::int32_t>(32, std::max(0, viewport.height - 8))};
+    const std::int32_t rows = std::max(0, visible_rows);
+    const DialogMetrics metrics = mac_dialog_metrics(
+        viewport, kDialogPanelWidthEm, rows, message_lines_of(stage),
+        shows_path_field(stage));
+    out.row_height = metrics.row_height;
+    out.visible_rows = rows;
+    out.message_lines = metrics.message_lines;
+    out.margin = metrics.margin;
+    out.title_scale = metrics.title_scale;
+    out.content_scale = metrics.content_scale;
+    out.title_height = metrics.title_height;
+    out.content_height = metrics.content_height;
+    out.panel = mac_dialog_panel_rect(viewport, metrics);
+    const std::int32_t x = out.panel.x;
+    const std::int32_t y = out.panel.y;
+    const std::int32_t inner = std::max(0, out.panel.width - 2 * metrics.pad);
+    out.title = mac_dialog_text_rect(out.panel, metrics, y + metrics.pad,
+                                      metrics.title_box);
+    const std::int32_t message_y = out.title.y + metrics.title_box + metrics.gap;
+    out.message = mac_dialog_text_rect(out.panel, metrics, message_y,
+                                       metrics.message_box);
+    const std::int32_t field_y = message_y + metrics.message_box + metrics.gap;
+    out.path_field = {x + metrics.pad, field_y, inner, metrics.field_box};
+    const std::int32_t list_y = field_y + metrics.field_box + metrics.gap;
+    out.list = {x + metrics.pad, list_y, inner, rows * metrics.row_height};
+    out.footer = mac_dialog_footer_rect(out.panel, metrics);
     return out;
+  }
+
+  // The layout of the wizard with the default number of the rows (the
+  // unit checks and the callers that do not know the stage).
+  static Layout layout(const neo::Rect& viewport) {
+    return layout(viewport, Stage::Confirm, kVisibleRows);
   }
 
   // The rectangle of the row at `index` of the list.
@@ -280,9 +328,8 @@ class MacHomeWizard {
         move_selection(1);
         return Decision::None;
       case kLeft:
-        if (stage_ == Stage::Location) {
-          go_to_parent();
-        }
+        // TEM-0253: the wizard does not browse any more (the first run
+        // offers three choices only), so the left key changes nothing.
         return Decision::None;
       case kRight:
         if (stage_ == Stage::Location) {
@@ -291,29 +338,10 @@ class MacHomeWizard {
         return Decision::None;
       case kReturn:
       case kKeypadEnter:
-        if (stage_ == Stage::Custom && selected_row_is(RowKind::Back)) {
-          stage_ = Stage::Location;
-          refresh_rows();
-          return Decision::None;
-        }
-        if (stage_ == Stage::Custom) {
-          choose(typed_path_);
-          return Decision::None;
-        }
         activate_selected();
         return decision_;
-      case kDelete:
-        if (stage_ == Stage::Custom && !typed_path_.empty()) {
-          typed_path_.pop_back();
-        }
-        return Decision::None;
       default:
         break;
-    }
-    if (stage_ == Stage::Custom && !event.text.empty()) {
-      for (const char character : event.text) {
-        if (character >= 0x20 && character < 0x7f) typed_path_ += character;
-      }
     }
     return Decision::None;
   }
@@ -344,10 +372,6 @@ class MacHomeWizard {
     last_tap_index_ = index;
     last_tap_time_ = now;
     if (!double_tap) return Decision::None;
-    if (stage_ == Stage::Custom) {
-      choose(typed_path_);
-      return Decision::None;
-    }
     activate_selected();
     return decision_;
   }
@@ -356,20 +380,27 @@ class MacHomeWizard {
   // The number of the rows of the list that are visible at once.
   static constexpr std::int32_t kVisibleRows = 8;
 
+  // The number of the lines of the message of the wizard.
+  static constexpr std::int32_t kMessageLines = kDialogMessageLines;
+
   static constexpr std::uint32_t kLeft = 123, kRight = 124;
   static constexpr std::uint32_t kDown = 125, kUp = 126;
   static constexpr std::uint32_t kReturn = 36, kKeypadEnter = 76;
-  static constexpr std::uint32_t kEscape = 53, kDelete = 51;
+  static constexpr std::uint32_t kEscape = 53;
 
   static bool contains(const neo::Rect& r, std::int32_t x, std::int32_t y) {
     return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
   }
 
-  Layout layout_of(const neo::Rect& viewport) const { return layout(viewport); }
+  // The layout of the wizard with the rows of the current stage: the
+  // drawn list and the list of the hit test have to agree.
+  Layout layout_of(const neo::Rect& viewport) const {
+    return layout(viewport, stage_, visible_row_count());
+  }
 
-  bool selected_row_is(RowKind kind) const {
-    const Row* row = selected_row();
-    return row != nullptr && row->kind == kind;
+  // The number of the rows of the list that are shown.
+  std::int32_t visible_row_count() const {
+    return std::min(static_cast<std::int32_t>(rows_.size()), kVisibleRows);
   }
 
   void move_selection(std::int32_t delta) {
@@ -391,24 +422,6 @@ class MacHomeWizard {
     if (first_visible_ < 0) first_visible_ = 0;
   }
 
-  // The parent of a path (the string operation only, no file system).
-  static std::string parent_of(const std::string& path) {
-    if (path.empty() || path == "/") return std::string();
-    const std::size_t slash = path.find_last_of('/');
-    if (slash == std::string::npos) return std::string();
-    if (slash == 0) return "/";
-    return path.substr(0, slash);
-  }
-
-  void go_to_parent() {
-    const std::string parent = parent_of(browse_dir_);
-    if (parent.empty()) return;
-    browse_dir_ = parent;
-    selected_ = 0;
-    first_visible_ = 0;
-    refresh_rows();
-  }
-
   // Moves the wizard to the confirmation of `path`.
   void choose(const std::string& path) {
     if (path.empty()) return;
@@ -428,30 +441,11 @@ class MacHomeWizard {
       case RowKind::None:
         break;
       case RowKind::UseCurrent:
-        choose(browse_dir_);
+        choose(app_folder_);
         break;
       case RowKind::Documents:
       case RowKind::AppSupport:
         choose(row->path);
-        break;
-      case RowKind::Parent:
-        go_to_parent();
-        break;
-      case RowKind::Directory:
-        browse_dir_ = row->path;
-        selected_ = 0;
-        first_visible_ = 0;
-        refresh_rows();
-        break;
-      case RowKind::CustomPath:
-        typed_path_ = browse_dir_;
-        stage_ = Stage::Custom;
-        selected_ = 0;
-        first_visible_ = 0;
-        refresh_rows();
-        break;
-      case RowKind::UsePath:
-        choose(typed_path_);
         break;
       case RowKind::Back:
         stage_ = Stage::Location;
@@ -482,17 +476,21 @@ class MacHomeWizard {
     decision_ = Decision::None;
     switch (stage_) {
       case Stage::Location: {
-        std::vector<Row> rows = row_provider_ ? row_provider_() : std::vector<Row>();
-        // The parent of the browsed folder is the last row of the list.
-        const std::string parent = parent_of(browse_dir_);
-        if (!parent.empty()) rows.push_back(Row{RowKind::Parent, "", parent});
+        // TEM-0253: the first run offers exactly three choices: the
+        // folder the app sits in, the Documents place and the
+        // Application Support place.  The list of the sub folders and
+        // the line for a typed path are not part of this stage.
+        std::vector<Row> provided = row_provider_ ? row_provider_() : std::vector<Row>();
+        std::vector<Row> rows;
+        for (const RowKind kind : {RowKind::UseCurrent, RowKind::Documents,
+                                   RowKind::AppSupport}) {
+          for (const Row& row : provided) {
+            if (row.kind == kind) rows.push_back(row);
+          }
+        }
         set_rows(rows);
         break;
       }
-      case Stage::Custom:
-        set_rows({Row{RowKind::UsePath, "", typed_path_},
-                  Row{RowKind::Back, "", ""}});
-        break;
       case Stage::Confirm:
         set_rows({Row{RowKind::Accept, "", chosen_path_},
                   Row{RowKind::Back, "", ""}});
@@ -538,8 +536,7 @@ class MacHomeWizard {
   std::string title_;
   std::string message_;
   std::vector<std::string> missing_files_;
-  std::string browse_dir_;
-  std::string typed_path_;
+  std::string app_folder_;
   std::string chosen_path_;
   std::vector<Row> rows_;
   RowProvider row_provider_;

@@ -24,12 +24,6 @@ MacHostKeyEvent key(std::uint32_t code, KeyPhase phase = KeyPhase::Down) {
   return e;
 }
 
-MacHostKeyEvent typed(std::uint32_t code, const std::string& text) {
-  MacHostKeyEvent e = key(code);
-  e.text = text;
-  return e;
-}
-
 MacPointerEvent pointer(std::int32_t x, std::int32_t y, MacPointerPhase phase,
                         std::uint64_t time, std::uint64_t clicks = 1) {
   MacPointerEvent e;
@@ -47,8 +41,6 @@ constexpr std::uint32_t kDown = 125;
 constexpr std::uint32_t kLeft = 123;
 constexpr std::uint32_t kReturn = 36;
 constexpr std::uint32_t kEscape = 53;
-constexpr std::uint32_t kDelete = 51;
-constexpr std::uint32_t kA = 0;
 
 // A key press of the host: the key-down carries the decision, the key-up
 // retires the key (as the AppKit layer does).
@@ -58,20 +50,14 @@ MacHomeWizard::Decision press(MacHomeWizard& wizard, std::uint32_t code) {
   return decision;
 }
 
-MacHomeWizard::Decision press_typed(MacHomeWizard& wizard, std::uint32_t code,
-                                    const std::string& text) {
-  const MacHomeWizard::Decision decision = wizard.key(typed(code, text));
-  wizard.key(key(code, KeyPhase::Up));
-  return decision;
-}
-
+// TEM-0253: the first run offers exactly three choices.  The provider of
+// the shell answers with them; the rows of the browsing that the wizard
+// used to show are not part of the stage any more.
 std::vector<MacHomeWizard::Row> rows_of(const std::string& browse) {
   return {
       {MacHomeWizard::RowKind::UseCurrent, "use", browse},
       {MacHomeWizard::RowKind::Documents, "documents", browse + "/Documents"},
       {MacHomeWizard::RowKind::AppSupport, "appsupport", browse + "/Library"},
-      {MacHomeWizard::RowKind::CustomPath, "custom", browse},
-      {MacHomeWizard::RowKind::Directory, "sub", browse + "/sub"},
   };
 }
 
@@ -84,7 +70,16 @@ int main() {
   assert(layout.title.height > 0 && layout.path_field.height > 0);
   assert(layout.list.height > 0 && layout.footer.height > 0);
   assert(layout.list.y > layout.path_field.y);
+  // TEM-0253: the legend of the keys is a band inside the panel, at its
+  // bottom (it used to sit at the bottom edge of the window).
   assert(layout.footer.y > layout.panel.y);
+  assert(layout.footer.y + layout.footer.height <=
+         layout.panel.y + layout.panel.height);
+  assert(layout.footer.x >= layout.panel.x);
+  assert(layout.footer.x + layout.footer.width <=
+         layout.panel.x + layout.panel.width);
+  // The content of the dialog is larger than the old wizard (16 * 0.9).
+  assert(layout.content_height > 16 * 0.9);
 
   MacHomeWizard wizard;
   wizard.set_row_provider([]() { return rows_of("/home/user"); });
@@ -94,7 +89,11 @@ int main() {
   assert(wizard.open("/home/user"));
   assert(wizard.is_open());
   assert(wizard.stage() == MacHomeWizard::Stage::Location);
-  assert(wizard.rows().size() == 6);  // five rows of the provider and the parent
+  // TEM-0253: exactly the three choices of the first run.
+  assert(wizard.rows().size() == 3);
+  assert(wizard.rows()[0].kind == MacHomeWizard::RowKind::UseCurrent);
+  assert(wizard.rows()[1].kind == MacHomeWizard::RowKind::Documents);
+  assert(wizard.rows()[2].kind == MacHomeWizard::RowKind::AppSupport);
   assert(wizard.selected() == 0);
   assert(wizard.decision() == MacHomeWizard::Decision::None);
   assert(!wizard.open("/home/user"));  // re-entry is ignored
@@ -135,42 +134,35 @@ int main() {
   assert(press(wizard, kReturn) == MacHomeWizard::Decision::Accepted);
   assert(wizard.decision() == MacHomeWizard::Decision::Accepted);
 
-  // --- the browsing ------------------------------------------------------
-  MacHomeWizard browse;
-  browse.set_row_provider([]() { return rows_of("/home/user"); });
-  browse.open("/home/user");
-  // The sub folder is the fifth row of the provider (the parent is the last).
-  for (int i = 0; i < 4; ++i) press(browse, kDown);
-  assert(browse.selected() == 4);
-  assert(press(browse, kReturn) == MacHomeWizard::Decision::None);
-  assert(browse.browse_dir() == "/home/user/sub");
-  assert(browse.stage() == MacHomeWizard::Stage::Location);
-  // The left key goes to the parent folder.
-  assert(press(browse, kLeft) == MacHomeWizard::Decision::None);
-  assert(browse.browse_dir() == "/home/user");
+  // --- the folder of the app (TEM-0253) ----------------------------------
+  // The wizard starts in the folder the app sits in, and the first
+  // choice is that folder.
+  MacHomeWizard app_folder;
+  app_folder.set_row_provider([]() { return rows_of("/apps/NeoCSCP"); });
+  app_folder.open("/apps/NeoCSCP");
+  assert(app_folder.app_folder() == "/apps/NeoCSCP");
+  assert(app_folder.rows()[0].path == "/apps/NeoCSCP");
+  assert(app_folder.path_field_text() == "/apps/NeoCSCP");
+  assert(press(app_folder, kReturn) == MacHomeWizard::Decision::None);
+  assert(app_folder.stage() == MacHomeWizard::Stage::Confirm);
+  assert(app_folder.chosen_path() == "/apps/NeoCSCP");
 
-  // --- the typed path ----------------------------------------------------
-  MacHomeWizard custom;
-  custom.set_row_provider([]() { return rows_of("/home/user"); });
-  custom.open("/home/user");
-  for (int i = 0; i < 3; ++i) press(custom, kDown);
-  assert(custom.selected() == 3);
-  assert(press(custom, kReturn) == MacHomeWizard::Decision::None);
-  assert(custom.stage() == MacHomeWizard::Stage::Custom);
-  assert(custom.typed_path() == "/home/user");
-  press_typed(custom, kA, "/x");
-  assert(custom.typed_path() == "/home/user/x");
-  custom.key(key(kDelete));
-  assert(custom.typed_path() == "/home/user/");
-  assert(press(custom, kReturn) == MacHomeWizard::Decision::None);
-  assert(custom.stage() == MacHomeWizard::Stage::Confirm);
-  assert(custom.chosen_path() == "/home/user/");
+  // --- the left key changes nothing (there is no browsing any more) ------
+  MacHomeWizard left_key;
+  left_key.set_row_provider([]() { return rows_of("/home/user"); });
+  left_key.open("/home/user");
+  assert(press(left_key, kLeft) == MacHomeWizard::Decision::None);
+  assert(left_key.stage() == MacHomeWizard::Stage::Location);
+  assert(left_key.selected() == 0);
 
   // --- the double click decides ------------------------------------------
   MacHomeWizard pointer_wizard;
   pointer_wizard.set_row_provider([]() { return rows_of("/home/user"); });
   pointer_wizard.open("/home/user");
-  const auto list = MacHomeWizard::layout(viewport);
+  // The layout of the stage of the wizard (the hit test and the drawing
+  // have to agree).
+  const auto list = MacHomeWizard::layout(
+      viewport, MacHomeWizard::Stage::Location, /*visible_rows=*/3);
   const auto row0 = MacHomeWizard::row_rect(list, 0);
   // The first click only selects.
   assert(pointer_wizard.pointer(pointer(row0.x + 4, row0.y + 4,

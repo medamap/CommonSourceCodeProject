@@ -629,6 +629,7 @@ class MacShell {
   std::vector<MacHomeWizard::Row> home_wizard_rows();
   std::string home_wizard_label(MacHomeWizard::RowKind kind,
                                 const std::string& path);
+  std::string home_app_folder() const;
   void refresh_home_wizard_title();
   std::string home_machine_name() const;
   void open_home_wizard();

@@ -94,6 +94,27 @@ class MacStepPresenterAdapter final : public IMacStepPresenter {
 
 } // namespace
 
+// The dump of the menu of the machine (the verification seam of TEM-0248).
+//
+// The environment variable NEO_CSCP_MENU_DUMP asks the app to print the
+// items of the menu of the running machine, so that the menu of a machine
+// can be read without a screen: the label and the command of every item of
+// the tree, the top levels first.
+void dump_menu_of_machine(const std::string& machine, const MacMenuController* menu) {
+  const char* env = std::getenv("NEO_CSCP_MENU_DUMP");
+  if (env == nullptr || env[0] == '\0') return;
+  if (menu == nullptr) {
+    std::fprintf(stderr, "menu dump: machine=%s: the menu is not available\n",
+                 machine.c_str());
+    return;
+  }
+  std::fprintf(stderr, "menu dump: machine=%s\n", machine.c_str());
+  for (const auto& item : menu->items()) {
+    std::fprintf(stderr, "menu item: %s\t%s\n", item.first.c_str(), item.second.c_str());
+  }
+  std::fflush(stderr);
+}
+
 // Step-boundary hook bridge combining MacControlPlane (TEM-0095),
 // MacCommonOpsController (TEM-0127 platform-independent mailbox common ops),
 // MacMediaControlController (TEM-0126 fallback), MacControlController
@@ -546,6 +567,83 @@ void append_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
   if (!run.glyphs.empty()) list.commands.push_back(std::move(run));
 }
 
+// Splits a text into the lines that fit into `width` at the given scale.
+//
+// A line breaks at the character that does not fit any more (the
+// Japanese text breaks anywhere); a newline in the text breaks the line
+// as well.
+std::vector<std::string> grid_wrap_text(const MacFontAtlas& font_atlas,
+                                         const std::string& text,
+                                         std::int32_t width, double scale) {
+  std::vector<std::string> lines;
+  if (text.empty() || width <= 0) return lines;
+  std::string line;
+  std::int32_t line_width = 0;
+  std::size_t index = 0;
+  while (index < text.size()) {
+    if (text[index] == '\n') {
+      lines.push_back(line);
+      line.clear();
+      line_width = 0;
+      ++index;
+      continue;
+    }
+    const auto lead = static_cast<unsigned char>(text[index]);
+    std::size_t length = 1;
+    if (lead >= 0xF0) {
+      length = 4;
+    } else if (lead >= 0xE0) {
+      length = 3;
+    } else if (lead >= 0xC0) {
+      length = 2;
+    }
+    if (index + length > text.size()) length = 1;
+    const std::uint32_t codepoint = grid_decode_utf8(text.substr(index, length)).front();
+    const MacFontGlyph& glyph = font_atlas.glyph(codepoint);
+    const std::int32_t advance = glyph.advance > 0 ? glyph.advance : 8;
+    const std::int32_t scaled = grid_scale_pixels(advance, scale);
+    if (!line.empty() && line_width + scaled > width) {
+      lines.push_back(line);
+      line.clear();
+      line_width = 0;
+    }
+    line.append(text, index, length);
+    line_width += scaled;
+    index += length;
+  }
+  if (!line.empty()) lines.push_back(line);
+  return lines;
+}
+
+// The rectangle of a text inside a band of the panel: the band keeps a
+// margin on the left and on the right, so that no text of the dialog
+// touches the edge of the panel (TEM-0253).
+Rect inset_text_rect(const Rect& rect, std::int32_t margin) {
+  return Rect{rect.x + margin, rect.y, std::max(0, rect.width - 2 * margin),
+              rect.height};
+}
+
+// Appends a text that is wrapped into `lines` lines to a draw list.  The
+// lines are drawn from the top of the box (TEM-0253: the explanation of
+// the wizard is a long text).
+void append_wrapped_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
+                               TextureKey atlas_key, const std::string& text,
+                               const Rect& box, std::int32_t lines, PackedRgba8 tint,
+                               double max_scale,
+                               GridTextAlign align = GridTextAlign::Center) {
+  if (box.width <= 0 || box.height <= 0 || lines <= 0) return;
+  const std::vector<std::string> wrapped =
+      grid_wrap_text(font_atlas, text, box.width, max_scale);
+  const std::int32_t line_height = std::max(1, box.height / lines);
+  const std::int32_t count =
+      std::min<std::int32_t>(lines, static_cast<std::int32_t>(wrapped.size()));
+  for (std::int32_t index = 0; index < count; ++index) {
+    const Rect line_box{box.x, box.y + index * line_height, box.width, line_height};
+    append_grid_text(list, font_atlas, atlas_key, wrapped[static_cast<std::size_t>(index)],
+                     line_box, tint, max_scale, align);
+  }
+}
+
 }  // namespace
 
 // Shared overlay state combining the software GUI menu (z=5), the optional
@@ -893,13 +991,14 @@ struct MacShell::GuiOverlayState {
             Rect{rect.x + rect.width - b, rect.y, b, rect.height}, {}, {}, Sampling::Nearest, color, {}});
       };
       border(layout.panel, PackedRgba8{0x9AA9C8FF});
-      const bool japanese = ui_locale != nullptr && *ui_locale == "ja";
-      const std::string title = japanese ? "しゅうりょうしますか?" : "Quit the application?";
-      const std::string cancel = japanese ? "つづける" : "Keep Running";
-      const std::string confirm = japanese ? "おわる" : "Quit";
-      const std::string footer = japanese
-          ? "カーソルキー: せんたく   Enter: けってい   ダブルクリック: けってい   Esc: キャンセル"
-          : "Arrow keys: choose | Enter: decide | Double-click: decide | Esc: cancel";
+      // TEM-0253: the texts of the dialog come from the string table and
+      // the legend of the keys is drawn inside the panel, as large as the
+      // content of the dialog.
+      const std::string& locale = ui_locale != nullptr ? *ui_locale : std::string("en");
+      const std::string title = mac_ui_string("quit.title", locale);
+      const std::string cancel = mac_ui_string("quit.cancel", locale);
+      const std::string confirm = mac_ui_string("quit.confirm", locale);
+      const std::string legend = mac_ui_string("quit.legend", locale);
       const bool cancel_selected =
           quit_confirmation->selected() == MacQuitConfirmation::Choice::Cancel;
       const PackedRgba8 selected_fill{0x476A9EFF};
@@ -916,20 +1015,26 @@ struct MacShell::GuiOverlayState {
       if (has_atlas && overlay_font != nullptr) {
         const MacFontAtlas& font_atlas = *overlay_font;
         append_grid_text(*combined, font_atlas, atlas, title, layout.title,
-                         PackedRgba8{0xFFFFFFFF}, mac_ui_scale_for_viewport(viewport));
+                         PackedRgba8{0xFFFFFFFF}, layout.title_scale);
         append_grid_text(*combined, font_atlas, atlas, cancel, layout.cancel_button,
-                         PackedRgba8{0xFFFFFFFF}, 1.0);
+                         PackedRgba8{0xFFFFFFFF}, layout.content_scale);
         append_grid_text(*combined, font_atlas, atlas, confirm, layout.confirm_button,
-                         PackedRgba8{0xFFFFFFFF}, 1.0);
-        append_grid_text(*combined, font_atlas, atlas, footer, layout.footer,
-                         PackedRgba8{0xFFFFFFFF}, 0.72);
+                         PackedRgba8{0xFFFFFFFF}, layout.content_scale);
+        append_grid_text(*combined, font_atlas, atlas, legend, layout.footer,
+                         PackedRgba8{0xFFFFFFFF}, layout.content_scale);
       }
     }
     if (draw_wizard) {
       // TEM-0241: the home folder wizard of the app's own GUI.
+      // TEM-0253: the panel and the text follow the size of the window,
+      // and the legend of the keys is a band inside the panel, at its
+      // bottom.
       combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
                                    Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
-      const auto layout = MacHomeWizard::layout(viewport);
+      const std::int32_t row_count =
+          static_cast<std::int32_t>(home_wizard->rows().size());
+      const auto layout = MacHomeWizard::layout(
+          viewport, home_wizard->stage(), row_count);
       combined->commands.push_back({DrawKind::FillRect, layout.panel, {}, {},
                                    Sampling::Nearest, PackedRgba8{0x20283AFF}, {}});
       const auto border = [&](const Rect& rect, PackedRgba8 color) {
@@ -944,11 +1049,15 @@ struct MacShell::GuiOverlayState {
             Rect{rect.x + rect.width - b, rect.y, b, rect.height}, {}, {}, Sampling::Nearest, color, {}});
       };
       border(layout.panel, PackedRgba8{0x9AA9C8FF});
-      combined->commands.push_back({DrawKind::FillRect, layout.path_field, {}, {},
-                                   Sampling::Nearest, PackedRgba8{0x101722FF}, {}});
-      border(layout.path_field, PackedRgba8{0x77819AFF});
+      const bool show_path_field =
+          MacHomeWizard::shows_path_field(home_wizard->stage());
+      if (show_path_field) {
+        combined->commands.push_back({DrawKind::FillRect, layout.path_field, {}, {},
+                                     Sampling::Nearest, PackedRgba8{0x101722FF}, {}});
+        border(layout.path_field, PackedRgba8{0x77819AFF});
+      }
       const std::int32_t first = home_wizard->first_visible();
-      const std::int32_t count = static_cast<std::int32_t>(home_wizard->rows().size());
+      const std::int32_t count = row_count;
       const PackedRgba8 selected_fill{0x476A9EFF};
       const PackedRgba8 idle_fill{0x30384AFF};
       const PackedRgba8 selected_border{0xFFE082FF};
@@ -966,28 +1075,34 @@ struct MacShell::GuiOverlayState {
                                    Sampling::Nearest, PackedRgba8{0x101521E8}, {}});
       if (has_atlas && overlay_font != nullptr) {
         const MacFontAtlas& font_atlas = *overlay_font;
-        const double scale = mac_ui_scale_for_viewport(viewport);
+        const std::string& locale = ui_locale != nullptr ? *ui_locale : std::string("en");
         append_grid_text(*combined, font_atlas, atlas, home_wizard->title(),
-                         layout.title, PackedRgba8{0xFFFFFFFF}, scale);
+                         layout.title, PackedRgba8{0xFFFFFFFF}, layout.title_scale);
         if (!home_wizard->message().empty()) {
-          append_grid_text(*combined, font_atlas, atlas, home_wizard->message(),
-                           layout.message, PackedRgba8{0xC8CED8FF}, 0.8);
+          append_wrapped_grid_text(*combined, font_atlas, atlas, home_wizard->message(),
+                                   layout.message, layout.message_lines,
+                                   PackedRgba8{0xC8CED8FF}, layout.content_scale);
         }
-        append_grid_text(*combined, font_atlas, atlas, home_wizard->path_field_text(),
-                         layout.path_field, PackedRgba8{0x9AD8FFFF}, 0.8,
-                         GridTextAlign::Left);
+        if (show_path_field) {
+          append_grid_text(*combined, font_atlas, atlas, home_wizard->path_field_text(),
+                           inset_text_rect(layout.path_field, layout.margin),
+                           PackedRgba8{0x9AD8FFFF},
+                           layout.content_scale, GridTextAlign::Left);
+        }
         for (std::int32_t index = 0; index < layout.visible_rows; ++index) {
           const std::int32_t row_index = first + index;
           if (row_index >= count) break;
           const std::string& label = home_wizard->rows()[static_cast<std::size_t>(row_index)].label;
           if (label.empty()) continue;
           const Rect row_rect = MacHomeWizard::row_rect(layout, index);
-          append_grid_text(*combined, font_atlas, atlas, label, row_rect,
-                           PackedRgba8{0xFFFFFFFF}, 0.9, GridTextAlign::Left);
+          append_grid_text(*combined, font_atlas, atlas, label,
+                           inset_text_rect(row_rect, layout.margin),
+                           PackedRgba8{0xFFFFFFFF}, layout.content_scale,
+                           GridTextAlign::Left);
         }
         append_grid_text(*combined, font_atlas, atlas,
-                         mac_ui_string("wizard.legend", ui_locale != nullptr ? *ui_locale : "en"),
-                         layout.footer, PackedRgba8{0xFFFFFFFF}, 0.72);
+                         mac_ui_string("wizard.legend", locale),
+                         layout.footer, PackedRgba8{0xFFFFFFFF}, layout.content_scale);
       }
     }
     if (combined->commands.empty()) {
@@ -1427,7 +1542,7 @@ std::uint64_t MacShell::visual_state_hash() const {
     mix_u64(static_cast<std::uint64_t>(home_wizard_.stage()));
     mix_u64(static_cast<std::uint64_t>(home_wizard_.selected()));
     mix_str(home_wizard_.message());
-    mix_str(home_wizard_.browse_dir());
+    mix_str(home_wizard_.app_folder());
     mix_str(home_wizard_.path_field_text());
   }
   if (icons_wallpaper_ != nullptr) {
@@ -1704,9 +1819,11 @@ Status MacShell::initialize() {
     // path is resolved against the resources of the bundle, so the app needs
     // no file of the checkout to draw its menu.
     auto menu = MacMenuController::create(mac_bundle_resource_path(config_.menu_font_path), "ja",
-                                          static_cast<std::int32_t>(config_.menu_pixel_size));
+                                          static_cast<std::int32_t>(config_.menu_pixel_size),
+                                          config_.machine);
     if (menu.status.ok() && menu.value.has_value()) {
       menu_ = std::move(*menu.value);
+      dump_menu_of_machine(config_.machine, menu_.get());
     } else {
       menu_error_ = menu.status.detail;
     }
@@ -2131,11 +2248,15 @@ bool MacShell::handle_quit_confirmation_scroll(const MacScrollIntent& intent) {
 
 namespace {
 
-// Fills the {token} of a UI string.
+// Fills the {token} of a UI string.  Every occurrence of the token is
+// filled (the explanation of the first run names the machine twice).
 std::string home_fill_token(std::string text, const std::string& token,
                             const std::string& value) {
-  if (const std::size_t at = text.find(token); at != std::string::npos) {
+  if (token.empty()) return text;
+  std::size_t at = text.find(token);
+  while (at != std::string::npos) {
     text.replace(at, token.size(), value);
+    at = text.find(token, at + value.size());
   }
   return text;
 }
@@ -2187,9 +2308,13 @@ std::string MacShell::home_machine_name() const {
   return leaf;
 }
 
+// TEM-0253: the first run offers exactly three choices: the folder the
+// app sits in, the Documents place and the Application Support place.
+// The list of the folders of the app folder and the line for a typed
+// path are not part of this stage any more.
 std::vector<MacHomeWizard::Row> MacShell::home_wizard_rows() {
   std::vector<MacHomeWizard::Row> rows;
-  const std::string dir = home_wizard_.browse_dir();
+  const std::string dir = home_wizard_.app_folder();
   rows.push_back({MacHomeWizard::RowKind::UseCurrent, "", dir});
   rows.push_back({MacHomeWizard::RowKind::Documents, "",
                   mac_home_documents_default(home_context_.user_home,
@@ -2197,24 +2322,24 @@ std::vector<MacHomeWizard::Row> MacShell::home_wizard_rows() {
   rows.push_back({MacHomeWizard::RowKind::AppSupport, "",
                   mac_home_appsupport_default(home_context_.user_home,
                                               home_context_.machine)});
-  rows.push_back({MacHomeWizard::RowKind::CustomPath, "", dir});
-  // The folders inside the browsed folder.
-  std::vector<std::string> names;
-  std::error_code ec;
-  for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-    if (ec) break;
-    std::error_code entry_ec;
-    if (!entry.is_directory(entry_ec)) continue;
-    names.push_back(entry.path().filename().string());
-  }
-  std::sort(names.begin(), names.end());
-  for (const std::string& name : names) {
-    std::string path = dir;
-    if (!path.empty() && path.back() != '/') path += "/";
-    path += name;
-    rows.push_back({MacHomeWizard::RowKind::Directory, name, path});
-  }
   return rows;
+}
+
+// The folder the app sits in: the folder of the ini of the machine (the
+// bundle sits in it).  TEM-0253: this is the folder the wizard starts
+// in and the default of the first choice, not the home directory of the
+// user.
+std::string MacShell::home_app_folder() const {
+  const std::string& ini = home_context_.ini_path;
+  if (!ini.empty()) {
+    const std::size_t slash = ini.find_last_of('/');
+    if (slash != std::string::npos) {
+      if (slash == 0) return "/";
+      return ini.substr(0, slash);
+    }
+  }
+  if (!home_folder_.empty()) return home_folder_;
+  return home_context_.user_home;
 }
 
 std::string MacShell::home_wizard_label(MacHomeWizard::RowKind kind,
@@ -2230,14 +2355,6 @@ std::string MacShell::home_wizard_label(MacHomeWizard::RowKind kind,
       return mac_ui_string("wizard.list.documents", locale);
     case MacHomeWizard::RowKind::AppSupport:
       return mac_ui_string("wizard.list.app_support", locale);
-    case MacHomeWizard::RowKind::Parent:
-      return mac_ui_string("wizard.list.parent", locale);
-    case MacHomeWizard::RowKind::Directory:
-      return path;
-    case MacHomeWizard::RowKind::CustomPath:
-      return mac_ui_string("wizard.list.custom_path", locale);
-    case MacHomeWizard::RowKind::UsePath:
-      return mac_ui_string("wizard.list.use_path", locale);
     case MacHomeWizard::RowKind::Back:
       return mac_ui_string("wizard.list.back", locale);
     case MacHomeWizard::RowKind::OpenInFinder:
@@ -2257,12 +2374,14 @@ std::string MacShell::home_wizard_label(MacHomeWizard::RowKind kind,
 }
 
 void MacShell::open_home_wizard() {
-  const std::string browse = home_context_.user_home.empty()
-                                 ? home_folder_
-                                 : home_context_.user_home;
   home_before_wizard_ = home_folder_;
-  if (!home_wizard_.open(browse)) return;
+  if (!home_wizard_.open(home_app_folder())) return;
   refresh_home_wizard_title();
+  // TEM-0253: the explanation of the first run (the wording of the
+  // boss) sits under the title of the wizard.
+  home_wizard_.set_message(home_fill_token(
+      mac_ui_string("wizard.first_run.info", ui_locale_), "{machine}",
+      home_machine_name()));
   mark_visual_dirty();
 }
 

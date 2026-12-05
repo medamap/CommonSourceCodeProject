@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace neo::mac {
 
@@ -15,14 +17,20 @@ namespace neo::mac {
 // assert that every id has both texts), so a lookup never surfaces a
 // bare id or an empty string for a known id.
 //
-// Japanese texts that render through the menu font atlas are written
-// in kana: the atlas charset of the "ja" locale carries ASCII, CJK
-// punctuation and kana, but no kanji (the M5 font decision).  Texts
-// shown by native dialogs (the first-run wizard) may use kanji,
-// because AppKit renders them with the system fonts.
+// Japanese texts that render through the menu font atlas are written in
+// kanji and kana: the charset of the "ja" locale carries ASCII, the CJK
+// punctuation, the kana and the kanji the texts of the table need (see
+// `mac_ui_ja_extra_charset`, TEM-0253).  The texts of the menu labels
+// stay kana only: the unit checks of the i18n require it.
 
 // One UI string in the requested locale ("en" fallback).
 std::string mac_ui_string(const std::string& id, const std::string& locale);
+
+// The codepoints the Japanese texts of the table need beyond the
+// charset of the atlas of the menu (the kanji).  The builder of the
+// atlas adds them to the charset of the "ja" locale, so every text of
+// the table renders in the canvas (TEM-0253).
+std::vector<std::uint32_t> mac_ui_ja_extra_charset();
 
 // The label overrides of the menu for a locale: a map from the
 // English label of a menu node to its label in the locale.  Labels

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mac_dialog_layout.hpp"
 #include "mac_events.hpp"
 
 #include <algorithm>
@@ -11,7 +12,11 @@
 namespace neo::mac {
 
 // Portable state machine for an in-canvas quit confirmation. Rendering is
-// intentionally left to the caller; layout() supplies the four hit/draw rects.
+// intentionally left to the caller; layout() supplies the hit/draw rects.
+//
+// TEM-0253: the panel and the text follow the size of the window, and the
+// legend of the keys is a band inside the panel, at its bottom (it used to
+// sit at the bottom edge of the window, outside the panel).
 class MacQuitConfirmation {
  public:
   enum class Result { None, Cancelled, Confirmed };
@@ -23,6 +28,16 @@ class MacQuitConfirmation {
     neo::Rect cancel_button{};
     neo::Rect confirm_button{};
     neo::Rect footer{};
+    // The factor of the atlas of the title and of the content, and the
+    // effective height of their text (TEM-0253).
+    double title_scale = 1.0;
+    double content_scale = 1.0;
+    std::int32_t title_height = 16;
+    std::int32_t content_height = 16;
+    // The padding of the panel and the margin of the text inside it
+    // (TEM-0253: no text touches the edge of the panel).
+    std::int32_t pad = 0;
+    std::int32_t margin = 0;
   };
 
   bool open() {
@@ -44,24 +59,31 @@ class MacQuitConfirmation {
   }
 
   static Layout layout(const neo::Rect& viewport) {
-    const std::int32_t width = std::min<std::int32_t>(368, std::max(0, viewport.width - 32));
-    const std::int32_t footer_y = viewport.y + std::max(0, viewport.height - 40);
-    const std::int32_t height = std::min<std::int32_t>(184,
-        std::max(0, footer_y - viewport.y - 8));
-    const std::int32_t x = viewport.x + (viewport.width - width) / 2;
-    const std::int32_t y = viewport.y + (viewport.height - height) / 2;
-    const std::int32_t pad = std::min<std::int32_t>(20, std::max(0, (width - 12) / 2));
-    const std::int32_t gap = std::min<std::int32_t>(12, std::max(0, width - 2 * pad));
-    const std::int32_t button_h = std::min<std::int32_t>(40, std::max(0, height - 92));
-    const std::int32_t button_w = (width - 2 * pad - gap) / 2;
+    // The row of the buttons is a row of the panel: the band of the
+    // legend has its own room below it.
+    const DialogMetrics metrics = mac_dialog_metrics(
+        viewport, kDialogQuitPanelWidthEm, /*visible_rows=*/1,
+        /*message_lines=*/0, /*with_field=*/false);
     Layout out;
-    out.panel = {x, y, width, height};
-    out.title = {x + pad, y + 16, width - 2 * pad, 32};
-    out.cancel_button = {x + pad, y + 76, button_w, button_h};
-    out.confirm_button = {x + pad + button_w + gap, y + 76, button_w, button_h};
-    out.footer = {viewport.x + std::min<std::int32_t>(8, std::max(0, viewport.width / 2)),
-                  footer_y, std::max(0, viewport.width - 16),
-                  std::min<std::int32_t>(32, std::max(0, viewport.height - 8))};
+    out.title_scale = metrics.title_scale;
+    out.content_scale = metrics.content_scale;
+    out.title_height = metrics.title_height;
+    out.content_height = metrics.content_height;
+    out.pad = metrics.pad;
+    out.margin = metrics.margin;
+    out.panel = mac_dialog_panel_rect(viewport, metrics);
+    const std::int32_t x = out.panel.x;
+    const std::int32_t y = out.panel.y;
+    const std::int32_t inner = std::max(0, out.panel.width - 2 * metrics.pad);
+    out.title = mac_dialog_text_rect(out.panel, metrics, y + metrics.pad,
+                                      metrics.title_box);
+    const std::int32_t button_y = out.title.y + metrics.title_box + metrics.gap;
+    const std::int32_t button_h = metrics.row_height;
+    const std::int32_t button_w = std::max(0, (inner - metrics.gap) / 2);
+    out.cancel_button = {x + metrics.pad, button_y, button_w, button_h};
+    out.confirm_button = {x + metrics.pad + button_w + metrics.gap, button_y,
+                          button_w, button_h};
+    out.footer = mac_dialog_footer_rect(out.panel, metrics);
     return out;
   }
 

@@ -1,5 +1,6 @@
 #include "platform/mac/mac_home.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -50,6 +51,24 @@ std::string mac_home_appsupport_default(const std::string& user_home,
 bool mac_path_is_directory(const std::string& path) {
   std::error_code ec;
   return std::filesystem::is_directory(path, ec);
+}
+
+std::vector<std::string> mac_home_visible_subfolders(const std::string& dir) {
+  std::vector<std::string> names;
+  if (dir.empty()) return names;
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+    if (ec) break;
+    std::error_code entry_ec;
+    if (!entry.is_directory(entry_ec)) continue;
+    const std::string name = entry.path().filename().string();
+    // TEM-0253: the hidden folders (the names that start with a dot)
+    // are not shown.
+    if (!name.empty() && name.front() == '.') continue;
+    names.push_back(name);
+  }
+  std::sort(names.begin(), names.end());
+  return names;
 }
 
 bool mac_home_read_recorded(const std::string& ini_path, std::string* home_out) {
