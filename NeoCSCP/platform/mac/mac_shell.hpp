@@ -14,6 +14,7 @@
 #include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
 #include "mac_home_wizard.hpp"
+#include "mac_joystick.hpp"
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
 #include "mac_step.hpp"
@@ -440,6 +441,44 @@ class MacShell {
   MacIconsWallpaperLayer* icons_wallpaper() { return icons_wallpaper_.get(); }
   const MacIconsWallpaperLayer* icons_wallpaper() const { return icons_wallpaper_.get(); }
 
+  // TEM-0255: the state of the joystick system icon.
+  //
+  // The icon carries a mode (not permitted / permitted / JoyKey) and the
+  // connection state of the host joypad.  The mode is rotated by a click of
+  // the icon, the connection state is read through a replaceable boundary
+  // (IMacJoystickConnection), so the detection layer of the follow-up ticket
+  // is plugged in without touching the icon logic.
+  MacJoystickMode joystick_mode() const { return joystick_mode_; }
+  bool joystick_connected() const { return joystick_connected_; }
+  // Rotates the mode of the joystick icon and reports the new mode with a
+  // toast.  The mode is applied to the VM (the JoyKey mode turns the
+  // keyboard input into joypad input there).
+  Status rotate_joystick_mode();
+  // Replaces the boundary of the connection state.  The shell keeps the
+  // boundary alive; the caller keeps the ownership.
+  Status set_joystick_connection(IMacJoystickConnection* connection);
+  // The status word of the joypad the VM delivers to the core.
+  std::uint32_t joystick_status() const;
+
+  // TEM-0255: the PCG system icon.
+  //
+  // The toggle reverses the bit of the core dipswitch the PCG of the machine
+  // uses (src/Android/android_main.cpp, switchPCG) and the displayed state
+  // follows the bit.
+  Status toggle_pcg();
+
+  // Activates a system icon (the action of a click on the icon).
+  //
+  // The mailbox uses it to tap an icon without a pointer, so the tap of the
+  // mailbox and the click on the screen share one path.
+  Status activate_system_icon(gui::SystemIconKind kind);
+
+  // TEM-0255: the ids of the system icons of the machine.
+  //
+  // The set follows the definitions the core was compiled with, so the list
+  // is the observable of the per machine derivation.
+  std::vector<std::string> system_icon_ids() const;
+
   // Enables TEM-0092 media wiring connecting MediaManager + IMediaPort with
   // the icon band, menu open/close/recent actions, and in-canvas file picker.
   // Automatically enables icons_wallpaper from `profile` if not enabled yet.
@@ -648,6 +687,19 @@ class MacShell {
   void check_home_assets(const std::string& home);
   void apply_home_choice(const std::string& home);
   void apply_home_wizard_decision(MacHomeWizard::Decision decision);
+  // TEM-0255: the capabilities of the system icons of the machine.
+  //
+  // The set of the system icons is derived from the definitions the core was
+  // compiled with (the VM reports them), so the icons follow the original
+  // per machine.  The initial state of the toggles comes from the runtime:
+  // the mouse from the input layer, the PCG from the dipswitch of the core.
+  gui::MachineIconCapabilities machine_icon_capabilities(
+      const gui::MachineIconCapabilities& capabilities) const;
+  // Applies the color of the joystick icon (the mode and the connection
+  // state decide it).
+  void refresh_joystick_icon();
+  // Reads the connection state of the host joypad and reports a change.
+  void poll_joystick_connection();
 
   MacShellOptions options_;
   MacShellConfig config_{};
@@ -722,6 +774,13 @@ class MacShell {
   std::string render_backend_source_ = "auto";
   bool window_geometry_dirty_ = false;
   bool initialized_ = false;
+  // TEM-0255: the state of the joystick system icon.
+  MacJoystickMode joystick_mode_ = MacJoystickMode::NotPermitted;
+  bool joystick_connected_ = false;
+  // The boundary of the connection state.  Until the detection layer of the
+  // follow-up ticket exists, the shell owns the "no connection" boundary.
+  std::unique_ptr<MacJoystickConnectionNone> owned_joystick_connection_;
+  IMacJoystickConnection* joystick_connection_ = nullptr;
 };
 
 } // namespace neo::mac

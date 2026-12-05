@@ -15,6 +15,44 @@
 
 namespace neo::mac {
 
+// The build-time features of the machine that decide the system icon set
+// (TEM-0255).
+//
+// The features are the definitions the core compiles the machine with
+// (USE_JOYSTICK, USE_MOUSE and the conditions of the PCG), so the set of
+// the system icons follows the original per machine without naming a
+// machine anywhere.
+struct MacSystemIconFeatures {
+  // The machine has a joystick (the original shows the JOYSTICK icon under
+  // `#ifdef USE_JOYSTICK`).
+  bool has_joystick = false;
+  // The machine has a mouse (the original shows the MOUSE icon under
+  // `#ifdef USE_MOUSE`).
+  bool has_mouse = false;
+  // The machine has a PCG (the original shows the PCG icon for the MZ-80K /
+  // MZ-1200 / MZ-700 and for the PC-8801 with the PCG-8100).
+  bool has_pcg = false;
+  // The bit of the core dipswitch the PCG toggle flips (-1: no PCG).
+  //
+  // The original uses bit 0 for the MZ-80K / MZ-1200 / MZ-700 and bit 3 for
+  // the PCG-8100 of the PC-8801 (src/Android/android_main.cpp, switchPCG).
+  int pcg_dipswitch_bit = -1;
+};
+
+// The mode of the joystick system icon (TEM-0255).
+//
+// The joystick icon of the original is the enable/disable of the joypad, and
+// this port keeps that meaning:
+//
+//   NotPermitted: the joypad input does not reach the emulator.
+//   Permitted:    the joypad input reaches the emulator.
+//   JoyKey:       the keyboard input is converted into joypad input.
+enum class MacJoystickMode : std::uint8_t {
+  NotPermitted = 0,
+  Permitted,
+  JoyKey,
+};
+
 // The VM behind the Mac shell.
 //
 // The VM is the source of the frames the Mac chain presents and the object
@@ -35,6 +73,13 @@ class IMacVm : public IMacFrameProvider, public IVmFrameSource {
   // The human-readable device name of the running machine (from DEVICE_NAME,
   // e.g. "SHARP X1turbo", "NEC PC-8801MA", "SHARP MZ-700 (NTSC)").
   virtual std::string vm_device_name() const { return {}; }
+
+  // The build-time features of the machine that decide the system icon set
+  // (TEM-0255).
+  //
+  // The backend reports the definitions the core was compiled with, so the
+  // shell derives the icon set from the machine itself and not from a name.
+  virtual MacSystemIconFeatures system_icon_features() const { return {}; }
 };
 
 // Optional state save/load capability of a Mac VM backend (TEM-0093).
@@ -180,6 +225,35 @@ class IMacVmControl {
 
   // Monotonic count of resets performed through this interface.
   virtual std::uint64_t vm_reset_count() const = 0;
+
+  // The mode of the joystick system icon (TEM-0255).
+  //
+  // The backend applies the mode to the joypad path of the core: the
+  // JoyKey mode converts the keyboard input into joypad input and delivers
+  // it to the core the way a host joypad would.
+  virtual Status vm_set_joystick_mode(MacJoystickMode mode) {
+    (void)mode;
+    return Status{Status::Unsupported, "the VM backend has no joystick mode"};
+  }
+
+  // The status word of the joypad of a device, in the shape the core reads
+  // it (bit 0 up, bit 1 down, bit 2 left, bit 3 right, bit 4 and up the
+  // buttons).  Zero when no joypad input is delivered.
+  virtual std::uint32_t vm_joystick_status(int device) const {
+    (void)device;
+    return 0;
+  }
+
+  // The mouse state of the core OSD (TEM-0255).
+  //
+  // The original reads the mouse state of its OSD for the initial value of
+  // the MOUSE icon (src/Android/android_main.cpp: emu->get_osd()-
+  // >is_mouse_enabled()).  The port keeps the state in its input layer, so
+  // the core OSD is kept in step with it.
+  virtual Status vm_set_mouse_enabled(bool enabled) {
+    (void)enabled;
+    return Status{Status::Unsupported, "the VM backend has no mouse state"};
+  }
 };
 
 // Optional DEVICE semantic declaration catalog capability of a Mac VM backend

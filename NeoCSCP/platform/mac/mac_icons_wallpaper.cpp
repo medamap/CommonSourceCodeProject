@@ -80,6 +80,58 @@ gui::OverlayPointerPhase to_overlay_phase(MacPointerPhase phase) {
   return gui::OverlayPointerPhase::Move;
 }
 
+bool same_rect(const Rect& a, const Rect& b) {
+  return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+}
+
+// TEM-0255: the explicit color of a system icon in the composed draw list.
+//
+// The GUI layer emits the icon of the system band as a glyph run (and a
+// backing rectangle) or, when no atlas is loaded, as a filled rectangle.  The
+// color of the glyph is the one that decides the color of the icon, so the
+// override replaces it.  The backing rectangle keeps its own color.
+//
+// The destination of a glyph run command is empty (the geometry of the icon
+// sits in the glyphs), so the glyphs carry the rectangle of the icon.
+bool override_system_icon_color(const gui::OverlayLayout& layout,
+                                 gui::SystemIconKind kind,
+                                 PackedRgba8 color,
+                                 DrawList* list) {
+  if (list == nullptr) return false;
+  bool found = false;
+  Rect target{};
+  for (const gui::OverlayIconPlacement& placement : layout.icons) {
+    if (placement.band != gui::IconBandKind::System) continue;
+    if (placement.system_kind != kind) continue;
+    if (!placement.visible) continue;
+    target = placement.clipped_rect;
+    found = true;
+    break;
+  }
+  if (!found) return false;
+
+  bool patched = false;
+  for (DrawCommand& command : list->commands) {
+    if (command.kind != DrawKind::GlyphRun) continue;
+    for (Glyph& glyph : command.glyphs) {
+      if (!same_rect(glyph.destination, target)) continue;
+      glyph.premultiplied_rgba = color;
+      command.premultiplied_rgba = color;
+      patched = true;
+    }
+  }
+  if (patched) return true;
+
+  // No atlas: the icon is one filled rectangle with the color of the icon.
+  for (DrawCommand& command : list->commands) {
+    if (command.kind != DrawKind::FillRect) continue;
+    if (!same_rect(command.destination, target)) continue;
+    command.premultiplied_rgba = color;
+    patched = true;
+  }
+  return patched;
+}
+
 } // namespace
 
 Status MacIconsWallpaperLayer::configure_machine(
@@ -106,6 +158,29 @@ Status MacIconsWallpaperLayer::set_media_state(
 
 Status MacIconsWallpaperLayer::set_system_toggle(gui::SystemIconKind kind, bool on) {
   return controller_.set_system_toggle(kind, on);
+}
+
+Status MacIconsWallpaperLayer::set_system_color(gui::SystemIconKind kind,
+                                                 PackedRgba8 color) {
+  system_colors_[kind] = color;
+  return Status{};
+}
+
+void MacIconsWallpaperLayer::clear_system_colors() { system_colors_.clear(); }
+
+// The fingerprint of the states of the system icons (TEM-0255).
+std::uint64_t MacIconsWallpaperLayer::state_fingerprint() const {
+  std::uint64_t h = 14695981039346656037ull;
+  auto mix = [&h](std::uint64_t value) {
+    h ^= value;
+    h *= 1099511628211ull;
+  };
+  for (const gui::SystemIconState& icon : controller_.system_icons()) {
+    mix(static_cast<std::uint64_t>(icon.kind));
+    mix(icon.is_toggle ? 1u : 0u);
+    mix(icon.toggle_on ? 1u : 0u);
+  }
+  return h;
 }
 
 Status MacIconsWallpaperLayer::set_static_wallpaper(const ImageView& image) {
@@ -261,7 +336,22 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
   if (!built.status.ok() || !built.value.has_value()) {
     return {built.status, std::nullopt};
   }
-  return {Status{}, std::make_shared<const DrawList>(std::move(*built.value))};
+  DrawList list = std::move(*built.value);
+
+  // TEM-0255: the explicit colors of the system icons are applied to the
+  // composed list.  The GUI layer decides the color of a toggle from its own
+  // state, so an icon whose color comes from somewhere else needs this.
+  const auto layout = controller_.layout();
+  if (layout) {
+    for (const auto& entry : system_colors_) {
+      PackedRgba8 color = entry.second;
+      if (ui_color_vision && color_vision != MacColorVisionMode::C) {
+        color = apply_color_vision_packed(color, color_vision);
+      }
+      (void)override_system_icon_color(*layout, entry.first, color, &list);
+    }
+  }
+  return {Status{}, std::make_shared<const DrawList>(std::move(list))};
 }
 
 bool MacIconsWallpaperLayer::pointer(const MacPointerEvent& event,

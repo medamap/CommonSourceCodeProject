@@ -18,6 +18,7 @@
 #include "neo/render.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -58,6 +59,16 @@ class MacIconsWallpaperLayer final : public IWsObjectHandler {
                          bool inserted, bool loading, bool indicator_green = true,
                          media::MediaLampTone lamp_tone = media::MediaLampTone::Legacy);
   Status set_system_toggle(gui::SystemIconKind kind, bool on);
+
+  // TEM-0255: the explicit color of a system icon.
+  //
+  // The GUI layer decides the color of a toggle from its own state, so an
+  // icon whose color is decided by something else (the joystick icon, whose
+  // color follows its mode and the connection state of the joypad) needs an
+  // explicit color.  The color is applied to the composed draw list of the
+  // layer, so the GUI layer stays untouched.
+  Status set_system_color(gui::SystemIconKind kind, PackedRgba8 color);
+  void clear_system_colors();
   Status set_static_wallpaper(const ImageView& image);
   void clear_wallpaper();
   Status set_movie_background(const std::string& movie_path);
@@ -73,6 +84,14 @@ class MacIconsWallpaperLayer final : public IWsObjectHandler {
   // Action history recorded for verification and diagnostics.
   const std::vector<gui::OverlayActionEvent>& action_history() const { return action_history_; }
   void clear_action_history() { action_history_.clear(); }
+
+  // TEM-0255: a fingerprint of the states of the system icons.
+  //
+  // The icons are drawn into the surface of the VM, so a change of the state
+  // of a toggle (the mouse, the PCG) has to be part of the fingerprint of the
+  // presented picture: without it the frame that shows the new state would be
+  // skipped.
+  std::uint64_t state_fingerprint() const;
 
   // Syncs the GUI overlay layout snapshot with physical surface and VM geometry.
   Result<std::shared_ptr<const gui::OverlayLayout>> update_layout(
@@ -123,6 +142,8 @@ class MacIconsWallpaperLayer final : public IWsObjectHandler {
   MacSurfacePolicy surface_policy_{};
   IMacIconActionTarget* action_target_ = nullptr;
   std::vector<gui::OverlayActionEvent> action_history_;
+  // TEM-0255: the explicit colors of the system icons.
+  std::map<gui::SystemIconKind, PackedRgba8> system_colors_;
 
   bool icon_assets_loaded_ = false;
   Generation atlas_generation_ = 0;

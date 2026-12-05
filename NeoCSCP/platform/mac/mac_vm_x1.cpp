@@ -1,5 +1,6 @@
 #include "mac_vm_x1.hpp"
 
+#include "mac_joystick.hpp"
 #include "mac_key_aggregate.hpp"
 #include "mac_media.hpp"
 
@@ -21,6 +22,7 @@
 #endif
 #pragma clang diagnostic pop
 
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -904,6 +906,13 @@ struct MacX1Vm::Impl {
   std::uint32_t vblank_clock = 0;
   std::uint64_t vblank_token = 0;
   std::map<std::uint64_t, std::function<void(const MacVBlankEdge&)>> vblank_armed;
+  // TEM-0255: the state of the joystick system icon.
+  // The mode decides whether the joypad input reaches the core, and the
+  // JoyKey mode converts the keyboard input into joypad input.  The keys
+  // that are held are tracked here, because the conversion needs them.
+  MacJoystickMode joystick_mode = MacJoystickMode::NotPermitted;
+  std::array<std::uint8_t, 256> key_held{};
+  std::uint32_t joystick_status = 0;
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -1085,6 +1094,36 @@ Status MacX1Vm::step() {
 std::string MacX1Vm::state_config_name() const { return std::string(CONFIG_NAME); }
 
 // ---------------------------------------------------------------------------
+// TEM-0255: the build-time features of the system icons
+// ---------------------------------------------------------------------------
+
+// The features are the definitions the core was compiled with, so the set of
+// the system icons follows the original (src/Android/android_main.cpp,
+// initializeGlIcons) without naming a machine anywhere:
+//
+//   - the JOYSTICK icon exists under `#ifdef USE_JOYSTICK`,
+//   - the MOUSE icon exists under `#ifdef USE_MOUSE`,
+//   - the PCG icon exists for the MZ-80K / MZ-1200 / MZ-700 (dipswitch bit 0)
+//     and for the PC-8801 with the PCG-8100 (dipswitch bit 3).
+MacSystemIconFeatures MacX1Vm::system_icon_features() const {
+  MacSystemIconFeatures features;
+#ifdef USE_JOYSTICK
+  features.has_joystick = true;
+#endif
+#ifdef USE_MOUSE
+  features.has_mouse = true;
+#endif
+#if defined(_MZ80K) || defined(_MZ1200) || defined(_MZ700)
+  features.has_pcg = true;
+  features.pcg_dipswitch_bit = 0;
+#elif defined(SUPPORT_PC88_PCG8100)
+  features.has_pcg = true;
+  features.pcg_dipswitch_bit = 3;
+#endif
+  return features;
+}
+
+// ---------------------------------------------------------------------------
 // TEM-0229: the VBlank edge seam of the X1 backend
 // ---------------------------------------------------------------------------
 
@@ -1197,6 +1236,9 @@ Status MacX1Vm::vm_key_down(int legacy_code, bool repeat) {
   if (legacy_code <= 0 || legacy_code >= 256) {
     return invalid("legacy key code out of range");
   }
+  // TEM-0255: the held key is tracked for the JoyKey mode, which turns the
+  // keyboard input into joypad input.
+  impl_->key_held[static_cast<std::size_t>(legacy_code)] = 1;
   // Match Win32 OSD semantics: update core key buffer and notify VM key handler.
   // The aggregate modifier codes ride along with the left/right keys,
   // as in the Win32 OSD, because the core's key matrix reads them.
@@ -1206,6 +1248,7 @@ Status MacX1Vm::vm_key_down(int legacy_code, bool repeat) {
     impl_->emu->key_down(emissions[i].code, false, emissions[i].repeat);
     impl_->emu->get_vm()->key_down(emissions[i].code, emissions[i].repeat);
   }
+  refresh_joystick_status();
   return Status{};
 }
 
@@ -1216,13 +1259,71 @@ Status MacX1Vm::vm_key_up(int legacy_code) {
   if (legacy_code <= 0 || legacy_code >= 256) {
     return invalid("legacy key code out of range");
   }
+  impl_->key_held[static_cast<std::size_t>(legacy_code)] = 0;
   MacKeyAggregator::Emission emissions[2];
   const int count = impl_->key_aggregator.feed(legacy_code, false, false, emissions);
   for (int i = 0; i < count; ++i) {
     impl_->emu->key_up(emissions[i].code, false);
     impl_->emu->get_vm()->key_up(emissions[i].code);
   }
+  refresh_joystick_status();
   return Status{};
+}
+
+// ---------------------------------------------------------------------------
+// TEM-0255: the joystick mode of the system icon
+// ---------------------------------------------------------------------------
+
+Status MacX1Vm::vm_set_joystick_mode(MacJoystickMode mode) {
+  impl_->joystick_mode = mode;
+  refresh_joystick_status();
+  return Status{};
+}
+
+std::uint32_t MacX1Vm::vm_joystick_status(int device) const {
+  if (device != 0) return 0;
+  return impl_->joystick_status;
+}
+
+// The mouse state of the core OSD follows the state of the input layer of
+// the port (TEM-0255), so the state the original reads for the MOUSE icon is
+// the state of the port.
+Status MacX1Vm::vm_set_mouse_enabled(bool enabled) {
+  if (impl_->osd == nullptr) return invalid("the core X1 VM has no OSD");
+  if (enabled) {
+    impl_->osd->enable_mouse();
+  } else {
+    impl_->osd->disable_mouse();
+  }
+  return Status{};
+}
+
+// Recomputes the joypad status word of the JoyKey mode and hands it to the
+// core.
+//
+// The core reads the joypad of the OSD in EMU::update_joystick (src/emu.cpp)
+// every frame and maps it onto the buttons of the machine through the
+// configuration of the core.  Writing the word into the buffer of the OSD is
+// therefore the same seam a host joypad uses.
+void MacX1Vm::refresh_joystick_status() {
+  std::uint32_t status = 0;
+  if (impl_->joystick_mode == MacJoystickMode::JoyKey) {
+    MacJoyKeyAssignment assignment;
+#ifdef USE_JOYSTICK
+    assignment.type = config.joy_to_key_type;
+    assignment.numpad5 = config.joy_to_key_numpad5;
+    for (int i = 0; i < 16; ++i) {
+      assignment.buttons[static_cast<std::size_t>(i)] =
+          config.joy_to_key_buttons[i];
+    }
+#endif
+    status = mac_joykey_status(assignment, impl_->key_held.data());
+  }
+  impl_->joystick_status = status;
+  if (impl_->osd == nullptr) return;
+  uint32_t* buffer = impl_->osd->get_joy_buffer();
+  if (buffer == nullptr) return;
+  buffer[0] = status;
 }
 
 Status MacX1Vm::vm_reset() {
@@ -1231,7 +1332,9 @@ Status MacX1Vm::vm_reset() {
   }
   impl_->emu->reset();
   impl_->key_aggregator.reset();
+  impl_->key_held.fill(0);
   impl_->osd = impl_->emu->get_osd();
+  refresh_joystick_status();
   if (impl_->emu->get_vm() != nullptr) {
     impl_->device = impl_->emu->get_vm()->device_name();
   }
@@ -1730,6 +1833,11 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
 #endif
   if (field == "print_statistics") { *value = config.print_statistics ? 1 : 0; return true; }
   if (field == "special_debug_fdc") { *value = config.special_debug_fdc ? 1 : 0; return true; }
+  // TEM-0255: the dipswitch of the machine carries the PCG bit the system
+  // icon of the PCG toggles (src/Android/android_main.cpp, switchPCG).
+#ifdef USE_DIPSWITCH
+  if (field == "dipswitch") { *value = static_cast<std::int32_t>(config.dipswitch); return true; }
+#endif
 
   [[maybe_unused]] int idx = 0;
 #ifdef USE_FLOPPY_DISK
@@ -1831,6 +1939,14 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
 #endif
   if (field == "print_statistics") { config.print_statistics = (value != 0); return true; }
   if (field == "special_debug_fdc") { config.special_debug_fdc = (value != 0); return true; }
+  // TEM-0255: the dipswitch of the machine carries the PCG bit the system
+  // icon of the PCG toggles (src/Android/android_main.cpp, switchPCG).
+#ifdef USE_DIPSWITCH
+  if (field == "dipswitch") {
+    config.dipswitch = static_cast<std::uint32_t>(value);
+    return true;
+  }
+#endif
 
   [[maybe_unused]] int idx = 0;
 #ifdef USE_FLOPPY_DISK

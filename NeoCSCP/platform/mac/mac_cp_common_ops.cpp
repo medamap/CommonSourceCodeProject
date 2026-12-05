@@ -82,6 +82,10 @@ const ParamSpec kParamSpecs[] = {
      "Printer device type"},
     {"serial_type", "vm_config", ParamValueType::Int, true, true, true, 0, 7,
      "Serial device type"},
+    // TEM-0255: the dipswitch of the core carries the bit the PCG system
+    // icon toggles (src/Android/android_main.cpp, switchPCG).
+    {"dipswitch", "vm_config", ParamValueType::Int, true, true, true, 0, 2147483647,
+     "Core dipswitch of the machine (the PCG icon toggles one bit of it)"},
 
     // Common shell / frontend menu parameters (persisted in {machine}.ini or runtime)
     {"mouse_sensitivity", "shell", ParamValueType::Int, true, true, true, 0, 10,
@@ -142,6 +146,15 @@ const ParamSpec kParamSpecs[] = {
      "Idle frames where draw/present was omitted (read-only)"},
     {"paced_skipped_ticks", "shell", ParamValueType::Int, false, false, false, 0, 0,
      "Display-sync ticks skipped by VM frame pacing (read-only)"},
+    // TEM-0255: the state of the joystick system icon.
+    {"joystick_mode", "shell", ParamValueType::Int, false, false, false, 0, 2,
+     "Joystick icon mode (0=not permitted, 1=permitted, 2=JoyKey, read-only)"},
+    {"joystick_connected", "shell", ParamValueType::Bool, false, false, false, 0, 1,
+     "Connection state of the host joypad (read-only)"},
+    {"joystick_status", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Joypad status word delivered to the core (read-only)"},
+    {"system_icons", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Ids of the system icons of the machine, comma separated (read-only)"},
 };
 
 const ParamSpec* find_param_spec(const std::string& key) {
@@ -400,6 +413,32 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.value = (shell_->speed_mode() == MacSpeedMode::FullSpeed)
                       ? "full_speed"
                       : "real_time";
+      res.found = true;
+      return res;
+    }
+    // TEM-0255: the state of the joystick system icon.
+    if (key == "joystick_mode") {
+      res.value = std::to_string(static_cast<std::int32_t>(shell_->joystick_mode()));
+      res.found = true;
+      return res;
+    }
+    if (key == "joystick_connected") {
+      res.value = shell_->joystick_connected() ? "1" : "0";
+      res.found = true;
+      return res;
+    }
+    if (key == "joystick_status") {
+      res.value = std::to_string(shell_->joystick_status());
+      res.found = true;
+      return res;
+    }
+    if (key == "system_icons") {
+      std::string joined;
+      for (const std::string& id : shell_->system_icon_ids()) {
+        if (!joined.empty()) joined += ",";
+        joined += id;
+      }
+      res.value = joined;
       res.found = true;
       return res;
     }
@@ -808,6 +847,56 @@ bool parse_slot_text(const std::string& text, std::uint32_t* out) {
   return true;
 }
 
+// TEM-0255: the id of a system icon ("icon.system.JOYYSTICK") names the
+// system icon the tap of the mailbox activates.
+bool parse_system_icon_kind(const std::string& id, gui::SystemIconKind* out) {
+  if (out == nullptr) return false;
+  const std::string trimmed = trim_ascii_text(id);
+  const std::string prefix = "icon.system.";
+  if (trimmed.rfind(prefix, 0) != 0) return false;
+  const std::string name = trimmed.substr(prefix.size());
+  for (std::uint8_t index = 0; index <= static_cast<std::uint8_t>(gui::SystemIconKind::Config);
+       ++index) {
+    const auto kind = static_cast<gui::SystemIconKind>(index);
+    if (name == gui::system_icon_name(kind)) {
+      *out = kind;
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string system_icon_tap_reply(const std::string& topic,
+                                  const std::string& request_id,
+                                  const std::string& id_text,
+                                  bool activated,
+                                  const std::string& detail,
+                                  MacShell* shell) {
+  std::ostringstream oss;
+  oss << "{"
+      << "\"status\":\"" << (activated ? "ok" : "error") << "\""
+      << ",\"command\":\"" << json_escape_text(topic) << "\""
+      << ",\"request_id\":\"" << json_escape_text(request_id) << "\""
+      << ",\"id\":\"" << json_escape_text(id_text) << "\""
+      << ",\"activated\":" << (activated ? "true" : "false")
+      << ",\"error_code\":\"" << (activated ? "" : "unsupported") << "\""
+      << ",\"error\":\"" << json_escape_text(detail) << "\"";
+  if (shell != nullptr) {
+    oss << ",\"joystick_mode\":"
+        << static_cast<std::int32_t>(shell->joystick_mode())
+        << ",\"joystick_connected\":" << (shell->joystick_connected() ? "1" : "0")
+        << ",\"joystick_status\":" << shell->joystick_status();
+    const PackedRgba8 color =
+        mac_joystick_icon_color(shell->joystick_mode(), shell->joystick_connected());
+    char buffer[16];
+    std::snprintf(buffer, sizeof(buffer), "#%02X%02X%02X", color.red(), color.green(),
+                  color.blue());
+    oss << ",\"joystick_color\":\"" << buffer << "\"";
+  }
+  oss << "}";
+  return oss.str();
+}
+
 std::string media_menu_reply(const std::string& topic, const std::string& request_id,
                              const std::string& kind_text, std::uint32_t slot,
                              bool opened, const std::string& detail,
@@ -877,6 +966,35 @@ MacControlMessage dispatch_media_menu(MacShell* shell, const MacControlMessage& 
                                             slot, opened, detail, path, items)};
 }
 
+// The tap of a system icon: the icon is activated exactly as a click on the
+// screen activates it (TEM-0255).
+MacControlMessage dispatch_system_icon_tap(MacShell* shell,
+                                           const MacControlMessage& message) {
+  std::string id_text;
+  payload_value(message.payload, "id", &id_text);
+  if (id_text.empty()) payload_value(message.payload, "icon", &id_text);
+  if (id_text.empty()) payload_value(message.payload, "icon_id", &id_text);
+  const std::string reply_topic = message.topic + ".reply";
+  if (shell == nullptr) {
+    return MacControlMessage{reply_topic,
+                             system_icon_tap_reply(message.topic, message.request_id,
+                                                   id_text, false,
+                                                   "the shell is not available", nullptr)};
+  }
+  gui::SystemIconKind kind = gui::SystemIconKind::Exit;
+  if (!parse_system_icon_kind(id_text, &kind)) {
+    return MacControlMessage{reply_topic,
+                             system_icon_tap_reply(message.topic, message.request_id,
+                                                   id_text, false,
+                                                   "unknown system icon", shell)};
+  }
+  const Status activated = shell->activate_system_icon(kind);
+  return MacControlMessage{reply_topic,
+                           system_icon_tap_reply(message.topic, message.request_id,
+                                                 id_text, activated.ok(),
+                                                 activated.detail, shell)};
+}
+
 }  // namespace
 
 struct MacCommonOpsController::Impl {
@@ -921,6 +1039,19 @@ MacControlMessage MacCommonOpsController::dispatch_message(
   // It is a Mac only topic: the portable dispatcher of the mailbox does
   // not know it, so it is answered here.
   if (is_media_menu_topic(message.topic)) {
+    // TEM-0255: the tap of a system icon is the same topic: the payload
+    // names the icon, so the tap of the mailbox and the click on the screen
+    // share one path.
+    if (message.topic == "icon.tap") {
+      std::string id_text;
+      payload_value(message.payload, "id", &id_text);
+      if (id_text.empty()) payload_value(message.payload, "icon", &id_text);
+      if (id_text.empty()) payload_value(message.payload, "icon_id", &id_text);
+      gui::SystemIconKind kind = gui::SystemIconKind::Exit;
+      if (parse_system_icon_kind(id_text, &kind)) {
+        return dispatch_system_icon_tap(impl_->shell, message);
+      }
+    }
     return dispatch_media_menu(impl_->shell, message);
   }
   const MailboxMessage req{message.topic, message.payload};

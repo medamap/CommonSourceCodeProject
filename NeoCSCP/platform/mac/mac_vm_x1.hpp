@@ -63,6 +63,11 @@ class MacX1Vm final : public IMacVm,
   // Advances the core VM by one frame and takes the snapshot of the frame.
   Status step() override;
 
+  // The build-time features of the machine that decide the system icon set
+  // (TEM-0255).  The features are the definitions the core was compiled
+  // with, so no machine name is involved.
+  MacSystemIconFeatures system_icon_features() const override;
+
   // State save/load through the core EMU::save_state / EMU::load_state
   // (FILEIO explicit serialization) without modifying core code.
   std::string state_config_name() const override;
@@ -103,6 +108,13 @@ class MacX1Vm final : public IMacVm,
   Status vm_special_reset() override;
   bool vm_key_pressed(int legacy_code) const override;
   std::uint64_t vm_reset_count() const override;
+
+  // The mode of the joystick system icon (TEM-0255).  The JoyKey mode
+  // converts the keyboard input into joypad input and delivers it to the
+  // core the way a host joypad would.
+  Status vm_set_joystick_mode(MacJoystickMode mode) override;
+  std::uint32_t vm_joystick_status(int device) const override;
+  Status vm_set_mouse_enabled(bool enabled) override;
 
   // DEVICE semantic declaration catalog aggregated via VM_TEMPLATE
   // without modifying protected core code (TEM-0098).
@@ -189,6 +201,9 @@ class MacX1Vm final : public IMacVm,
  private:
   MacX1Vm();
   Status refresh_snapshot();
+  // TEM-0255: recomputes the joypad status word of the JoyKey mode and
+  // hands it to the core.
+  void refresh_joystick_status();
 
   struct Impl;
   std::unique_ptr<Impl> impl_;

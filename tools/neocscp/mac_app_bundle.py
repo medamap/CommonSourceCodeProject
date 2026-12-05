@@ -135,6 +135,7 @@ MAC_NEO_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/mac_vm.cpp",
     "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
     "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+    "NeoCSCP/platform/mac/mac_joystick.cpp",
     "NeoCSCP/platform/mac/mac_core_osd.cpp",
     "NeoCSCP/platform/mac/mac_step.cpp",
     "NeoCSCP/platform/mac/mac_cp_base.cpp",

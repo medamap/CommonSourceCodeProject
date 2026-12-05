@@ -23,6 +23,20 @@ struct UiString {
 // every text of the table renders in the canvas.
 const UiString kUiStrings[] = {
     {"toast.color_vision", "Color Vision: {mode}", "色覚フィルタ: {mode}"},
+    // TEM-0255: the joystick system icon reports its mode and the
+    // connection state of the joypad with a toast.
+    {"toast.joystick.mode", "Joystick: {mode}", "ジョイスティック: {mode}"},
+    {"toast.joystick.connection", "Joystick: {state}", "ジョイスティック: {state}"},
+    {"joystick.mode.not_permitted.en", "Not permitted", "使用不可"},
+    {"joystick.mode.not_permitted.ja", "使用不可", "使用不可"},
+    {"joystick.mode.permitted.en", "Permitted", "使用可能"},
+    {"joystick.mode.permitted.ja", "使用可能", "使用可能"},
+    {"joystick.mode.joykey.en", "JoyKey", "JoyKey"},
+    {"joystick.mode.joykey.ja", "JoyKey", "JoyKey"},
+    {"joystick.state.connected.en", "Connected", "接続済み"},
+    {"joystick.state.connected.ja", "接続済み", "接続済み"},
+    {"joystick.state.disconnected.en", "Not connected", "未接続"},
+    {"joystick.state.disconnected.ja", "未接続", "未接続"},
     {"toast.screenshot_saved", "Screenshot saved: {file}",
      "スクリーンショットを保存しました: {file}"},
     {"toast.screenshot_failed", "Screenshot failed",

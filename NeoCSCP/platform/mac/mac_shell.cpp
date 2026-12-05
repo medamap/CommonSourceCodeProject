@@ -417,11 +417,30 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         // the system icon own one mouse-capture state.
         MacControlController* control = shell_->control();
         MacInput* input = control != nullptr ? control->input() : nullptr;
-        if (input != nullptr && input->toggle_mouse().ok() &&
-            shell_->icons_wallpaper_ != nullptr) {
-          (void)shell_->icons_wallpaper_->set_system_toggle(
-              gui::SystemIconKind::Mouse, input->mouse_enabled());
+        if (input != nullptr && input->toggle_mouse().ok()) {
+          if (shell_->icons_wallpaper_ != nullptr) {
+            (void)shell_->icons_wallpaper_->set_system_toggle(
+                gui::SystemIconKind::Mouse, input->mouse_enabled());
+          }
+          // TEM-0255: the core OSD keeps the mouse state in step, so the
+          // state the original reads for the icon is the state of the port.
+          if (shell_->vm_control() != nullptr) {
+            (void)shell_->vm_control()->vm_set_mouse_enabled(input->mouse_enabled());
+          }
         }
+        break;
+      }
+      case gui::SystemIconKind::Joystick: {
+        // TEM-0255: the click of the joystick icon rotates its mode (not
+        // permitted -> permitted -> JoyKey -> not permitted) and reports the
+        // new mode with a toast.
+        (void)shell_->rotate_joystick_mode();
+        break;
+      }
+      case gui::SystemIconKind::Pcg: {
+        // TEM-0255: the PCG icon toggles the bit of the core dipswitch the
+        // PCG of the machine uses (src/Android/android_main.cpp, switchPCG).
+        (void)shell_->toggle_pcg();
         break;
       }
       case gui::SystemIconKind::Exit:
@@ -1548,7 +1567,18 @@ std::uint64_t MacShell::visual_state_hash() const {
   if (icons_wallpaper_ != nullptr) {
     mix_u64(icons_wallpaper_->layout_generation());
     mix_u64(static_cast<std::uint64_t>(icons_wallpaper_->action_history().size()));
+    // TEM-0255: the state of the icons (the toggles of the mouse and of the
+    // PCG) is drawn into the same surface, so it has to be part of the
+    // fingerprint of the presented picture.
+    mix_u64(icons_wallpaper_->state_fingerprint());
   }
+  // TEM-0255: the joystick icon carries a color that depends on its mode and
+  // on the connection state of the joypad.  The icon is drawn into the same
+  // surface as the VM, so both are part of the fingerprint of the presented
+  // picture: without them the frame that shows the new color would be
+  // skipped and the icon would keep the old color on the screen.
+  mix_u64(static_cast<std::uint64_t>(joystick_mode_));
+  mix_u64(joystick_connected_ ? 0x4A01u : 0x4A00u);
   mix_u64(sound_muted_ ? 0xC1u : 0xC0u);
   if (media_ != nullptr) {
     mix_u64(media_->picker_open() ? 0xB1u : 0xB0u);
@@ -1999,6 +2029,16 @@ Status MacShell::initialize() {
       control_ = std::move(*created_ctrl.value);
     }
   }
+  // TEM-0255: the boundary of the connection state of the joypad.  Until
+  // the detection layer of the follow-up ticket exists, the shell owns the
+  // "no connection" boundary, so the state of the icon is "no connection".
+  if (!owned_joystick_connection_) {
+    owned_joystick_connection_.reset(new MacJoystickConnectionNone());
+  }
+  if (joystick_connection_ == nullptr) {
+    joystick_connection_ = owned_joystick_connection_.get();
+  }
+  joystick_connected_ = joystick_connection_->connected();
   common_ops_.reset();
   {
     auto created_ops = MacCommonOpsController::create(this);
@@ -2102,6 +2142,9 @@ Status MacShell::step() {
   if (media_ != nullptr) {
     media_->sync_icons();
   }
+  // TEM-0255: the connection state of the joypad is read every frame, so a
+  // change of the state is reported and the color of the icon follows.
+  poll_joystick_connection();
   // The step of the stepper is the whole main loop of one frame: the VM is
   // driven, the frame boundary is crossed, the speed control decides whether
   // the frame is presented, and the control plane is served.
@@ -2126,6 +2169,9 @@ Status MacShell::tick() {
   if (media_ != nullptr) {
     media_->sync_icons();
   }
+  // TEM-0255: the connection state of the joypad is read every frame, so a
+  // change of the state is reported and the color of the icon follows.
+  poll_joystick_connection();
   const std::uint64_t frames_before = stepper_->frame_count();
   const Status status = stepper_->tick();
   if (!status.ok()) {
@@ -3000,13 +3046,23 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
   if (icons_wallpaper_->action_target() == nullptr) {
     icons_wallpaper_->set_action_target(default_icon_target_.get());
   }
-  const Status cfg_ok = icons_wallpaper_->configure_machine(capabilities);
+  // TEM-0255: the set of the system icons is derived from the definitions the
+  // core was compiled with, so the icons follow the original per machine.
+  const Status cfg_ok =
+      icons_wallpaper_->configure_machine(machine_icon_capabilities(capabilities));
   if (!cfg_ok.ok()) return cfg_ok;
   (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Sound, !sound_muted_);
   if (control_ != nullptr && control_->input() != nullptr) {
-    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Mouse,
-                                               control_->input()->mouse_enabled());
+    const bool mouse_on = control_->input()->mouse_enabled();
+    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Mouse, mouse_on);
+    // TEM-0255: the core OSD keeps the mouse state in step with the input
+    // layer, so the state the original reads for the icon is the state of
+    // the port.
+    if (vm_control_ != nullptr) {
+      (void)vm_control_->vm_set_mouse_enabled(mouse_on);
+    }
   }
+  refresh_joystick_icon();
   const Status pol_ok = icons_wallpaper_->set_layout_policy(layout_policy_);
   if (!pol_ok.ok()) return pol_ok;
   icons_wallpaper_->set_surface_policy(surface_policy_);
@@ -3024,6 +3080,178 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
     media_->set_icons_layer(icons_wallpaper_.get());
   }
   return Status{};
+}
+
+// ---------------------------------------------------------------------------
+// TEM-0255: the system icons of the machine
+// ---------------------------------------------------------------------------
+
+// The capabilities of the system icons of the machine.
+//
+// The set of the icons is derived from the definitions the core was compiled
+// with (the VM reports them), exactly the conditions the original uses
+// (src/Android/android_main.cpp, initializeGlIcons): the JOYSTICK icon under
+// USE_JOYSTICK, the MOUSE icon under USE_MOUSE and the PCG icon for the
+// machines that have a PCG.  No machine name is involved.
+//
+// The initial state of the toggles comes from the runtime: the MOUSE toggle
+// starts at the mouse state of the input layer (the state the original reads
+// from its OSD) and the PCG toggle starts at the bit of the core dipswitch
+// the PCG of the machine uses.
+gui::MachineIconCapabilities MacShell::machine_icon_capabilities(
+    const gui::MachineIconCapabilities& capabilities) const {
+  gui::MachineIconCapabilities out = capabilities;
+  if (vm_ == nullptr) return out;
+  const MacSystemIconFeatures features = vm_->system_icon_features();
+  out.has_joystick = features.has_joystick;
+  out.has_mouse = features.has_mouse;
+  out.has_pcg = features.has_pcg;
+
+  if (features.has_mouse && control_ != nullptr && control_->input() != nullptr) {
+    out.mouse_initial_on = control_->input()->mouse_enabled();
+  }
+  if (features.has_pcg && features.pcg_dipswitch_bit >= 0 && vm_config_ != nullptr) {
+    std::int32_t dipswitch = 0;
+    if (vm_config_->read_core_config_int("dipswitch", &dipswitch)) {
+      out.pcg_initial_on =
+          (dipswitch & (1 << features.pcg_dipswitch_bit)) != 0;
+    }
+  }
+  return out;
+}
+
+// The color of the joystick icon follows its mode and the connection state
+// of the joypad (TEM-0255).
+void MacShell::refresh_joystick_icon() {
+  if (icons_wallpaper_ == nullptr) return;
+  (void)icons_wallpaper_->set_system_color(
+      gui::SystemIconKind::Joystick,
+      mac_joystick_icon_color(joystick_mode_, joystick_connected_));
+  // The icon is drawn into the surface of the VM, so the new color has to
+  // reach the screen.
+  mark_visual_dirty();
+}
+
+// The connection state of the joypad is read through the boundary, so the
+// detection layer of the follow-up ticket only has to replace the boundary.
+void MacShell::poll_joystick_connection() {
+  if (joystick_connection_ == nullptr) return;
+  const bool connected = joystick_connection_->connected();
+  if (connected == joystick_connected_) return;
+  joystick_connected_ = connected;
+  // The mode does not change with the connection state, only the color does.
+  refresh_joystick_icon();
+  std::string toast_text = mac_ui_string("toast.joystick.connection", ui_locale());
+  const std::string state_token = "{state}";
+  if (const std::size_t at = toast_text.find(state_token);
+      at != std::string::npos) {
+    const std::string state_id = std::string("joystick.state.") +
+                                 (connected ? "connected" : "disconnected") + "." +
+                                 (ui_locale() == "ja" ? "ja" : "en");
+    toast_text.replace(at, state_token.size(), mac_ui_string(state_id, ui_locale()));
+  }
+  show_toast(toast_text);
+}
+
+Status MacShell::set_joystick_connection(IMacJoystickConnection* connection) {
+  joystick_connection_ = connection;
+  joystick_connected_ = connection != nullptr && connection->connected();
+  refresh_joystick_icon();
+  return Status{};
+}
+
+// The click of the joystick icon rotates its mode and reports the new mode
+// with a toast (TEM-0255).
+Status MacShell::rotate_joystick_mode() {
+  if (vm_ != nullptr && !vm_->system_icon_features().has_joystick) {
+    return {Status::Unsupported, "the machine has no joystick"};
+  }
+  const MacJoystickMode next = mac_joystick_next_mode(joystick_mode_);
+  // The mode is applied to the VM first: the JoyKey mode turns the keyboard
+  // input into joypad input there.
+  if (vm_control_ != nullptr) {
+    const Status applied = vm_control_->vm_set_joystick_mode(next);
+    if (!applied.ok()) return applied;
+  }
+  joystick_mode_ = next;
+  refresh_joystick_icon();
+  std::string toast_text = mac_ui_string("toast.joystick.mode", ui_locale());
+  const std::string mode_token = "{mode}";
+  if (const std::size_t at = toast_text.find(mode_token);
+      at != std::string::npos) {
+    const char* mode_name =
+        (next == MacJoystickMode::NotPermitted) ? "not_permitted"
+        : (next == MacJoystickMode::Permitted) ? "permitted"
+                                                : "joykey";
+    const std::string mode_id = std::string("joystick.mode.") + mode_name + "." +
+                                (ui_locale() == "ja" ? "ja" : "en");
+    toast_text.replace(at, mode_token.size(), mac_ui_string(mode_id, ui_locale()));
+  }
+  show_toast(toast_text);
+  return Status{};
+}
+
+std::uint32_t MacShell::joystick_status() const {
+  if (vm_control_ == nullptr) return 0;
+  return vm_control_->vm_joystick_status(0);
+}
+
+// The PCG icon reverses the bit of the core dipswitch the PCG of the machine
+// uses (src/Android/android_main.cpp, switchPCG) and the displayed state
+// follows the bit.
+Status MacShell::toggle_pcg() {
+  if (vm_ == nullptr) {
+    return invalid("the shell has no VM");
+  }
+  const MacSystemIconFeatures features = vm_->system_icon_features();
+  if (!features.has_pcg || features.pcg_dipswitch_bit < 0) {
+    return {Status::Unsupported, "the machine has no PCG"};
+  }
+  if (vm_config_ == nullptr) {
+    return {Status::Unsupported, "the active VM has no core configuration"};
+  }
+  std::int32_t dipswitch = 0;
+  if (!vm_config_->read_core_config_int("dipswitch", &dipswitch)) {
+    return {Status::Unsupported, "the core configuration has no dipswitch"};
+  }
+  const std::int32_t bit = 1 << features.pcg_dipswitch_bit;
+  const std::int32_t next = dipswitch ^ bit;
+  if (!vm_config_->write_core_config_int("dipswitch", next)) {
+    return {Status::Unavailable, "the core configuration refused the dipswitch"};
+  }
+  // The core reads the dipswitch of the machine, so the new value is applied
+  // to the running VM and persisted in {machine}.ini.
+  (void)vm_config_->apply_core_config();
+  (void)save_machine_config();
+  if (icons_wallpaper_ != nullptr) {
+    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Pcg,
+                                               (next & bit) != 0);
+  }
+  return Status{};
+}
+
+// The action of a click on a system icon.  The mailbox taps an icon through
+// it, so both paths share the same behaviour.
+Status MacShell::activate_system_icon(gui::SystemIconKind kind) {
+  if (!default_icon_target_) {
+    return invalid("the shell has no icon action target");
+  }
+  gui::OverlayActionEvent action;
+  action.band = gui::IconBandKind::System;
+  action.icon_id = gui::make_system_icon_id(kind);
+  action.system_kind = kind;
+  default_icon_target_->on_icon_action(action);
+  return Status{};
+}
+
+// The ids of the system icons of the machine (TEM-0255).
+std::vector<std::string> MacShell::system_icon_ids() const {
+  std::vector<std::string> ids;
+  if (icons_wallpaper_ == nullptr) return ids;
+  for (const gui::SystemIconState& icon : icons_wallpaper_->controller().system_icons()) {
+    ids.push_back(icon.id);
+  }
+  return ids;
 }
 
 Status MacShell::enable_media(const media::MediaMachineProfile& profile,
