@@ -18,6 +18,7 @@
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
 #include "mac_step.hpp"
+#include "mac_tap_gestures.hpp"
 #include "mac_vm.hpp"
 #include "osd_sound.hpp"
 #include "neo/render.hpp"
@@ -423,6 +424,35 @@ class MacShell {
   // for operations that have no other visible reaction.  Draw-only:
   // the toast never takes input.
   void show_toast(const std::string& text);
+
+  // TEM-0231: the recovery of the configuration.
+  //
+  // "Undo Config" swaps the file of the configuration of the machine
+  // ({machine}.ini) with its newest backup ({machine}.ini.0).  The undo and
+  // the redo are the same operation, so the action can be pressed again to
+  // go back.  The settings that have a live apply path (the draw method, the
+  // display filter) are applied right away; the other settings take full
+  // effect at the next boot.
+  Status undo_config();
+
+  // True when a backup of the configuration exists, so the action has
+  // something to undo.
+  bool undo_config_available() const;
+
+  // TEM-0231: the tap gestures of the recovery.
+  //
+  // The taps of the canvas are counted while the gap between two taps is at
+  // most half a second; a sequence commits when a second passes with no tap
+  // after the last one.  Exactly three taps open the config menu, ten taps
+  // or more undo the configuration, the counts one and two and the counts
+  // four to nine do nothing (the counts one and two are fully silent).
+  void handle_tap_gesture_tap(std::int64_t now_ms);
+  // The clock of the tap gestures: a sequence that has waited long enough
+  // commits here.
+  void update_tap_gestures(std::int64_t now_ms);
+  // The counter indicator of the tap gestures (the GUI of the app draws it).
+  const MacTapIndicator& tap_indicator() const { return tap_indicator_; }
+  const MacTapGestureRecognizer& tap_gestures() const { return tap_gestures_; }
   // Captures the current VM frame as a PNG in the snapshot folder
   // beside the state files and returns the saved path (TEM-0154).
   Result<std::string> take_screenshot();
@@ -607,6 +637,10 @@ class MacShell {
   bool query_menu_command_id(std::int32_t command_id,
                              std::string* name_out = nullptr,
                              bool* checked_out = nullptr) const;
+  // TEM-0231: the state of the recovery item of the menu ("Undo Config"):
+  // it is available when a backup of the configuration exists.
+  bool query_undo_config_state(const std::string& command, bool* enabled = nullptr,
+                               bool* checked = nullptr, bool* radio = nullptr) const;
 
   // Resolved `{machine}.ini` path bound to this shell (empty when in-memory only).
   const std::string& machine_config_path() const { return machine_ini_path_; }
@@ -620,6 +654,13 @@ class MacShell {
   // boundaries (TEM-0129).
   using UiPointerHandler = std::function<Status(const MacPointerEvent&)>;
   void set_ui_pointer_handler(UiPointerHandler handler);
+
+  // TEM-0231: a pointer event of the canvas that comes from outside the
+  // window (the mailbox).  The event reaches the GUI of the app through the
+  // same path as the event of the mouse, so the recovery gestures of the
+  // configuration can be driven by an operator who reaches the app through
+  // the mailbox.
+  Status handle_ui_pointer(const MacPointerEvent& event);
 
   // Optional exit callback triggered by the Exit system icon.
   using ExitHandler = std::function<void()>;
@@ -675,6 +716,9 @@ class MacShell {
   class DefaultMenuActionTarget;
   class DefaultIconActionTarget;
   MacShell();
+  // TEM-0231: the live apply of the draw method (without a write of the
+  // file of the machine).
+  Status apply_draw_method(const std::string& name);
   void refresh_menu_hooks();
   void bind_presented_screenshot_reader();
   std::vector<MacHomeWizard::Row> home_wizard_rows();
@@ -748,6 +792,10 @@ class MacShell {
   ExitHandler exit_handler_;
   QuitDialogStartedHandler quit_dialog_started_handler_;
   MacQuitConfirmation quit_confirmation_;
+  // TEM-0231: the tap gestures of the recovery of the configuration and
+  // their counter indicator.
+  MacTapGestureRecognizer tap_gestures_;
+  MacTapIndicator tap_indicator_;
   // TEM-0241: the home folder wizard of the app's own GUI.
   MacHomeWizard home_wizard_;
   HomeWizardContext home_context_;

@@ -10,7 +10,7 @@
 // source: persistent/menu-data/pc8801ma.json
 // source sha256: ecb265231b0c63eaaf095f477bce78638e048dfbec1c074b6667c085fa41b5e2
 // dataset: persistent/menu/draft-v7/menu-draft.json
-// dataset sha256: 59ebf7e2acc7d1a0d0dcdb802d5f7e8c7509bb46b354f8f08158a916e0f1a8d5
+// dataset sha256: 6d6df8d6a9caac7c2700d7dae1b46babe9458b52a2dcaa357f549b2f83fe5d3d
 
 #include "mac_menu_data_per_machine.hpp"
 
@@ -260,10 +260,11 @@ const MacMenuNodeData kmz700MenuNodes[] = {
     {"mac-menu-node:process-nice-5", "Low (5)", MacMenuNodeKind::Command, "process_nice_5", 227, 2, true},
     {"mac-menu-node:process-nice-10", "Lower (10)", MacMenuNodeKind::Command, "process_nice_10", 227, 3, true},
     {"mac-menu-node:process-nice-19", "Lowest (19)", MacMenuNodeKind::Command, "process_nice_19", 227, 4, true},
+    {"mac-menu-node:undo-config", "Undo Config", MacMenuNodeKind::Command, "undo_config", -1, 13, true},
 };
 
 const int kmz700MenuRootIndices[] = {
-    0, 37, 47, 51, 60, 69, 98, 209
+    0, 37, 47, 51, 60, 69, 98, 209, 233
 };
 
 // The menu of the machine pc8801ma: the registered data
@@ -535,10 +536,11 @@ const MacMenuNodeData kpc8801maMenuNodes[] = {
     {"mac-menu-node:process-nice-5", "Low (5)", MacMenuNodeKind::Command, "process_nice_5", 259, 2, true},
     {"mac-menu-node:process-nice-10", "Lower (10)", MacMenuNodeKind::Command, "process_nice_10", 259, 3, true},
     {"mac-menu-node:process-nice-19", "Lowest (19)", MacMenuNodeKind::Command, "process_nice_19", 259, 4, true},
+    {"mac-menu-node:undo-config", "Undo Config", MacMenuNodeKind::Command, "undo_config", -1, 13, true},
 };
 
 const int kpc8801maMenuRootIndices[] = {
-    0, 38, 47, 56, 64, 72, 77, 81, 130, 241
+    0, 38, 47, 56, 64, 72, 77, 81, 130, 241, 265
 };
 
 // The rows of one table, with the name of the platform resolved.

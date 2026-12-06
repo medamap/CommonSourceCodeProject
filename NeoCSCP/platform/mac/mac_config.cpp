@@ -1,5 +1,7 @@
 #include "mac_config.hpp"
 
+#include "mac_config_rotation.hpp"
+
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -391,11 +393,10 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
     }
   }
 
-  std::ofstream out(path, std::ios::trunc);
-  if (!out.is_open()) {
-    if (error != nullptr) *error = "the configuration file cannot be written: " + path;
-    return {Status::InvalidArgument, "the configuration file cannot be written"};
-  }
+  // The content of the file is built first and written afterwards, so the
+  // rotation of the backups of the configuration (TEM-0231) can tell whether
+  // the content really changes.
+  std::ostringstream out;
   out << "[" << kShellSection << "]\n";
   if (!config.machine.empty()) {
     out << "machine = " << config.machine << "\n";
@@ -445,12 +446,14 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   if (!preserved.empty()) {
     out << "\n" << preserved;
   }
-  out.flush();
-  if (!out.good()) {
+  // The write of the file of the machine rotates the backups of the
+  // configuration when the content really changes (TEM-0231).
+  const std::string content = out.str();
+  const Status written = write_config_with_rotation(path, content);
+  if (!written.ok()) {
     if (error != nullptr) *error = "failed writing configuration file: " + path;
     return {Status::InvalidArgument, "failed writing configuration file"};
   }
-  out.close();
   // The settings now live in the target file (the machine ini): remove the
   // legacy mac_shell.ini so the two files cannot drift apart again.
   const std::string legacy = legacy_shell_config_path(path);

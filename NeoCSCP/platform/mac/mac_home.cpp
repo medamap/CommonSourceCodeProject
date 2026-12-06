@@ -1,5 +1,7 @@
 #include "platform/mac/mac_home.hpp"
 
+#include "mac_config_rotation.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -178,14 +180,15 @@ bool mac_home_write_recorded(const std::string& ini_path, const std::string& hom
     }
   }
 
-  std::ofstream out(ini_path, std::ios::trunc);
-  if (!out) {
-    if (error != nullptr) *error = "could not open the ini for writing: " + ini_path;
-    return false;
+  std::string content;
+  for (const std::string& line : lines) {
+    content += line;
+    content += "\n";
   }
-  for (const std::string& line : lines) out << line << "\n";
-  out.flush();
-  if (!out) {
+  // The write of the file of the machine rotates the backups of the
+  // configuration when the content really changes (TEM-0231).
+  const neo::Status written = write_config_with_rotation(ini_path, content);
+  if (!written.ok()) {
     if (error != nullptr) *error = "could not write the ini: " + ini_path;
     return false;
   }

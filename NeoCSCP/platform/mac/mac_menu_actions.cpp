@@ -1,5 +1,6 @@
 #include "mac_menu_actions.hpp"
 
+#include "mac_config_rotation.hpp"
 #include "mac_menu_actions_data.hpp"
 #include "mac_vm.hpp"
 
@@ -142,8 +143,19 @@ std::unique_ptr<MacMenuActions> MacMenuActions::create(
 neo::Status MacMenuActions::save() const {
   if (config_path_.empty()) return neo::Status{};
   if (core_config_ != nullptr) {
+    // The writer of the core is the generated one: the content of the file
+    // is read before the write and the backups are rotated afterwards when
+    // the content really changed (TEM-0231).
+    std::string before;
+    const bool had_content = read_config_file(config_path_, &before);
     const Status core_status = core_config_->save_core_config(config_path_);
     if (!core_status.ok()) return core_status;
+    std::string after;
+    if (read_config_file(config_path_, &after) && (!had_content || after != before)) {
+      const Status rotated =
+          rotate_config_backups(config_path_, had_content ? before : std::string());
+      if (!rotated.ok()) return rotated;
+    }
     return write_mac_menu_frontend_config(config_path_, config_);
   }
   return write_mac_menu_config(config_path_, config_);

@@ -1,5 +1,6 @@
 #include "mac_menu_config.hpp"
 
+#include "mac_config_rotation.hpp"
 #include "mac_vm.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -397,10 +399,7 @@ neo::Status write_mac_menu_config_filtered(const std::string& path,
     written.push_back(marker);
   }
 
-  std::ofstream file(path, std::ios::trunc);
-  if (!file.is_open()) {
-    return neo::Status{neo::Status::Unavailable, "the configuration file cannot be written: " + path};
-  }
+  std::ostringstream file;
   // Group entries by section in order of first appearance so each [Section]
   // header is emitted at most once (matching Win32/core PrivateProfile INI
   // semantics) while preserving unrelated sections and keys.
@@ -429,10 +428,9 @@ neo::Status write_mac_menu_config_filtered(const std::string& path,
       file << entry.key << "=" << entry.value << "\n";
     }
   }
-  if (!file.good()) {
-    return neo::Status{neo::Status::Unavailable, "failed while writing configuration file: " + path};
-  }
-  return neo::Status{};
+  // The write of the file of the machine rotates the backups of the
+  // configuration when the content really changes (TEM-0231).
+  return write_config_with_rotation(path, file.str());
 }
 
 } // namespace

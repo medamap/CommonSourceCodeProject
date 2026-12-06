@@ -1,6 +1,7 @@
 #include "mac_shell.hpp"
 
 #include "mac_cp_observe.hpp"
+#include "mac_config_rotation.hpp"
 #include "mac_home.hpp"
 #include "mac_home_assets.hpp"
 #include "mac_assets_appkit.hpp"
@@ -642,6 +643,45 @@ Rect inset_text_rect(const Rect& rect, std::int32_t margin) {
               rect.height};
 }
 
+// Appends a rounded rectangle to a draw list.
+//
+// The draw list of the app has no rounded rectangle, so the shape is built
+// from the rows of the rectangle: the rows of the corners are shorter, the
+// rows of the middle span the whole width.  The result is the rounded
+// square of the counter indicator of the tap gestures (TEM-0231).
+void append_rounded_rect(DrawList& list, const Rect& rect, std::int32_t radius,
+                          PackedRgba8 color) {
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const std::int32_t r = std::min(radius, std::min(rect.width, rect.height) / 2);
+  if (r <= 0) {
+    list.commands.push_back({DrawKind::FillRect, rect, {}, {}, Sampling::Nearest, color, {}});
+    return;
+  }
+  const auto inset_of_row = [&](std::int32_t row) -> std::int32_t {
+    double dy = 0.0;
+    if (row < r) {
+      dy = static_cast<double>(r) - static_cast<double>(row) - 0.5;
+    } else if (row >= rect.height - r) {
+      dy = static_cast<double>(row) - static_cast<double>(rect.height - r) + 0.5;
+    } else {
+      return 0;
+    }
+    const double value = static_cast<double>(r) * static_cast<double>(r) - dy * dy;
+    if (value <= 0.0) return r;
+    const auto inset = static_cast<std::int32_t>(
+        std::lround(static_cast<double>(r) - std::sqrt(value)));
+    return std::max(0, std::min(r, inset));
+  };
+  for (std::int32_t row = 0; row < rect.height; ++row) {
+    const std::int32_t inset = inset_of_row(row);
+    const std::int32_t width = rect.width - 2 * inset;
+    if (width <= 0) continue;
+    list.commands.push_back({DrawKind::FillRect,
+                             Rect{rect.x + inset, rect.y + row, width, 1}, {}, {},
+                             Sampling::Nearest, color, {}});
+  }
+}
+
 // Appends a text that is wrapped into `lines` lines to a draw list.  The
 // lines are drawn from the top of the box (TEM-0253: the explanation of
 // the wizard is a long text).
@@ -669,6 +709,9 @@ void append_wrapped_grid_text(DrawList& list, const MacFontAtlas& font_atlas,
 // selected state-slot thumbnail preview card (z=5), and the portable
 // in-canvas media file picker (z=6) onto MacScreen's gui_provider.
 struct MacShell::GuiOverlayState {
+  // The shell that owns the overlay: the counter indicator of the tap
+  // gestures lives in it (TEM-0231).
+  MacShell* shell = nullptr;
   MacMenuController* menu = nullptr;
   MacMediaController* media = nullptr;
   MacStateController* state = nullptr;
@@ -816,6 +859,56 @@ struct MacShell::GuiOverlayState {
     return true;
   }
 
+  // Appends the counter indicator of the tap gestures (TEM-0231): a
+  // rounded square at the bottom right of the screen (in the landscape
+  // orientation below the lowest system icon).  While the count runs the
+  // square is white and carries the count in black numerals of the font of
+  // the menu (DotGothic16); when the sequence commits the numeral
+  // disappears and the square flashes the colour of the result.
+  void append_tap_indicator(DrawList& combined, const Rect& viewport, bool has_atlas) {
+    if (shell == nullptr) return;
+    const MacTapIndicator& indicator = shell->tap_indicator();
+    if (!indicator.visible()) return;
+    MacTapIndicatorLayout layout;
+    const std::shared_ptr<const MacLayoutState> state = shell->layout_state();
+    if (state) {
+      layout.is_landscape = state->is_landscape;
+      layout.icon_size_px = static_cast<std::int32_t>(state->system_band.icon_size_px);
+      for (const MacIconPlacement& icon : state->icons) {
+        if (icon.kind != MacIconBandKind::System) continue;
+        const Rect& rect = icon.clipped_rect.width > 0 ? icon.clipped_rect : icon.rect;
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (rect.y + rect.height >
+            layout.lowest_system_icon.y + layout.lowest_system_icon.height) {
+          layout.lowest_system_icon = rect;
+        }
+      }
+    }
+    const Rect box = tap_indicator_rect(viewport, layout);
+    if (box.width <= 0 || box.height <= 0) return;
+    PackedRgba8 fill{0xFFFFFFFF};
+    switch (indicator.flash()) {
+      case MacTapFlash::kYellow:
+        fill = PackedRgba8{0xFFFF00FF};
+        break;
+      case MacTapFlash::kBlue:
+        fill = PackedRgba8{0x0000FFFF};
+        break;
+      case MacTapFlash::kRed:
+        fill = PackedRgba8{0xFF0000FF};
+        break;
+      case MacTapFlash::kNone:
+        break;
+    }
+    append_rounded_rect(combined, box, box.width / 4, fill);
+    if (indicator.shows_numeral() && has_atlas && menu != nullptr) {
+      const MacFontAtlas& font_atlas = menu->atlas();
+      const double scale = mac_ui_scale_for_viewport(viewport);
+      append_grid_text(combined, font_atlas, atlas, std::to_string(indicator.count()),
+                       box, PackedRgba8{0x000000FF}, scale);
+    }
+  }
+
   // Appends the toast card (TEM-0153): a translucent dark card at the
   // bottom center of the viewport with the message in white at the
   // menu's glyph scale.  Draw-only; it never takes input.
@@ -842,8 +935,11 @@ struct MacShell::GuiOverlayState {
     const bool draw_toast = toast.visible(toast_now_ms());
     const bool draw_quit = quit_confirmation != nullptr && quit_confirmation->is_open();
     const bool draw_wizard = home_wizard != nullptr && home_wizard->is_open();
+    const bool draw_indicator =
+        shell != nullptr && shell->tap_indicator().visible();
     if (screen == nullptr ||
-        (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard)) {
+        (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard &&
+         !draw_indicator)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -989,9 +1085,6 @@ struct MacShell::GuiOverlayState {
         }
       }
     }
-    if (draw_toast) {
-      append_toast(*combined, viewport, has_atlas);
-    }
     if (draw_quit) {
       combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
                                    Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
@@ -1123,6 +1216,15 @@ struct MacShell::GuiOverlayState {
                          mac_ui_string("wizard.legend", locale),
                          layout.footer, PackedRgba8{0xFFFFFFFF}, layout.content_scale);
       }
+    }
+    // The toast and the counter indicator of the tap gestures are drawn on
+    // top of everything, even on top of the dialogs: they are the reply of
+    // the app to what the user just did (TEM-0153, TEM-0231).
+    if (draw_toast) {
+      append_toast(*combined, viewport, has_atlas);
+    }
+    if (draw_indicator) {
+      append_tap_indicator(*combined, viewport, has_atlas);
     }
     if (combined->commands.empty()) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
@@ -1943,6 +2045,7 @@ Status MacShell::initialize() {
     }
   }
   gui_overlay_ = std::make_shared<GuiOverlayState>();
+  gui_overlay_->shell = this;
   gui_overlay_->menu = menu_.get();
   gui_overlay_->media = media_.get();
   gui_overlay_->state = state_.get();
@@ -2137,6 +2240,10 @@ Status MacShell::step() {
   if (stepper_ == nullptr) {
     return {Status::InvalidArgument, "the shell has no stepper"};
   }
+  // TEM-0231: the clock of the tap gestures.  A sequence of taps that has
+  // waited long enough commits here (the config menu opens or the
+  // configuration is undone).
+  update_tap_gestures(toast_now_ms());
   if (dialog_paused()) return stepper_->service_control();
   // Sync live media mounted/loading states before stepping and presenting.
   if (media_ != nullptr) {
@@ -2165,6 +2272,9 @@ Status MacShell::tick() {
   if (stepper_ == nullptr) {
     return {Status::InvalidArgument, "the shell has no stepper"};
   }
+  // TEM-0231: the clock of the tap gestures (the mailbox run of the app
+  // ticks the shell, not the stepper).
+  update_tap_gestures(toast_now_ms());
   if (dialog_paused()) return stepper_->service_control();
   if (media_ != nullptr) {
     media_->sync_icons();
@@ -2250,6 +2360,14 @@ Status MacShell::save_machine_config() {
 
 void MacShell::set_ui_pointer_handler(UiPointerHandler handler) {
   ui_pointer_handler_ = std::move(handler);
+}
+
+// TEM-0231: a pointer event of the canvas from outside the window.
+Status MacShell::handle_ui_pointer(const MacPointerEvent& event) {
+  if (!ui_pointer_handler_) {
+    return Status{Status::Unavailable, "the pointer of the canvas is not bound"};
+  }
+  return ui_pointer_handler_(event);
 }
 
 void MacShell::request_exit() {
@@ -2836,6 +2954,15 @@ bool MacShell::draw_method_available(const std::string& name) const {
 }
 
 Status MacShell::set_draw_method(const std::string& name) {
+  const Status applied = apply_draw_method(name);
+  if (!applied.ok()) return applied;
+  return save_shell_config();
+}
+
+// The live apply of the draw method: the render chain switches to the
+// backend of the draw method without a restart.  The file of the machine is
+// not written here, so the caller decides whether the change is persisted.
+Status MacShell::apply_draw_method(const std::string& name) {
   std::string item;
   if (!is_draw_method_command("draw_method_" + name, &item)) {
     return Status{Status::InvalidArgument, "unknown draw method: " + name};
@@ -2862,7 +2989,7 @@ Status MacShell::set_draw_method(const std::string& name) {
   render_backend_requested_ = name;
   render_backend_source_ = "menu";
   config_.render_backend = name;
-  return save_shell_config();
+  return Status{};
 }
 
 bool MacShell::query_draw_method_state(
@@ -2941,6 +3068,109 @@ void MacShell::set_progress(bool visible, std::uint32_t percent) {
 void MacShell::show_toast(const std::string& text) {
   if (gui_overlay_ == nullptr) return;
   gui_overlay_->toast.show(text, toast_now_ms());
+}
+
+// TEM-0231: the recovery of the configuration.
+//
+// "Undo Config" swaps the file of the configuration of the machine with its
+// newest backup ({machine}.ini.0).  The undo and the redo are the same
+// operation, so the action can be pressed again to go back.  Nothing is lost
+// except through the normal rotation of the ten generations.
+Status MacShell::undo_config() {
+  const std::string path =
+      machine_ini_path_.empty() ? options_.config_path : machine_ini_path_;
+  if (path.empty()) {
+    return invalid("the path of the configuration of the machine is unknown");
+  }
+  bool swapped = false;
+  const Status swap_status = swap_config_with_backup(path, &swapped);
+  if (!swap_status.ok()) return swap_status;
+  if (!swapped) {
+    return Status{Status::Unavailable, "there is no backup of the configuration to undo"};
+  }
+
+  // The settings of the shell are read again: the file of the machine is the
+  // authority of the [mac] section.
+  MacShellConfig reloaded;
+  std::string error;
+  const Status loaded = load_mac_shell_config(path, &reloaded, &error);
+  if (!loaded.ok()) return loaded;
+  if (!reloaded.machine.empty()) config_ = reloaded;
+
+  // The configuration of the menu is read again too, so the items of the
+  // menu show the state of the restored configuration.
+  if (menu_actions_ != nullptr) (void)menu_actions_->reload();
+
+  // The settings that have a live apply path are applied right away: the
+  // draw method switches the render chain without a restart and the display
+  // filter is applied to the surface.  The other settings (the size of the
+  // window, the position, the sleep inhibition) take full effect at the
+  // next boot.
+  if (!config_.render_backend.empty() && config_.render_backend != render_backend_requested_) {
+    (void)apply_draw_method(config_.render_backend);
+  }
+  const Sampling sampling = config_.display_filter == "nearest" ? Sampling::Nearest
+                                                                 : Sampling::Bilinear;
+  if (sampling != effective_display_filter()) {
+    FilterSettings next = filter_settings_;
+    next.sampling = sampling;
+    (void)set_filter_settings(next);
+  }
+  return Status{};
+}
+
+bool MacShell::undo_config_available() const {
+  const std::string path =
+      machine_ini_path_.empty() ? options_.config_path : machine_ini_path_;
+  if (path.empty()) return false;
+  std::error_code ec;
+  return std::filesystem::is_regular_file(config_backup_path(path, 0), ec);
+}
+
+// TEM-0231: the tap gestures of the recovery.
+//
+// The taps are counted while the gap between two taps is at most half a
+// second.  The counts one and two are fully silent: the indicator shows
+// nothing and no toast is raised.
+void MacShell::handle_tap_gesture_tap(std::int64_t now_ms) {
+  tap_gestures_.tap(now_ms);
+  const int count = tap_gestures_.count();
+  if (count <= 1) {
+    // A new sequence starts: the indicator shows nothing while the count is
+    // below the threshold of three.
+    tap_indicator_.begin_sequence();
+  }
+  tap_indicator_.set_count(count);
+}
+
+void MacShell::update_tap_gestures(std::int64_t now_ms) {
+  // The flash of the result of the last sequence ends.
+  tap_indicator_.tick(now_ms);
+  MacTapGestureAction action = MacTapGestureAction::kNone;
+  int committed = 0;
+  if (!tap_gestures_.tick(now_ms, &action, &committed)) return;
+
+  // The sequence committed: the numeral disappears and the square flashes
+  // the colour of the result for one second.
+  tap_indicator_.flash(MacTapGestureRecognizer::flash_of_count(committed), now_ms);
+  const std::string toast = MacTapGestureRecognizer::toast_of_count(committed);
+  if (!toast.empty()) show_toast(toast);
+
+  switch (action) {
+    case MacTapGestureAction::kConfigMenu: {
+      // Exactly three taps: the config menu opens.
+      if (menu_ != nullptr) menu_->open_root();
+      break;
+    }
+    case MacTapGestureAction::kUndoConfig: {
+      // Ten taps or more: the configuration is undone.
+      (void)undo_config();
+      break;
+    }
+    case MacTapGestureAction::kNothing:
+    case MacTapGestureAction::kNone:
+      break;
+  }
 }
 
 Result<std::string> MacShell::take_screenshot() {
@@ -3375,6 +3605,12 @@ Status MacShell::invoke_menu_command(const std::string& command,
   if (command == "sleep_inhibit_toggle") {
     return set_sleep_inhibit_enabled(!config_.sleep_inhibit);
   }
+  if (command == "undo_config") {
+    // TEM-0231: the recovery item of the menu.  It is a Mac-only command,
+    // so it is handled here and not by the engine of the menu actions.
+    // The mailbox reaches it through the same path (menu.invoke).
+    return undo_config();
+  }
   int requested_nice = 0;
   if (process_nice_for_command(command, &requested_nice)) {
     const bool changed = !config_.has_process_nice || config_.process_nice != requested_nice;
@@ -3457,6 +3693,12 @@ Status MacShell::invoke_menu_command_id(std::int32_t command_id,
 bool MacShell::query_menu_command(const std::string& command,
                                   std::int32_t* id_out,
                                   bool* checked_out) const {
+  if (command == "undo_config") {
+    // TEM-0231: the recovery item of the menu (a Mac-only command).
+    if (id_out != nullptr) *id_out = 0;
+    if (checked_out != nullptr) *checked_out = false;
+    return true;
+  }
   if (query_process_nice_state(command, nullptr, checked_out, nullptr)) {
     // Mac-only commands use names, not generated Windows command IDs.
     if (id_out != nullptr) *id_out = 0;
@@ -3470,10 +3712,19 @@ bool MacShell::query_menu_command(const std::string& command,
   return true;
 }
 
+// TEM-0231: the state of the recovery item of the menu ("Undo Config").
+bool MacShell::query_undo_config_state(const std::string& command, bool* enabled,
+                                       bool* checked, bool* radio) const {
+  if (command != "undo_config") return false;
+  if (enabled != nullptr) *enabled = undo_config_available();
+  if (checked != nullptr) *checked = false;
+  if (radio != nullptr) *radio = false;
+  return true;
+}
+
 bool MacShell::query_menu_command_id(std::int32_t command_id,
                                      std::string* name_out,
-                                     bool* checked_out) const {
-  if (menu_actions_ == nullptr) return false;
+                                     bool* checked_out) const {  if (menu_actions_ == nullptr) return false;
   const neo::MenuActionSpec* spec = menu_actions_->engine().find_by_id(command_id);
   if (spec == nullptr) return false;
   if (name_out != nullptr) *name_out = spec->command;
@@ -3493,7 +3744,11 @@ void MacShell::refresh_menu_hooks() {
           const std::string& command, bool* enabled, bool* checked,
           bool* radio, std::optional<std::string>* dynamic_label) {
         if (raw_shell != nullptr &&
-            raw_shell->query_process_nice_state(command, enabled, checked, radio)) {
+            raw_shell->query_sleep_inhibit_state(command, enabled, checked, radio)) {
+          return true;
+        }
+        if (raw_shell != nullptr &&
+            raw_shell->query_undo_config_state(command, enabled, checked, radio)) {
           return true;
         }
         if (raw_shell != nullptr &&
@@ -3627,7 +3882,15 @@ Status MacShell::enable_observe(const MacObserveOptions& options) {
 void MacShell::bind_presented_screenshot_reader() {
   if (observe_ == nullptr) return;
   observe_->set_presented_frame_reader(
-      [this]() { return quit_confirmation_.is_open() || home_wizard_.is_open(); },
+      [this]() {
+        // The presented frame carries the GUI of the app: it is the frame to
+        // read when the GUI shows something the frame of the machine does
+        // not carry (a dialog, the toast, the counter indicator of the tap
+        // gestures).
+        if (quit_confirmation_.is_open() || home_wizard_.is_open()) return true;
+        if (tap_indicator_.visible()) return true;
+        return gui_overlay_ != nullptr && gui_overlay_->toast.visible(toast_now_ms());
+      },
       [this](std::uint32_t* width, std::uint32_t* height) -> Result<ByteBuffer> {
         // Mailbox commands can be dispatched in the same frame as menu.invoke
         // or a selection change. Present any dirty GUI before reading it back.

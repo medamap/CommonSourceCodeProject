@@ -8,7 +8,7 @@
 // source: persistent/menu/draft-v7/wasm-gui-x1turbo-proposal.json
 // source sha256: 6198672c78729251a0bd48c4e789bfc9c79158000e05093cd90e101bd95ed190
 // dataset: persistent/menu/draft-v7/menu-draft.json
-// dataset sha256: 59ebf7e2acc7d1a0d0dcdb802d5f7e8c7509bb46b354f8f08158a916e0f1a8d5
+// dataset sha256: 6d6df8d6a9caac7c2700d7dae1b46babe9458b52a2dcaa357f549b2f83fe5d3d
 
 #include "mac_menu_data.hpp"
 
@@ -305,10 +305,11 @@ const MacMenuNodeData kMenuNodes[] = {
     {"mac-menu-node:process-nice-5", "Low (5)", MacMenuNodeKind::Command, "process_nice_5", 279, 2, true},
     {"mac-menu-node:process-nice-10", "Lower (10)", MacMenuNodeKind::Command, "process_nice_10", 279, 3, true},
     {"mac-menu-node:process-nice-19", "Lowest (19)", MacMenuNodeKind::Command, "process_nice_19", 279, 4, true},
+    {"mac-menu-node:undo-config", "Undo Config", MacMenuNodeKind::Command, "undo_config", -1, 13, true},
 };
 
 const int kMenuRootIndices[] = {
-    0, 40, 50, 60, 70, 80, 92, 97, 102, 107, 112, 145, 261
+    0, 40, 50, 60, 70, 80, 92, 97, 102, 107, 112, 145, 261, 285
 };
 
 } // namespace

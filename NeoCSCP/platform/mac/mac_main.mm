@@ -584,7 +584,8 @@ Status MacSleepInhibitor::set_enabled(bool enabled) {
 //
 // Grammar matched to Android reference (android_main.cpp + EmulatorActivity.java
 // + custom_dialog_layout.xml + 追補2):
-//   * Closed menu: 3 pointer-up taps within 500ms (TRIPLE_TAP_TIMEOUT) opens Root menu.
+//   * Closed menu: the taps are counted by the recognizer of the shell
+//     (TEM-0231); a committed sequence of three taps opens the Root menu.
 //   * Open menu:
 //     - Fixed [BACK] button returns 1 hierarchy level up (or closes at Root).
 //     - Fixed [CANCEL] button closes menu immediately.
@@ -594,10 +595,10 @@ Status MacSleepInhibitor::set_enabled(bool enabled) {
 //     - Outside tap does NOT close menu (dialog.setCancelable(false) parity).
 class MacMenuHandler final : public neo::mac::IWsObjectHandler {
  public:
-  static constexpr std::uint64_t kTripleTapTimeoutMs = 500u;
   static constexpr std::uint64_t kDoubleTapTimeoutMs = 500u;
 
-  explicit MacMenuHandler(neo::mac::MacMenuController* menu) : menu_(menu) {}
+  MacMenuHandler(neo::mac::MacMenuController* menu, neo::mac::MacShell* shell)
+      : menu_(menu), shell_(shell) {}
 
   bool pointer(const neo::mac::MacPointerEvent& event, const std::string& object_id,
                const std::string& region) override {
@@ -607,21 +608,13 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
 
     if (!menu_->visible()) {
       if (event.phase == neo::mac::MacPointerPhase::Up) {
-        const std::uint64_t now_ms = event_time_ms(event);
-        if (triple_tap_count_ > 0 && now_ms >= last_triple_tap_ms_ &&
-            (now_ms - last_triple_tap_ms_) <= kTripleTapTimeoutMs) {
-          ++triple_tap_count_;
-        } else {
-          triple_tap_count_ = 1;
-        }
-        last_triple_tap_ms_ = now_ms;
-        if (triple_tap_count_ == 3) {
-          triple_tap_count_ = 0;
-          last_triple_tap_ms_ = 0;
-          last_row_id_.clear();
-          last_row_tap_ms_ = 0;
-          menu_->open_root();
-          return true;
+        // TEM-0231: the taps of the canvas are counted by the recognizer of
+        // the shell.  The menu opens only when the sequence commits (three
+        // taps and the pause of one second), so the menu never appears at
+        // the third tap and eats the taps that follow.
+        if (shell_ != nullptr) {
+          shell_->handle_tap_gesture_tap(
+              static_cast<std::int64_t>(event_time_ms(event)));
         }
       }
       return false;
@@ -816,10 +809,10 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
   }
 
   neo::mac::MacMenuController* menu_ = nullptr;
+  // TEM-0231: the shell that counts the taps of the recovery gestures.
+  neo::mac::MacShell* shell_ = nullptr;
   bool swallow_release_ = false;
   std::uint32_t swallow_release_code_ = 0;
-  int triple_tap_count_ = 0;
-  std::uint64_t last_triple_tap_ms_ = 0;
   std::string last_row_id_;
   std::uint64_t last_row_tap_ms_ = 0;
   std::uint64_t last_row_click_count_ = 0;
@@ -1048,6 +1041,89 @@ Status MacMainHost::initialize() {
       if (shell != nullptr && kind == "dialog") shell->set_headless_dialog_paused(false);
     });
     control_plane->set_transport(impl_->mailbox_transport.get());
+    // TEM-0231: the pointer of the canvas.  The tap reaches the GUI of the
+    // app through the same path as the tap of the mouse, so an operator who
+    // reaches the app through the mailbox can drive the recovery gestures of
+    // the configuration (and read the counter indicator back through the
+    // presented frame).
+    {
+      MacShell* pointer_shell = impl_->state.shell.get();
+      (void)control_plane->register_handler("control.pointer",
+          [pointer_shell](const MacControlContext& ctx) {
+        MacControlEnvelope reply;
+        reply.request_id = ctx.request.request_id;
+        reply.command = ctx.request.command;
+        reply.sequence = ctx.request.sequence;
+        reply.frame_index = ctx.frame.index;
+        reply.is_reply = true;
+        const std::string& payload = ctx.request.payload;
+        const auto field = [&payload](const std::string& key, std::string* out) {
+          const std::size_t at = payload.find(key + "=");
+          if (at == std::string::npos) return false;
+          std::size_t begin = at + key.size() + 1;
+          std::size_t end = payload.find_first_of(" \t\r\n", begin);
+          if (end == std::string::npos) end = payload.size();
+          if (out != nullptr) *out = payload.substr(begin, end - begin);
+          return true;
+        };
+        std::string action = "tap";
+        std::string x_text;
+        std::string y_text;
+        std::string stamp_text;
+        (void)field("action", &action);
+        const bool has_x = field("x", &x_text);
+        const bool has_y = field("y", &y_text);
+        const bool has_stamp = field("timestamp_ms", &stamp_text);
+        const std::int32_t x = has_x ? static_cast<std::int32_t>(std::strtol(x_text.c_str(), nullptr, 10)) : 0;
+        const std::int32_t y = has_y ? static_cast<std::int32_t>(std::strtol(y_text.c_str(), nullptr, 10)) : 0;
+        const std::uint64_t stamp = has_stamp
+            ? static_cast<std::uint64_t>(std::strtoull(stamp_text.c_str(), nullptr, 10))
+            : 0;
+        if (pointer_shell == nullptr) {
+          reply.status_code = Status::Unavailable;
+          reply.status_detail = "the shell is not attached";
+          reply.payload = "{\"status\":\"error\"}";
+          return reply;
+        }
+        neo::mac::MacPointerEvent down;
+        down.pointer_id = 1;
+        down.x = x;
+        down.y = y;
+        down.phase = neo::mac::MacPointerPhase::Down;
+        down.buttons = 1u;
+        down.timestamp_ms = stamp;
+        Status status = pointer_shell->handle_ui_pointer(down);
+        if (status.ok() && (action == "tap" || action == "down")) {
+          neo::mac::MacPointerEvent up = down;
+          up.phase = neo::mac::MacPointerPhase::Up;
+          up.buttons = 0u;
+          status = pointer_shell->handle_ui_pointer(up);
+        }
+        std::ostringstream oss;
+        oss << "{\"status\":\"" << (status.ok() ? "ok" : "error") << "\""
+            << ",\"command\":\"control.pointer\""
+            << ",\"request_id\":\"" << ctx.request.request_id << "\""
+            << ",\"x\":" << x << ",\"y\":" << y
+            << ",\"timestamp_ms\":" << stamp
+            // TEM-0231: the state of the recovery gestures, so the operator
+            // (and the check of the ticket) can read what the taps did.
+            << ",\"menu_present\":"
+            << (pointer_shell->menu() != nullptr ? "true" : "false")
+            << ",\"menu_visible\":"
+            << ((pointer_shell->menu() != nullptr && pointer_shell->menu()->visible())
+                    ? "true" : "false")
+            << ",\"tap_count\":" << pointer_shell->tap_gestures().count()
+            << ",\"indicator_visible\":"
+            << (pointer_shell->tap_indicator().visible() ? "true" : "false")
+            << "}";
+        reply.payload = oss.str();
+        if (!status.ok()) {
+          reply.status_code = status.code;
+          reply.status_detail = status.detail;
+        }
+        return reply;
+      });
+    }
     // Headless dialog contract.  Producers use this host-level event rather
     // than presenting AppKit UI: a threshold hit is durably announced before
     // the loop is stopped; a non-hit remains an auditable default action.
@@ -2065,7 +2141,7 @@ Status MacMainHost::sync_menu_events() {
     existing->set_focusable(true);
     return Status{};
   }
-  auto handler = std::make_shared<MacMenuHandler>(menu);
+  auto handler = std::make_shared<MacMenuHandler>(menu, state.shell.get());
   auto object = std::unique_ptr<neo::mac::WsObject>(
       new neo::mac::WsObject("menu", viewport, handler.get()));
   object->set_interactive(true);
