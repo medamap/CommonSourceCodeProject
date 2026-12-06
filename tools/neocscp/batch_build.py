@@ -9,10 +9,13 @@ canonical list (the 122 emulators of ``readme.txt``).
     NeoCSCP/BuildBatch/build --platform mac --all --release
 
 The artifacts of a run are written to
-``NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}/``:
+``NeoCSCP/BuildBatch/{platform}_{yyyymmdd}/``:
 
-    {machine}.app                       the built bundle (the only content of
-                                        the artifact folder)
+    {machine}.app                       the built bundle (one per machine,
+                                        directly inside the artifact folder)
+    SHA256SUMS                          the checksums of the bundles of the
+                                        folder, regenerated from the content
+                                        of the folder
 
 and everything else goes to
 ``NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd-hhmmss}/``:
@@ -24,6 +27,12 @@ and everything else goes to
     ledger.jsonl                        the machine readable ledger (appended)
     ledger.txt                          the human readable ledger (appended)
     summary.json                        the summary of the run
+
+TEM-0263: the artifact folder carries the date only (no time), so a rebuild
+of the same day and the same platform lands in the SAME folder: the bundle of
+the machine is replaced by the new build and ``SHA256SUMS`` is regenerated
+from the content of the folder.  The work directory keeps the time, so the
+runs of one day stay separated from each other.
 
 The ledger is appended after every machine, so an interrupted run keeps the
 machines that are already done.  A failed machine never stops the run.
@@ -51,16 +60,27 @@ if __package__ in (None, ""):
 from .canonical import Refusal
 from .machine_plan import resolve_canonical_machines
 from .mac_app_bundle import build_machine_app, sha256_file
+from .platforms import artifact_stamp as platform_artifact_stamp
 from .platforms import run_stamp as platform_run_stamp
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH_ROOT = ROOT / "NeoCSCP" / "BuildBatch"
 LAUNCHER_SOURCE = ROOT / "tools" / "neocscp" / "neocscp_launcher.c"
 
+#: The name of the checksum list inside the artifact folder (TEM-0263).
+ARTIFACT_CHECKSUMS = "SHA256SUMS"
+
 
 def run_stamp(platform: str) -> str:
-    """The name of a run: ``{platform}_{yyyymmdd-hhmmss}`` (TEM-0242)."""
+    """The name of the work directory of a run: ``{platform}_{yyyymmdd-hhmmss}``
+    (TEM-0242)."""
     return platform_run_stamp(platform)
+
+
+def artifact_stamp(platform: str) -> str:
+    """The name of the artifact folder of a run: ``{platform}_{yyyymmdd}``
+    (TEM-0263: the date only, no time)."""
+    return platform_artifact_stamp(platform)
 
 
 def canonical_machine_list(root: Path = ROOT) -> List[Dict[str, object]]:
@@ -153,6 +173,76 @@ def summarize_failure(exc: Exception, limit: int = 12) -> str:
     return reason
 
 
+def install_bundle(bundle: Path, artifact_bundle: Path) -> bool:
+    """Put the built bundle into the artifact folder (TEM-0263).
+
+    The artifact folder carries the date only, so a rebuild of the same day
+    and the same platform finds the bundle of the machine already there.  The
+    old bundle is then REPLACED by the new build: the replacement is the
+    semantics of the build itself (the bundle that is there is the output of
+    the earlier build of the same machine of the same day), not a manual
+    deletion by the caller.
+
+    A bundle of ANOTHER machine that is not part of this build is not touched
+    here; what happens to it is decided by the auditor (see the report of
+    TEM-0263).
+
+    True when a bundle was replaced.
+    """
+    bundle = Path(bundle)
+    artifact_bundle = Path(artifact_bundle)
+    replaced = False
+    if artifact_bundle.exists():
+        shutil.rmtree(artifact_bundle)
+        replaced = True
+    artifact_bundle.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(bundle), str(artifact_bundle))
+    return replaced
+
+
+def bundle_sha256(bundle: Path) -> str:
+    """The sha256 of a bundle: the digests of its files, in a fixed order.
+
+    A bundle is a directory, so the digest is taken over the relative path
+    and the digest of every file of the bundle (the symlinks are taken as
+    their target).  The same content always gives the same digest.
+    """
+    bundle = Path(bundle)
+    digest = hashlib.sha256()
+    entries = sorted((path for path in bundle.rglob("*")
+                       if path.is_file() or path.is_symlink()),
+                      key=lambda path: path.relative_to(bundle).as_posix())
+    for path in entries:
+        relative = path.relative_to(bundle).as_posix()
+        digest.update(relative.encode("utf-8") + b"\0")
+        if path.is_symlink():
+            digest.update(b"L" + path.readlink().as_posix().encode("utf-8"))
+        else:
+            digest.update(b"F" + sha256_file(path).encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def write_artifact_checksums(artifact_dir: Path) -> Dict[str, object]:
+    """Write ``SHA256SUMS`` of the artifact folder from its current content.
+
+    The checksum list is written INSIDE the artifact folder (TEM-0263) and it
+    holds one line per bundle of the folder, with the digest of the bundle.
+    It is regenerated after every build, so a rebuild of the same day updates
+    it: the list always describes the content of the folder.
+    """
+    artifact_dir = Path(artifact_dir)
+    lines: List[str] = []
+    bundles: List[str] = []
+    for bundle in sorted(artifact_dir.glob("*.app")):
+        bundles.append(bundle.name)
+        lines.append(f"{bundle_sha256(bundle)}  {bundle.name}")
+    checksum_path = artifact_dir / ARTIFACT_CHECKSUMS
+    checksum_path.write_text(
+        ("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
+    return {"checksum_file": checksum_path.as_posix(), "bundles": bundles}
+
+
 def build_one_machine(
     machine: str,
     artifact_dir: Path,
@@ -167,8 +257,11 @@ def build_one_machine(
     TEM-0242: the intermediates of the machine (the objects, the binaries,
     the logs, the manifest) are written to the work directory
     (``works/{platform}_{stamp}/machines/{machine}/``) and only the finished
-    bundle is moved into the artifact folder (``{platform}_{stamp}/``), which
-    holds nothing but the ``.app`` bundles.
+    bundle is moved into the artifact folder (``{platform}_{yyyymmdd}/``).
+
+    TEM-0263: the artifact folder carries the date only, so a rebuild of the
+    same day finds the bundle of the machine already there; it is REPLACED by
+    the new build (see :func:`install_bundle`).
     """
     started = time.time()
     artifact_dir = Path(artifact_dir)
@@ -178,8 +271,6 @@ def build_one_machine(
         raise RuntimeError(f"ABORT: the machine directory already exists: {machine_dir}")
     machine_dir.mkdir(parents=True, exist_ok=True)
     artifact_bundle = artifact_dir / f"{machine}.app"
-    if artifact_bundle.exists():
-        raise RuntimeError(f"ABORT: the bundle already exists: {artifact_bundle}")
     record: Dict[str, object] = {
         "machine": machine,
         "platform": platform,
@@ -198,12 +289,12 @@ def build_one_machine(
             reuse_objects=reuse_objects,
         )
         bundle = Path(str(build_record["bundle"]["path"]))
-        artifact_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(bundle), str(artifact_bundle))
+        replaced = install_bundle(bundle, artifact_bundle)
         record.update({
             "status": "success",
             "app_path": artifact_bundle.as_posix(),
             "app_sha256": build_record["bundle"]["executable_sha256"],
+            "replaced_previous_bundle": replaced,
             "work_dir": machine_dir.as_posix(),
             "manifest": (machine_dir / "manifest.json").as_posix(),
             "architectures": build_record["fat_binary"]["architectures"],
@@ -304,12 +395,18 @@ def prepare_release(
 ) -> Dict[str, object]:
     """Zip the artifact folder and write the checksum list (TEM-0242).
 
-    The zip is made from the artifact folder (its content is only the ``.app``
-    bundles) and it is written next to the artifact folder.  The checksum
-    list is written OUTSIDE the artifact folder too, so the artifact folder
-    itself holds nothing but the bundles and can be zipped as it is.
+    The zip is made from the artifact folder (its content is the ``.app``
+    bundles and the ``SHA256SUMS`` of the folder) and it is written next to
+    the artifact folder.  The checksum list of the RELEASE (the digest of the
+    zip) is written OUTSIDE the artifact folder, next to the zip; the
+    checksum list of the bundles (``SHA256SUMS``) is inside the artifact
+    folder and is regenerated from the content of the folder after every
+    build (TEM-0263).
     """
     artifact_dir = Path(artifact_dir)
+    # The caller (allexecute) always passes the work directory of the run; the
+    # fallback is only the name of the artifact folder (TEM-0263: the name of
+    # the artifact folder carries no time any more).
     works_dir = Path(works_dir) if works_dir is not None else artifact_dir.parent / "works" / artifact_dir.name
     release_root = Path(release_root) if release_root is not None else artifact_dir.parent
     run_name = run_name or artifact_dir.name
@@ -367,14 +464,18 @@ def render_release_note(
     lines.append("## Artifacts")
     lines.append("")
     lines.append(
-        "- the artifact folder holds only the `.app` bundles, one per machine, "
-        "directly inside it; the folder is zipped as it is")
+        "- the artifact folder holds the `.app` bundles, one per machine, "
+        "directly inside it, and the `SHA256SUMS` of the bundles")
     lines.append(
         "- the zip of the artifact folder is written next to the artifact folder "
-        "and its content is only the `.app` bundles")
+        "and its content is the `.app` bundles and the `SHA256SUMS` of the folder")
     lines.append(
-        "- `SHA256SUMS` is written next to the artifact folder (outside of it), "
-        "so the artifact folder itself holds nothing but the bundles")
+        "- the `SHA256SUMS` inside the artifact folder holds the digest of every "
+        "bundle of the folder; it is regenerated from the content of the folder "
+        "after every build, so a rebuild of the same day updates it")
+    lines.append(
+        "- the `SHA256SUMS` next to the artifact folder holds the digest of the "
+        "zip of the release")
     lines.append(
         "- the ledgers of the run (`ledger.jsonl`, `ledger.txt`, `summary.json`) "
         "live in the work directory `NeoCSCP/BuildBatch/works/{platform}_{stamp}/`")

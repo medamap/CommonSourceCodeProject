@@ -17,14 +17,22 @@ runs the whole pipeline unattended, in this order:
      run, in the work directory `NeoCSCP/BuildBatch/works/{platform}_{stamp}/`.
 
 TEM-0242 (the boss of 2026-12-04/05): the artifact folder
-`NeoCSCP/BuildBatch/{platform}_{stamp}/` holds ONLY the distribution
-artifacts (the `{machine}.app` bundles, directly inside it), so the folder
-can be zipped as it is.  Everything else (the generation output, the
-ledgers, the precheck output, the per-machine intermediates) is written to
+`NeoCSCP/BuildBatch/{platform}_{yyyymmdd}/` holds ONLY the distribution
+artifacts (the `{machine}.app` bundles, directly inside it, and the
+`SHA256SUMS` of the bundles), so the folder can be zipped as it is.
+Everything else (the generation output, the ledgers, the precheck output,
+the per-machine intermediates) is written to
 `NeoCSCP/BuildBatch/works/{platform}_{stamp}/`.  The stamp of a run is
 `{platform}_{yyyymmdd-hhmmss}` (a hyphen between the date and the time) and
 `--platform` is a required option (the eight identifiers of
 `tools/neocscp/platforms.py`).
+
+TEM-0263 (the boss of 2026-12-06 05:56): the artifact folder carries the
+DATE ONLY -- `{platform}_{yyyymmdd}`, without the time -- so the artifacts of
+one day and one platform live in one folder.  A rebuild of the same day
+therefore lands in the SAME folder: the bundle of the machine is replaced by
+the new build and `SHA256SUMS` is regenerated from the content of the folder.
+The work directory keeps the time, so the runs of one day stay separated.
 
 No step waits for a human: no interactive input, no manual glue.  A failed
 machine is recorded with its reason and never stops the run.
@@ -50,17 +58,24 @@ if __package__ in (None, ""):
     __package__ = "tools.neocscp"
 
 from .batch_build import (
+    ARTIFACT_CHECKSUMS,
     Ledger as BuildLedger,
     build_one_machine,
     canonical_machine_list,
     format_ledger_line,
     prepare_release,
     summarize as summarize_build,
+    write_artifact_checksums,
 )
 from .frontend_precheck import run_precheck
 from .machine_generation import generate_machine, summarize as summarize_generation, target_set
 from .machine_plan import GENERATED_CONFIG_DIR
-from .platforms import BUILDABLE_PLATFORMS, PLATFORMS, run_stamp
+from .platforms import (
+    BUILDABLE_PLATFORMS,
+    PLATFORMS,
+    artifact_stamp,
+    run_stamp,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH_ROOT = ROOT / "NeoCSCP" / "BuildBatch"
@@ -98,6 +113,22 @@ class GenerationLedger:
             fp.write(format_generation_line(record) + "\n")
             fp.flush()
             os.fsync(fp.fileno())
+
+
+def default_directories(platform: str, batch_root: Optional[Path] = None) -> Dict[str, Path]:
+    """The two directories of a run (TEM-0263).
+
+    The artifact folder carries the DATE ONLY (``{platform}_{yyyymmdd}``): the
+    artifacts of one day and one platform live in one folder, so a rebuild of
+    the same day lands in the same folder.  The work directory keeps the
+    time (``{platform}_{yyyymmdd-hhmmss}``): the runs of one day stay
+    separated from each other.
+    """
+    root = Path(batch_root) if batch_root is not None else BATCH_ROOT
+    return {
+        "artifact_dir": root / artifact_stamp(platform),
+        "works_dir": root / "works" / run_stamp(platform),
+    }
 
 
 def select_machines(args: argparse.Namespace, root: Path) -> List[str]:
@@ -231,8 +262,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                              "this is the default when no machine is selected")
     parser.add_argument("--out-dir", default=None,
                         help="the artifact directory of the run (default: "
-                             "NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}); it holds "
-                             "only the .app bundles")
+                             "NeoCSCP/BuildBatch/{platform}_{yyyymmdd}); it holds "
+                             "the .app bundles and their SHA256SUMS")
     parser.add_argument("--works-dir", default=None,
                         help="the work directory of the run (default: "
                              "NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd-hhmmss}); it holds "
@@ -260,23 +291,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     machines = select_machines(args, root)
     stamp = run_stamp(args.platform)
+    directories = default_directories(args.platform)
     if args.out_dir:
         run_dir = Path(args.out_dir)
         if not run_dir.is_absolute():
             run_dir = root / run_dir
     else:
-        run_dir = BATCH_ROOT / stamp
+        run_dir = directories["artifact_dir"]
     if args.works_dir:
         works_dir = Path(args.works_dir)
         if not works_dir.is_absolute():
             works_dir = root / works_dir
     else:
-        works_dir = BATCH_ROOT / "works" / stamp
-    # TEM-0242: the artifact folder holds nothing but the .app bundles, so a
-    # folder that holds something else is never written into.
+        works_dir = directories["works_dir"]
+    # TEM-0242: the artifact folder holds nothing but the .app bundles and
+    # their checksum list, so a folder that holds something else is never
+    # written into.  TEM-0263: the checksum list of the folder is allowed
+    # (the folder is written into again by a rebuild of the same day).
     if run_dir.is_dir():
         foreign = sorted(path.name for path in run_dir.iterdir()
-                         if not path.name.endswith(".app"))
+                         if not path.name.endswith(".app")
+                         and path.name != ARTIFACT_CHECKSUMS)
         if foreign:
             print(json.dumps({"code": "ARTIFACT_DIR_NOT_CLEAN",
                               "artifact_dir": run_dir.as_posix(),
@@ -339,6 +374,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "started_at": build_started_at,
             "duration_seconds": round(time.time() - build_started, 2),
         })
+        # TEM-0263: the checksum list of the artifact folder is regenerated
+        # from the current content of the folder, so a rebuild of the same day
+        # updates it.
+        build_summary["artifact_checksums"] = write_artifact_checksums(run_dir)
+        print(f"checksums: {build_summary['artifact_checksums']['checksum_file']}")
         if args.release:
             build_summary["release"] = prepare_release(
                 artifact_dir=run_dir,
@@ -356,6 +396,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "works_dir": works_dir.as_posix(),
         "platform": args.platform,
         "stamp": run_dir.name,
+        "artifact_stamp": artifact_stamp(args.platform),
+        "works_stamp": stamp,
         "machines": list(machines),
         "machine_count": len(machines),
         "started_at": started_at,

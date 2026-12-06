@@ -48,7 +48,7 @@ A failed machine is recorded with its reason and never stops the run.
 --all-targets      every build target of the checkout (the vcxproj set); this
                    is the default when no machine is selected
 --out-dir <dir>    the artifact directory of the run (default:
-                   NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss})
+                   NeoCSCP/BuildBatch/{platform}_{yyyymmdd})
 --works-dir <dir>  the work directory of the run (default:
                    NeoCSCP/BuildBatch/works/{platform}_{yyyymmdd-hhmmss})
 --release          zip the artifact folder, write the sha256 checksum list and
@@ -61,21 +61,36 @@ A failed machine is recorded with its reason and never stops the run.
 --reuse-objects    reuse the object files of a previous run
 ```
 
-The name of a run is `{platform}_{yyyymmdd-hhmmss}`: the date and the time are
-separated by a hyphen, and every name is lowercase.
+Two names are derived from the platform and the moment of a run, and every
+name is lowercase:
+
+  * the **artifact folder** is `{platform}_{yyyymmdd}` -- the date only, no
+    time (TEM-0263);
+  * the **work directory** is `works/{platform}_{yyyymmdd-hhmmss}` -- the date
+    and the time are separated by a hyphen, so the runs of one day stay
+    separated from each other.
 
 ## the layout of a run
 
 The **artifact folder** holds the distribution artifacts and nothing else: the
-`{machine}.app` bundles, directly inside it.  The folder can therefore be
-zipped as it is, and the zip holds only the bundles.
+`{machine}.app` bundles, directly inside it, and the `SHA256SUMS` of the
+bundles.  The folder can therefore be zipped as it is, and the zip holds the
+bundles and their checksum list.
 
 ```
-NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}/
+NeoCSCP/BuildBatch/{platform}_{yyyymmdd}/
   x1turbo.app                     the built bundle of x1turbo
   pc8801ma.app                    the built bundle of pc8801ma
   mz700.app                       the built bundle of mz700
+  SHA256SUMS                      the digest of every bundle of the folder
 ```
+
+The artifact folder carries the DATE ONLY, so a rebuild of the same day and
+the same platform lands in the SAME folder: the bundle of the machine is
+replaced by the new build and `SHA256SUMS` is regenerated from the current
+content of the folder.  A bundle of ANOTHER machine that is not part of the
+build is left alone; what happens to it is decided by the auditor (the
+decision is not the driver's).
 
 Everything else lives in the **work directory** of the run: the generation
 output, the ledgers, the precheck output and the per-machine intermediates.
@@ -111,14 +126,22 @@ machines that are already done, and a failed machine never stops the run.
 writes the zip next to the artifact folder:
 
 ```
-NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}.zip    the zip of the bundles
-NeoCSCP/BuildBatch/SHA256SUMS                          the checksum of the zip
-NeoCSCP/BuildBatch/{platform}_{yyyymmdd-hhmmss}.SHA256SUMS  its per-run copy
+NeoCSCP/BuildBatch/{platform}_{yyyymmdd}.zip    the zip of the bundles
+NeoCSCP/BuildBatch/SHA256SUMS                   the checksum of the zip
+NeoCSCP/BuildBatch/{platform}_{yyyymmdd}.SHA256SUMS  its per-run copy
 ```
 
-The checksum list is written OUTSIDE the artifact folder, so the artifact
-folder itself holds nothing but the bundles and the content of the zip is
-exactly the `.app` bundles.
+There are two checksum lists, and they are not the same thing:
+
+  * the `SHA256SUMS` INSIDE the artifact folder holds the digest of every
+    bundle of the folder; it is regenerated from the content of the folder
+    after every build, so a rebuild of the same day updates it;
+  * the `SHA256SUMS` NEXT TO the artifact folder holds the digest of the zip
+    of the release.
+
+The checksum list of the release is written OUTSIDE the artifact folder, so
+the artifact folder itself holds nothing but the bundles and their own
+checksum list.
 
 ## the bundle and the one ini of a machine
 
@@ -148,8 +171,10 @@ application support area of the app, so a run never adds a file next to a
 bundle.
 
 The resident app `NeoCSCP/x1turbo.app` is never written by this driver: every
-artifact goes into the run directory, and the driver refuses to build into a
-directory that already holds a bundle.
+artifact goes into the artifact directory of the run.  The driver refuses to
+build into a directory that holds something else than the `.app` bundles and
+their `SHA256SUMS`; a bundle of the same machine that is already there is
+replaced by the new build (TEM-0263).
 
 The source composition and the preprocessor definitions of every machine are
 derived mechanically from `vc++2017/{machine}.vcxproj` and `src/vm/{machine}`
@@ -161,3 +186,9 @@ The runs of the earlier layout (for example `mac_20261204_213757`, and the
 run `mac_20261205_162304` of the previous day) keep their old shape: they
 are not moved and not deleted by the driver.  They are history; a new run
 always uses the new layout.
+
+The runs of 2026-12-06 (the final build, `mac_20261206-050256`,
+`mac_20261206-050515`, `mac_20261206-050733` and the folder `mac_20261206`
+that was assembled from them) keep their old shape as well: the new layout
+(TEM-0263) applies from the next build onward, and the driver never rebuilds,
+renames or regenerates them.
