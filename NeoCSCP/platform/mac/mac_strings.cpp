@@ -21,6 +21,12 @@ struct UiString {
 // the older texts of the native wizard); the kanji they need is added
 // to the charset of the font atlas by `mac_ui_ja_extra_charset`, so
 // every text of the table renders in the canvas.
+//
+// TEM-0249: the rule of the kana writing is abolished.  Every Japanese
+// text of the table is ordinary Japanese now: a word that has a kanji
+// spelling is written with it (「使う」, 「入れる」, 「決定する」...), and the
+// words that have no kanji spelling (the loanwords and the particles)
+// stay as they are.
 const UiString kUiStrings[] = {
     {"toast.color_vision", "Color Vision: {mode}", "色覚フィルタ: {mode}"},
     // TEM-0255: the joystick system icon reports its mode and the
@@ -52,9 +58,9 @@ const UiString kUiStrings[] = {
      "The home folder holds this machine's ROM files and disks. "
      "You can change it later from the menu.",
      "ホームフォルダには、この機種のROMファイルとディスクを置きます。"
-     "あとでメニューから変更できます。"},
+     "後からメニューから変更できます。"},
     {"wizard.ask.documents", "Use Documents Folder (Recommended)",
-     "ドキュメントフォルダを使う (おすすめ)"},
+     "ドキュメントフォルダを使う (推奨)"},
     {"wizard.ask.app_support", "Use Application Support Folder",
      "Application Support フォルダを使う"},
     {"wizard.ask.choose", "Choose Folder...", "フォルダを選ぶ..."},
@@ -121,8 +127,8 @@ const UiString kUiStrings[] = {
     // TEM-0253: the two texts the instruction named.  The row of the typed
     // path is not offered at the first run any more (the shape of the boss),
     // but the coinages are gone: the texts are proper Japanese now.
-    {"wizard.list.custom_path", "Type another path", "べつのパスを入力する"},
-    {"wizard.list.use_path", "Use the typed path", "入力したパスをつかう"},
+    {"wizard.list.custom_path", "Type another path", "別のパスを入力する"},
+    {"wizard.list.use_path", "Use the typed path", "入力したパスを使う"},
     {"wizard.list.back", "Choose another folder", "別のフォルダを選ぶ"},
     {"wizard.list.open", "Open in Finder", "Finder で開く"},
     {"wizard.list.continue", "Continue", "続ける"},
@@ -132,16 +138,16 @@ const UiString kUiStrings[] = {
     {"wizard.missing.info",
      "The ROM/FONT files of {machine} are missing. Put the files you "
      "dumped from your own {machine} into this folder.",
-     "{machine} の ROM/FONT ファイルがありません。 自分の {machine} から "
-     "吸い出した ファイルを このフォルダに いれてください。"},
+     "{machine} の ROM/FONT ファイルがありません。自分の {machine} から"
+     "吸い出したファイルをこのフォルダに入れてください。"},
     {"wizard.missing.generic",
      "{machine} needs a ROM. Put the ROM/FONT files you dumped from your "
      "own {machine} into this folder.",
-     "{machine} の ROM が ひつようです。 自分の {machine} から 吸い出した "
-     "ROM/FONT ファイルを このフォルダに いれてください。"},
+     "{machine} の ROM が必要です。自分の {machine} から吸い出した "
+     "ROM/FONT ファイルをこのフォルダに入れてください。"},
     {"wizard.done.message",
      "The home folder is set. The machine starts from it.",
-     "ホームフォルダを けっていしました。 マシンは このフォルダから はじまります。"},
+     "ホームフォルダを決定しました。マシンはこのフォルダから始まります。"},
     // TEM-0253: the quit confirmation of the app's own GUI (the same
     // drawing path as the wizard).
     {"quit.title", "Quit the application?", "アプリケーションを終了しますか?"},
@@ -153,18 +159,23 @@ const UiString kUiStrings[] = {
 };
 
 // The Japanese labels of the menu, keyed by the English label.
-// Kana only: the labels are drawn into the menu of the canvas, and the
-// charset of the atlas of the menu carries the kana (the unit checks of
-// the i18n require it).  Labels that read the same in Japanese (proper
+//
+// TEM-0249: the rule of the kana writing is abolished.  The labels are
+// ordinary Japanese now: a word that has a kanji spelling is written with
+// it (「終了」, 「挿入」, 「再生」...), and the loanwords and the words that
+// have no kanji spelling stay as they are (「コントロール」, 「リセット」...).
+// The labels are drawn into the menu of the canvas, and the charset of
+// the atlas of the menu carries the kanji of the labels (the blocks of the
+// ideographs, TEM-0249).  Labels that read the same in Japanese (proper
 // nouns, numbers, units) are not listed.
 const std::map<std::string, std::string> kMenuLabelsJa = {
     {"Control", "コントロール"},
     {"Reset", "リセット"},
     {"Full Speed", "フルスピード"},
-    {"Drive VM in M1/R/W Cycle", "M1/R/WサイクルでVMをうごかす"},
+    {"Drive VM in M1/R/W Cycle", "M1/R/WサイクルでVMを動かす"},
     {"Paste", "ペースト"},
     {"Stop", "ストップ"},
-    {"Romaji to Kana", "ローマじから かなへ"},
+    {"Romaji to Kana", "ローマ字からかなへ"},
     {"Save State", "ステートセーブ"},
     {"State 0", "ステート 0"},
     {"State 1", "ステート 1"},
@@ -180,23 +191,23 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
     {"Debug Main CPU", "メインCPUデバッグ"},
     {"Debug Sub CPU", "サブCPUデバッグ"},
     {"Debug Keyboard CPU", "キーボードCPUデバッグ"},
-    {"Close Debugger", "デバッガをとじる"},
-    {"Exit", "おわる"},
-    {"Insert", "いれる"},
+    {"Close Debugger", "デバッガを閉じる"},
+    {"Exit", "終了"},
+    {"Insert", "挿入"},
     {"Eject", "イジェクト"},
-    {"Insert Blank 2D Disk", "ブランク2Dディスクをいれる"},
-    {"Insert Blank 2DD Disk", "ブランク2DDディスクをいれる"},
-    {"Insert Blank 2HD Disk", "ブランク2HDディスクをいれる"},
+    {"Insert Blank 2D Disk", "ブランク2Dディスクを挿入"},
+    {"Insert Blank 2DD Disk", "ブランク2DDディスクを挿入"},
+    {"Insert Blank 2HD Disk", "ブランク2HDディスクを挿入"},
     {"Write Protected", "ライトプロテクト"},
-    {"Correct Timing", "タイミングをあわせる"},
-    {"Ignore CRC Errors", "CRCエラーをむしする"},
-    {"Recent", "さいきん"},
-    {"Play", "さいせい"},
-    {"Rec", "ろくおん"},
-    {"Play Button", "さいせいボタン"},
+    {"Correct Timing", "タイミングを調整する"},
+    {"Ignore CRC Errors", "CRCエラーを無視する"},
+    {"Recent", "最近"},
+    {"Play", "再生"},
+    {"Rec", "録音"},
+    {"Play Button", "再生ボタン"},
     {"Stop Button", "ストップボタン"},
-    {"Fast Forward", "はやおくり"},
-    {"Fast Rewind", "まきもどし"},
+    {"Fast Forward", "早送り"},
+    {"Fast Rewind", "巻き戻し"},
     {"APSS Forward", "APSSフォワード"},
     {"APSS Rewind", "APSSリワインド"},
     {"Waveform Shaper", "ウェーブフォームシェイパー"},
@@ -208,10 +219,10 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
     {"Keyboard Mode A", "キーボードモード A"},
     {"Keyboard Mode B", "キーボードモード B"},
     {"Sound", "サウンド"},
-    {"Play FDD Noise", "FDDノイズをならす"},
-    {"Play CMT Noise", "CMTノイズをならす"},
-    {"Play CMT Signal", "CMTシグナルをならす"},
-    {"Play CMT Voice", "CMTボイスをならす"},
+    {"Play FDD Noise", "FDDノイズを鳴らす"},
+    {"Play CMT Noise", "CMTノイズを鳴らす"},
+    {"Play CMT Signal", "CMTシグナルを鳴らす"},
+    {"Play CMT Voice", "CMTボイスを鳴らす"},
     {"Display", "ディスプレイ"},
     {"High Resolution", "ハイレゾ"},
     {"Standard", "スタンダード"},
@@ -224,32 +235,32 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
     {"Named Pipe", "ネームドパイプ"},
     {"MIDI Device", "MIDIデバイス"},
     {"Host", "ホスト"},
-    {"Rec Movie", "ムービーろくが"},
-    {"Rec Sound", "サウンドろくおん"},
+    {"Rec Movie", "ムービー録画"},
+    {"Rec Sound", "サウンド録音"},
     {"Capture Screen", "スクリーンキャプチャ"},
     {"Mouse", "マウス"},
-    {"Mouse Sensitive 0", "マウスかんど 0"},
-    {"Mouse Sensitive 1", "マウスかんど 1"},
-    {"Mouse Sensitive 2", "マウスかんど 2"},
-    {"Mouse Sensitive 3", "マウスかんど 3"},
-    {"Mouse Sensitive 4", "マウスかんど 4"},
-    {"Mouse Sensitive 5", "マウスかんど 5"},
-    {"Mouse Sensitive 6", "マウスかんど 6"},
-    {"Mouse Sensitive 7", "マウスかんど 7"},
-    {"Mouse Sensitive 8", "マウスかんど 8"},
-    {"Mouse Sensitive 9", "マウスかんど 9"},
-    {"Mouse Sensitive 10", "マウスかんど 10"},
+    {"Mouse Sensitive 0", "マウス感度 0"},
+    {"Mouse Sensitive 1", "マウス感度 1"},
+    {"Mouse Sensitive 2", "マウス感度 2"},
+    {"Mouse Sensitive 3", "マウス感度 3"},
+    {"Mouse Sensitive 4", "マウス感度 4"},
+    {"Mouse Sensitive 5", "マウス感度 5"},
+    {"Mouse Sensitive 6", "マウス感度 6"},
+    {"Mouse Sensitive 7", "マウス感度 7"},
+    {"Mouse Sensitive 8", "マウス感度 8"},
+    {"Mouse Sensitive 9", "マウス感度 9"},
+    {"Mouse Sensitive 10", "マウス感度 10"},
     {"Screen", "スクリーン"},
-    {"Rotate 0deg", "かいてん 0ど"},
-    {"Rotate +90deg", "かいてん +90ど"},
-    {"Rotate 180deg", "かいてん 180ど"},
-    {"Rotate -90deg", "かいてん -90ど"},
-    {"H System Icon Size", "システムアイコンサイズ (よこ)"},
-    {"H File Icon Size", "ファイルアイコンサイズ (よこ)"},
-    {"V System Icon Size", "システムアイコンサイズ (たて)"},
-    {"V File Icon Size", "ファイルアイコンサイズ (たて)"},
-    {"Screen Top Margin", "スクリーンうえマージン"},
-    {"Screen Bottom Margin", "スクリーンしたマージン"},
+    {"Rotate 0deg", "回転 0度"},
+    {"Rotate +90deg", "回転 +90度"},
+    {"Rotate 180deg", "回転 180度"},
+    {"Rotate -90deg", "回転 -90度"},
+    {"H System Icon Size", "システムアイコンサイズ (横)"},
+    {"H File Icon Size", "ファイルアイコンサイズ (横)"},
+    {"V System Icon Size", "システムアイコンサイズ (縦)"},
+    {"V File Icon Size", "ファイルアイコンサイズ (縦)"},
+    {"Screen Top Margin", "スクリーン上マージン"},
+    {"Screen Bottom Margin", "スクリーン下マージン"},
     {"Filter", "フィルタ"},
     {"Green Filter", "グリーンフィルタ"},
     {"RGB Filter", "RGBフィルタ"},
@@ -258,24 +269,29 @@ const std::map<std::string, std::string> kMenuLabelsJa = {
     {"SuperImpose Mode", "スーパーインポーズモード"},
     {"Switch On / Off", "オン/オフ"},
     {"Realtime Mix", "リアルタイムミックス"},
-    {"Light Weight Mix", "けいりょうミックス"},
+    {"Light Weight Mix", "軽量ミックス"},
     {"Volume", "ボリューム"},
-    {"Input", "にゅうりょく"},
+    {"Input", "入力"},
     {"Joystick #1", "ジョイスティック #1"},
     {"Joystick #2", "ジョイスティック #2"},
     {"Joystick To Keyboard", "ジョイスティックをキーボードに"},
-    {"Wait Vsync", "Vsyncまち"},
-    {"Use DirectInput", "DirectInputをつかう"},
-    {"Disable Windows 8 DWM", "Windows 8 DWMをむこうにする"},
-    {"Show Status Bar", "ステータスバーをみせる"},
+    {"Wait Vsync", "Vsync待ち"},
+    {"Use DirectInput", "DirectInputを使う"},
+    {"Disable Windows 8 DWM", "Windows 8 DWMを無効にする"},
+    {"Show Status Bar", "ステータスバーを表示する"},
     {"Bilinear", "バイリニア"},
     {"Nearest", "ニアレスト"},
-    {"Draw Method", "えがきかた"},
+    {"Draw Method", "描画方式"},
     {"Auto", "オート"},
     {"Direct", "ダイレクト"},
-    {"Open Home Folder", "ホームフォルダをひらく"},
-    {"Language", "げんご"},
-    {"System Default", "システムのきてい"},
+    {"Open Home Folder", "ホームフォルダを開く"},
+    {"Language", "言語"},
+    {"System Default", "システム標準"},
+    // TEM-0249: the base label of the radio of the Japanese language is
+    // written in kana in the menu data (it is the label of the language
+    // itself, so the data of the menu names it in Japanese), and the
+    // Japanese locale shows the ordinary spelling of it.
+    {"にほんご", "日本語"},
 };
 
 const std::map<std::string, std::string> kMenuLabelsNone;
@@ -329,6 +345,13 @@ std::string mac_ui_string(const std::string& id, const std::string& locale) {
   // only as a last resort; the unit checks keep the table complete,
   // so a shipping string never reaches this line.
   return id;
+}
+
+std::vector<std::string> mac_ui_string_ids() {
+  std::vector<std::string> ids;
+  ids.reserve(sizeof(kUiStrings) / sizeof(kUiStrings[0]));
+  for (const UiString& entry : kUiStrings) ids.push_back(entry.id);
+  return ids;
 }
 
 // The codepoints the Japanese texts of the table need beyond the

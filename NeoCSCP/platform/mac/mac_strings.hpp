@@ -18,18 +18,29 @@ namespace neo::mac {
 // bare id or an empty string for a known id.
 //
 // Japanese texts that render through the menu font atlas are written in
-// kanji and kana: the charset of the "ja" locale carries ASCII, the CJK
-// punctuation, the kana and the kanji the texts of the table need (see
-// `mac_ui_ja_extra_charset`, TEM-0253).  The texts of the menu labels
-// stay kana only: the unit checks of the i18n require it.
+// ordinary Japanese: a word that has a kanji spelling is written with it
+// (TEM-0249).  The charset of the "ja" locale carries ASCII, the CJK
+// punctuation, the kana and the ideographs, so every text of the table
+// and every label of the menu renders in the canvas (the blocks of the
+// ideographs cover the kanji of the texts and the kanji of the file names
+// of the media; see `mac_ui_ja_extra_charset` and
+// `mac_menu_locale_charset`, TEM-0253 and TEM-0249).  The rule of the kana
+// writing is abolished: the unit checks of the i18n follow the charset of
+// the locale and not the other way round.
 
 // One UI string in the requested locale ("en" fallback).
 std::string mac_ui_string(const std::string& id, const std::string& locale);
 
+// The ids of the table, in the order of the table.  The unit checks of
+// the i18n walk them, so every text of the table is checked (TEM-0249).
+std::vector<std::string> mac_ui_string_ids();
+
 // The codepoints the Japanese texts of the table need beyond the
 // charset of the atlas of the menu (the kanji).  The builder of the
 // atlas adds them to the charset of the "ja" locale, so every text of
-// the table renders in the canvas (TEM-0253).
+// the table renders in the canvas (TEM-0253).  TEM-0249: the blocks of
+// the ideographs of the "ja" locale carry the kanji already, so the
+// extra charset holds the symbols of the texts only.
 std::vector<std::uint32_t> mac_ui_ja_extra_charset();
 
 // The label overrides of the menu for a locale: a map from the

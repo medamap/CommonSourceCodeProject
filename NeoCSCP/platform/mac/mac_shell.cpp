@@ -3889,6 +3889,14 @@ void MacShell::bind_presented_screenshot_reader() {
         // gestures).
         if (quit_confirmation_.is_open() || home_wizard_.is_open()) return true;
         if (tap_indicator_.visible()) return true;
+        // TEM-0249: the picker of the media is a dialog of the app's own
+        // GUI too, and it draws the names of the files of the media through
+        // the font atlas, so it has to be readable from the mailbox (the
+        // name of a file with kanji is drawn with the glyphs of the atlas).
+        if (gui_overlay_ != nullptr && gui_overlay_->media != nullptr &&
+            gui_overlay_->media->picker_open()) {
+          return true;
+        }
         return gui_overlay_ != nullptr && gui_overlay_->toast.visible(toast_now_ms());
       },
       [this](std::uint32_t* width, std::uint32_t* height) -> Result<ByteBuffer> {

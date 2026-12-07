@@ -315,7 +315,13 @@ int main(int argc, char** argv) {
   (void)std::system(("mkdir -p " + cfg1).c_str());
   {
     std::ofstream out(join_path(cfg1, "mac_shell.ini"), std::ios::trunc);
-    out << "[mac]\nmachine = x1turbo\n";
+    // The font of the menu: the scenario runs outside the bundle of the app
+    // (the app finds the font in the resources of its bundle), so the path
+    // of the font of the checkout is named.  Without it the shell has no
+    // menu at all, and the checks of the labels of the menu (the Japanese
+    // ones) could not run.
+    out << "[mac]\nmachine = x1turbo\n"
+        << "menu_font_path = persistent/font/dotgothic16/DotGothic16-Regular.ttf\n";
   }
 
   // --- Phase 1: a Japanese system resolves to ja, runtime switching ---

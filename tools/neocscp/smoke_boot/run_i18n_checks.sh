@@ -16,8 +16,19 @@ export NEO_CSCP_X1_ROM_HOME="${NEO_CSCP_X1_ROM_HOME:-$ROOT/NeoCSCP/home}"
 
 mkdir -p "$EVIDENCE" "$BUILD_DIR/obj"
 
-if [ ! -f "$BUILD_DIR/obj/mac_shell.o" ]; then
-  python3 tools/neocscp/mac_app_bundle.py build-x1turbo \
+# The app is rebuilt when the objects are missing or older than the sources
+# of the port: the objects of the build directory are a cache, and the
+# checks have to run against the sources of the tree (TEM-0249).
+NEEDS_BUILD=1
+if [ -f "$BUILD_DIR/obj/mac_shell.o" ]; then
+  NEWER=$(find NeoCSCP/platform/mac \( -name '*.cpp' -o -name '*.mm' -o -name '*.hpp' \) \
+    -newer "$BUILD_DIR/obj/mac_shell.o" | head -1)
+  if [ -z "$NEWER" ]; then
+    NEEDS_BUILD=0
+  fi
+fi
+if [ "$NEEDS_BUILD" -eq 1 ]; then
+  python3 -m tools.neocscp.mac_app_bundle build-x1turbo \
     --out-dir "$BUILD_DIR" --obj-dir "$BUILD_DIR/obj" > "$BUILD_DIR/build.log" 2>&1 || {
     echo "app build failed; see $BUILD_DIR/build.log"
     exit 2
@@ -29,9 +40,13 @@ CXXFLAGS="-std=c++17 -Wall -Wextra -Werror -fobjc-arc -fobjc-exceptions"
 
 OBJS=()
 for o in "$BUILD_DIR/obj"/*.o; do
-  if [ "$(basename "$o")" != "mac_main_entry.o" ]; then
-    OBJS+=("$o")
-  fi
+  # The entry of the app carries its own main(): it is left out of the
+  # link of the checks (the name of the object is the one of the build
+  # pipeline now, and the old one for the caches of the older runs).
+  case "$(basename "$o")" in
+    mac_main_entry.o|neo_entry_mac_main.o) ;;
+    *) OBJS+=("$o") ;;
+  esac
 done
 FRAMEWORKS="-framework Foundation -framework Metal -framework Cocoa -framework QuartzCore -framework CoreVideo -framework CoreText -framework CoreGraphics -framework AudioToolbox"
 

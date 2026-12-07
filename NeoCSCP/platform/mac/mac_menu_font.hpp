@@ -43,10 +43,17 @@ struct MacFontGlyph {
 // The character set of a locale.
 //
 // The set of a locale is the ASCII range for every locale, plus the
-// characters of the locale itself.  The Japanese locale adds the kana and
-// the CJK punctuation, because the labels of the Japanese locale are
-// written with them.
+// characters of the locale itself (TEM-0249).  The Japanese locale adds
+// the CJK punctuation, the kana and the ideographs (the kanji of the
+// texts and the kanji of the file names of the media), because the texts
+// of the Japanese locale are written with them.  The blocks belong to the
+// locale that uses them: a locale of another script (a Chinese one) adds
+// the punctuation and the ideographs, and no kana, so it never depends on
+// the kana of the Japanese locale.
 std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale);
+
+// True when the codepoint is in the character set of the locale.
+bool mac_menu_locale_has_codepoint(const std::string& locale, std::uint32_t codepoint);
 
 // The atlas of one locale.
 class MacFontAtlas {
@@ -60,6 +67,12 @@ class MacFontAtlas {
   // The pixel size is the size of the em box of the font: DotGothic16 is a
   // 16 pixel font, so the half width glyphs advance by 8 pixels and the
   // full width glyphs by 16 pixels.
+  //
+  // The atlas holds the tight box of the coverage of every glyph of the
+  // character set, packed in rows (TEM-0249): the boxes are as wide as
+  // their ink, so the atlas of a locale with thousands of kanji stays
+  // inside the maximum size of a texture.  The build fails when the atlas
+  // does not fit in a texture.
   static Result<std::shared_ptr<const MacFontAtlas>> build(const std::string& font_path,
                                                           const std::vector<std::uint32_t>& charset,
                                                           std::int32_t pixel_size);

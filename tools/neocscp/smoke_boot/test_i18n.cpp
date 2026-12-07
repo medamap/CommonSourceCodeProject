@@ -5,15 +5,18 @@
 // the en fallback for unknown locales), the resolver (explicit
 // setting wins, system Japanese resolves to ja, anything else to
 // en), the menu label overrides (every key is a real menu label,
-// every Japanese label renders in the ja atlas charset: ASCII plus
-// the 0x3000-0x30FF block), and the controller seam (overrides change
-// the rows and restore on an empty map).
+// every Japanese label renders in the ja atlas charset: the charset of
+// the locale itself), the controller seam (overrides change the rows
+// and restore on an empty map) and the structure of the locale
+// (TEM-0249: the "zh" charset carries the ideographs and no kana, so
+// the locale of the Chinese script does not depend on the kana).
 //
 // Usage: test_i18n
 // Exit code 0 = all checks pass.
 
 #include "mac_config.hpp"
 #include "mac_menu_data.hpp"
+#include "mac_menu_font.hpp"
 #include "mac_menu_view.hpp"
 #include "mac_strings.hpp"
 
@@ -36,9 +39,8 @@ void check(bool cond, const std::string& label) {
   }
 }
 
-bool charset_safe(const std::string& utf8) {
-  // Decode UTF-8 and require ASCII or the 0x3000-0x30FF block (the ja
-  // atlas charset of mac_menu_locale_charset).
+std::vector<std::uint32_t> decode_utf8(const std::string& utf8) {
+  std::vector<std::uint32_t> out;
   std::size_t i = 0;
   while (i < utf8.size()) {
     const auto c = static_cast<unsigned char>(utf8[i]);
@@ -48,13 +50,28 @@ bool charset_safe(const std::string& utf8) {
     else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; len = 2; }
     else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; len = 3; }
     else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; len = 4; }
-    else return false;
-    if (i + len > utf8.size()) return false;
+    else return out;
+    if (i + len > utf8.size()) return out;
     for (std::size_t k = 1; k < len; ++k) {
       cp = (cp << 6) | (static_cast<unsigned char>(utf8[i + k]) & 0x3F);
     }
-    if (!(cp <= 0x7E || (cp >= 0x3000 && cp <= 0x30FF))) return false;
+    out.push_back(cp);
     i += len;
+  }
+  return out;
+}
+
+// Every codepoint of the text is in the character set of the locale.
+// TEM-0249: the expectation is the charset of the locale itself (the
+// blocks of the locale), and not a hard-coded block of kana: the rule of
+// the kana writing is abolished and the texts of the Japanese locale are
+// ordinary Japanese.
+bool charset_safe(const std::string& utf8, const std::string& locale) {
+  for (const std::uint32_t codepoint : decode_utf8(utf8)) {
+    // The line break and the tab are not glyphs: the layout of the text
+    // makes the lines, not the atlas.
+    if (codepoint == 0x09 || codepoint == 0x0A) continue;
+    if (!neo::mac::mac_menu_locale_has_codepoint(locale, codepoint)) return false;
   }
   return true;
 }
@@ -98,6 +115,28 @@ int main() {
             mac_ui_string("toast.color_vision", "en"),
         "ja_text_differs_from_en");
 
+  // --- The charset of the locale ---------------------------------------------
+  // Every Japanese text of the table renders in the charset of the "ja"
+  // locale (TEM-0249: the texts are ordinary Japanese, and the charset of
+  // the locale carries the kanji they use).
+  bool table_charset_ok = true;
+  for (const std::string& id : mac_ui_string_ids()) {
+    if (!charset_safe(mac_ui_string(id, "ja"), "ja")) table_charset_ok = false;
+  }
+  check(table_charset_ok, "ja_texts_fit_atlas_charset");
+  // The structure of a locale is "the ASCII range plus the characters of
+  // the locale": the "zh" locale carries the ideographs and no kana, so
+  // the locale of the Chinese script does not depend on the kana of the
+  // Japanese one.
+  bool zh_ascii_ok = false, zh_ideograph_ok = false, zh_kana_ok = true;
+  for (const std::uint32_t codepoint : mac_menu_locale_charset("zh")) {
+    if (codepoint >= 0x20 && codepoint <= 0x7E) zh_ascii_ok = true;
+    if (codepoint >= 0x4E00 && codepoint <= 0x9FFF) zh_ideograph_ok = true;
+    if (codepoint >= 0x3040 && codepoint <= 0x30FF) zh_kana_ok = false;
+  }
+  check(zh_ascii_ok && zh_ideograph_ok && zh_kana_ok,
+        "zh_charset_has_ideographs_and_no_kana");
+
   // --- The config key ------------------------------------------------------
   std::string canonical;
   check(normalize_mac_ui_locale("system", &canonical) && canonical == "system",
@@ -122,13 +161,21 @@ int main() {
       if (l == pair.first) { found = true; break; }
     }
     if (!found) keys_ok = false;
-    if (!charset_safe(pair.second)) safe_ok = false;
+    if (!charset_safe(pair.second, "ja")) safe_ok = false;
   }
   check(keys_ok, "override_keys_are_real_labels");
   check(safe_ok, "ja_labels_fit_atlas_charset");
   check(ja.count("Control") == 1 && ja.at("Control") == "コントロール",
         "control_label_translated");
   check(ja.count("Draw Method") == 1, "draw_method_label_translated");
+  // TEM-0249: the labels of the Japanese locale are ordinary Japanese:
+  // a word that has a kanji spelling is written with it.
+  check(ja.count("Exit") == 1 && ja.at("Exit") == "終了",
+        "exit_label_written_in_kanji");
+  check(ja.count("Play") == 1 && ja.at("Play") == "再生",
+        "play_label_written_in_kanji");
+  check(ja.count("Language") == 1 && ja.at("Language") == "言語",
+        "language_label_written_in_kanji");
 
   // --- The controller seam ---------------------------------------------------
   auto controller = MacMenuController::create(

@@ -28,12 +28,49 @@ namespace {
 
 // The cell of the atlas.  It holds the coverage of one glyph.
 constexpr std::uint32_t kCellSize = 40;
-// The number of the cells in one row of the atlas.
-constexpr std::uint32_t kColumns = 16;
 // The pen inside the cell, and the height of the baseline above the bottom
 // of the cell.
 constexpr std::int32_t kPenX = 8;
 constexpr std::int32_t kBaseline = 20;
+
+// The width of the atlas, in pixels.  The atlas packs the tight boxes of
+// the glyphs in rows of this width (TEM-0249).  The width is a multiple of
+// 64 pixels, so the bytes of a row of the RGBA8 texture are a multiple of
+// 256 bytes, the alignment Metal wants for the upload of a texture.
+constexpr std::uint32_t kAtlasWidth = 1024;
+// The empty pixels between two boxes of a row of the atlas.  The glyphs
+// are drawn with the nearest filter, so the boxes do not have to be
+// apart, but a gap keeps the box of a glyph out of the texel of its
+// neighbour.
+constexpr std::uint32_t kBoxGap = 1;
+// The maximum size of a texture of the render backend.  The atlas is one
+// texture, so it has to fit in it (Metal: 16 384 pixels).
+constexpr std::uint32_t kMaxTextureDimension = 16384;
+
+// The blocks of the character set of a locale.
+//
+// The character set of a locale is "the ASCII range plus the characters
+// of the locale" (TEM-0249).  The blocks belong to the locale that uses
+// them: the kana are in the Japanese locale only, so the locale of
+// another script (a Chinese one) never depends on them.  The blocks of
+// the ideographs are the coverage of the font: a codepoint the font does
+// not have is skipped by the builder of the atlas.
+
+// The CJK punctuation (every CJK locale).
+constexpr std::uint32_t kPunctuationFirst = 0x3000;
+constexpr std::uint32_t kPunctuationLast = 0x303F;
+// The kana (the Japanese locale only).
+constexpr std::uint32_t kKanaFirst = 0x3040;
+constexpr std::uint32_t kKanaLast = 0x30FF;
+// The ideographs: the extension A of the unified block.
+constexpr std::uint32_t kIdeographExtAFirst = 0x3400;
+constexpr std::uint32_t kIdeographExtALast = 0x4DBF;
+// The ideographs: the unified block.
+constexpr std::uint32_t kIdeographUnifiedFirst = 0x4E00;
+constexpr std::uint32_t kIdeographUnifiedLast = 0x9FFF;
+// The ideographs: the compatibility block.
+constexpr std::uint32_t kIdeographCompatFirst = 0xF900;
+constexpr std::uint32_t kIdeographCompatLast = 0xFAFF;
 
 Status font_error(const char* detail) { return Status{Status::Unavailable, detail}; }
 
@@ -48,11 +85,64 @@ struct RasterizedGlyph {
   std::int32_t offset_up = 0;
 };
 
+// The place of a glyph in the atlas: the left and the top of its box.
+struct Placement {
+  std::uint32_t x = 0;
+  std::uint32_t y = 0;
+};
+
+void append_range(std::vector<std::uint32_t>& charset, std::uint32_t first,
+                  std::uint32_t last) {
+  for (std::uint32_t codepoint = first; codepoint <= last; ++codepoint) {
+    charset.push_back(codepoint);
+  }
+}
+
+// The ideographs of the font.  Every locale of a CJK script has them, so
+// the kanji of the texts and the kanji of the file names of the media are
+// drawn (TEM-0249).
+void append_ideographs(std::vector<std::uint32_t>& charset) {
+  append_range(charset, kIdeographExtAFirst, kIdeographExtALast);
+  append_range(charset, kIdeographUnifiedFirst, kIdeographUnifiedLast);
+  append_range(charset, kIdeographCompatFirst, kIdeographCompatLast);
+}
+
+// True when the codepoint is in one of the blocks of the locale.
+bool in_blocks(std::uint32_t codepoint, bool kana, bool ideographs) {
+  if (codepoint >= kPunctuationFirst && codepoint <= kPunctuationLast) return true;
+  if (kana && codepoint >= kKanaFirst && codepoint <= kKanaLast) return true;
+  if (ideographs) {
+    if (codepoint >= kIdeographExtAFirst && codepoint <= kIdeographExtALast) return true;
+    if (codepoint >= kIdeographUnifiedFirst && codepoint <= kIdeographUnifiedLast) return true;
+    if (codepoint >= kIdeographCompatFirst && codepoint <= kIdeographCompatLast) return true;
+  }
+  return false;
+}
+
+// The blocks of the locale: the kana and the ideographs.
+struct LocaleBlocks {
+  bool kana = false;
+  bool ideographs = false;
+};
+
+LocaleBlocks blocks_of_locale(const std::string& locale) {
+  if (locale == "ja" || locale == "ja_JP" || locale == "ja-JP") {
+    return LocaleBlocks{true, true};
+  }
+  // The Chinese locale (the boss's plan): the ideographs and the CJK
+  // punctuation, and no kana at all.  The locale of the Chinese script
+  // does not depend on the kana (TEM-0249).
+  if (locale == "zh" || locale == "zh_CN" || locale == "zh-CN") {
+    return LocaleBlocks{false, true};
+  }
+  return LocaleBlocks{false, false};
+}
+
 } // namespace
 
 std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale) {
   std::vector<std::uint32_t> charset;
-  charset.reserve(256);
+  charset.reserve(8192);
   // The ASCII range is in every locale.
   for (std::uint32_t codepoint = 0x20; codepoint <= 0x7E; ++codepoint) {
     charset.push_back(codepoint);
@@ -61,19 +151,44 @@ std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale) {
   // is fixed for every locale, so the glyphs are in every locale too.
   charset.push_back(0x2191);  // upwards arrow
   charset.push_back(0x2193);  // downwards arrow
-  // The Japanese locale adds the CJK punctuation and the kana.
-  if (locale == "ja" || locale == "ja_JP" || locale == "ja-JP") {
-    for (std::uint32_t codepoint = 0x3000; codepoint <= 0x30FF; ++codepoint) {
-      charset.push_back(codepoint);
-    }
-    // TEM-0253: the Japanese texts of the UI string table are written in
-    // kanji, so the atlas has to carry the kanji they use (the table
-    // names them itself, so the charset follows the texts).
+
+  // The characters of the locale itself (TEM-0249): the CJK punctuation of
+  // every CJK locale, the kana of the Japanese locale and the ideographs
+  // of the coverage of the font.
+  const LocaleBlocks blocks = blocks_of_locale(locale);
+  if (blocks.kana || blocks.ideographs) {
+    append_range(charset, kPunctuationFirst, kPunctuationLast);
+    if (blocks.kana) append_range(charset, kKanaFirst, kKanaLast);
+    if (blocks.ideographs) append_ideographs(charset);
+  }
+  if (blocks.kana) {
+    // The codepoints the Japanese texts of the UI string table need beyond
+    // the blocks of the locale (the symbols they use).  TEM-0253: the
+    // texts of the table are written in kanji, so the atlas has to carry
+    // them (the table names them itself, so the charset follows the texts).
     for (const std::uint32_t codepoint : mac_ui_ja_extra_charset()) {
+      if (in_blocks(codepoint, blocks.kana, blocks.ideographs)) continue;
       charset.push_back(codepoint);
     }
   }
   return charset;
+}
+
+bool mac_menu_locale_has_codepoint(const std::string& locale, std::uint32_t codepoint) {
+  // The ASCII range is in every locale.
+  if (codepoint >= 0x20 && codepoint <= 0x7E) return true;
+  // The arrows of the key-hint line of the menu footer are in every locale.
+  if (codepoint == 0x2191 || codepoint == 0x2193) return true;
+  const LocaleBlocks blocks = blocks_of_locale(locale);
+  if (!blocks.kana && !blocks.ideographs) return false;
+  if (in_blocks(codepoint, blocks.kana, blocks.ideographs)) return true;
+  if (blocks.kana) {
+    // The symbols the Japanese texts of the UI string table need.
+    for (const std::uint32_t extra : mac_ui_ja_extra_charset()) {
+      if (extra == codepoint) return true;
+    }
+  }
+  return false;
 }
 
 MacFontAtlas::MacFontAtlas() = default;
@@ -157,7 +272,28 @@ Result<std::shared_ptr<const MacFontAtlas>> MacFontAtlas::build(
   std::vector<RasterizedGlyph> built;
   built.reserve(charset.size());
 
+  // The context of the raster is made once: the atlas of a locale with
+  // thousands of kanji rasterizes thousands of glyphs (TEM-0249), and a
+  // context per glyph is the slowest part of the build.
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGContextRef context = CGBitmapContextCreate(
+      cell.data(), kCellSize, kCellSize, 8, kCellSize * 4, space,
+      kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+  CGColorSpaceRelease(space);
+  if (context == nullptr) {
+    CFRelease(font);
+    return Result<std::shared_ptr<const MacFontAtlas>>{
+        Status{Status::OutOfMemory, "the cell of the menu font cannot be allocated"},
+        std::nullopt};
+  }
+  // The dot matrix look of the font: the coverage is not smoothed.
+  CGContextSetShouldAntialias(context, false);
+  CGContextSetBlendMode(context, kCGBlendModeCopy);
+
   for (const auto codepoint : charset) {
+    // A codepoint that is already in the atlas (the character set holds a
+    // codepoint twice) is rasterized once.
+    if (atlas->glyphs_[codepoint].source.width != 0) continue;
     const UniChar character = static_cast<UniChar>(codepoint);
     CGGlyph glyph = 0;
     if (!CTFontGetGlyphsForCharacters(font, &character, &glyph, 1)) continue;
@@ -184,23 +320,8 @@ Result<std::shared_ptr<const MacFontAtlas>> MacFontAtlas::build(
     if (line == nullptr) continue;
 
     std::fill(cell.begin(), cell.end(), static_cast<std::uint8_t>(0));
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(
-        cell.data(), kCellSize, kCellSize, 8, kCellSize * 4, space,
-        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-    CGColorSpaceRelease(space);
-    if (context == nullptr) {
-      CFRelease(font);
-      return Result<std::shared_ptr<const MacFontAtlas>>{
-          Status{Status::OutOfMemory, "the cell of the menu font cannot be allocated"},
-          std::nullopt};
-    }
-    // The dot matrix look of the font: the coverage is not smoothed.
-    CGContextSetShouldAntialias(context, false);
-    CGContextSetBlendMode(context, kCGBlendModeCopy);
     CGContextSetTextPosition(context, CGFloat(kPenX), CGFloat(kBaseline));
     CTLineDraw(line, context);
-    CGContextRelease(context);
     CFRelease(line);
 
     // The tight box of the coverage.  The rows of the bitmap of a context
@@ -244,24 +365,58 @@ Result<std::shared_ptr<const MacFontAtlas>> MacFontAtlas::build(
     entry.offset_up = baseline_from_top - top;
     built.push_back(std::move(entry));
   }
+  CGContextRelease(context);
   CFRelease(font);
 
-  // The atlas is a grid of the cells, in the order of the character set.
-  const auto rows = static_cast<std::uint32_t>((built.size() + kColumns - 1) / kColumns);
-  atlas->width_ = kColumns * kCellSize;
-  atlas->height_ = std::max(rows, 1u) * kCellSize;
+  // The atlas holds the tight boxes of the glyphs, packed in rows: a row is
+  // as wide as the atlas, and the height of a row is the height of its
+  // tallest box (TEM-0249).  The rasterisation cell (the 40x40 pixels with
+  // the pen in the middle) is not stored in the atlas: a grid of the cells
+  // would need a texture of 17 840 pixels of height for the kanji of the
+  // font, over the 16 384 pixels a texture may have, so the boxes are
+  // packed tightly instead.  The offsets of a glyph are measured from the
+  // pen and from the baseline, so they do not change with the place of the
+  // box in the atlas: every glyph is drawn as it was drawn before.
+  std::vector<Placement> places;
+  places.reserve(built.size());
+  std::uint32_t pen_x = 0;
+  std::uint32_t row_y = 0;
+  std::uint32_t row_height = 0;
+  std::uint32_t used_width = 0;
+  for (const auto& item : built) {
+    const auto width = static_cast<std::uint32_t>(item.width);
+    const auto height = static_cast<std::uint32_t>(item.height);
+    if (pen_x + width > kAtlasWidth) {
+      pen_x = 0;
+      row_y += row_height;
+      row_height = 0;
+    }
+    places.push_back(Placement{pen_x, row_y});
+    used_width = std::max(used_width, pen_x + width);
+    pen_x += width + kBoxGap;
+    row_height = std::max(row_height, height);
+  }
+  const std::uint32_t atlas_height = row_y + row_height;
+  // The width of the atlas is the width that the boxes use, rounded up to
+  // a multiple of 64 pixels (the alignment of the rows of the texture).
+  atlas->width_ = ((used_width + 63) / 64) * 64;
+  atlas->height_ = std::max(atlas_height, 1u);
+  if (atlas->width_ > kMaxTextureDimension || atlas->height_ > kMaxTextureDimension) {
+    return Result<std::shared_ptr<const MacFontAtlas>>{
+        Status{Status::Unavailable, "the atlas of the menu font does not fit in a texture"},
+        std::nullopt};
+  }
   atlas->pixels_.assign(static_cast<std::size_t>(atlas->width_) * atlas->height_ * 4, 0);
 
   std::size_t index = 0;
   for (const auto& item : built) {
-    const auto cell_x = static_cast<std::uint32_t>(index % kColumns) * kCellSize;
-    const auto cell_y = static_cast<std::uint32_t>(index / kColumns) * kCellSize;
+    const Placement& place = places[index];
     ++index;
     for (std::int32_t row = 0; row < item.height; ++row) {
       for (std::int32_t column = 0; column < item.width; ++column) {
         const std::size_t destination =
-            (static_cast<std::size_t>(cell_y + static_cast<std::uint32_t>(row)) * atlas->width_ +
-             (cell_x + static_cast<std::uint32_t>(column))) * 4;
+            (static_cast<std::size_t>(place.y + static_cast<std::uint32_t>(row)) * atlas->width_ +
+             (place.x + static_cast<std::uint32_t>(column))) * 4;
         const std::uint8_t coverage =
             item.coverage[static_cast<std::size_t>(row) * item.width + column];
         // The atlas is white with the coverage as its alpha: the colour of
@@ -273,7 +428,7 @@ Result<std::shared_ptr<const MacFontAtlas>> MacFontAtlas::build(
       }
     }
     MacFontGlyph entry;
-    entry.source = Rect{static_cast<std::int32_t>(cell_x), static_cast<std::int32_t>(cell_y),
+    entry.source = Rect{static_cast<std::int32_t>(place.x), static_cast<std::int32_t>(place.y),
                         item.width, item.height};
     entry.advance = item.advance;
     entry.offset_left = item.offset_left;
