@@ -311,6 +311,8 @@ const MacMenuNodeData kMenuNodes[] = {
     {"mac-menu-node:stretch-mode-stretch", "Stretch", MacMenuNodeKind::Command, "stretch_mode_stretch", 286, 1, true},
     {"mac-menu-node:stretch-mode-stretch-aspect", "Stretch (Aspect)", MacMenuNodeKind::Command, "stretch_mode_stretch_aspect", 286, 2, true},
     {"mac-menu-node:stretch-mode-fill", "Fill", MacMenuNodeKind::Command, "stretch_mode_fill", 286, 3, true},
+    // TEM-0194: the native fullscreen of the window of the host.
+    {"mac-menu-node:fullscreen", "Fullscreen", MacMenuNodeKind::Command, "fullscreen_toggle", 262, 3, true},
 };
 
 const int kMenuRootIndices[] = {

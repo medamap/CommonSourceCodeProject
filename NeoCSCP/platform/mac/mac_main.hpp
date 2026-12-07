@@ -101,6 +101,14 @@ class MacMainHost {
   // move, and exit).
   Status save_window_geometry_now();
 
+  // TEM-0194: runs the native transition of the fullscreen of the window
+  // (the fullscreen of macOS).  The state of the window is written back into
+  // the shell when the transition ends.
+  Status toggle_fullscreen_now();
+
+  // TEM-0194: true when the window of the host is in the native fullscreen.
+  bool window_is_fullscreen() const;
+
   // Main display size in logical points, if a screen is attached.
   static bool main_screen_points(std::uint32_t* width_pt, std::uint32_t* height_pt);
 

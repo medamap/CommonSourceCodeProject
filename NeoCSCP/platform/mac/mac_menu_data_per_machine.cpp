@@ -266,6 +266,8 @@ const MacMenuNodeData kmz700MenuNodes[] = {
     {"mac-menu-node:stretch-mode-stretch", "Stretch", MacMenuNodeKind::Command, "stretch_mode_stretch", 234, 1, true},
     {"mac-menu-node:stretch-mode-stretch-aspect", "Stretch (Aspect)", MacMenuNodeKind::Command, "stretch_mode_stretch_aspect", 234, 2, true},
     {"mac-menu-node:stretch-mode-fill", "Fill", MacMenuNodeKind::Command, "stretch_mode_fill", 234, 3, true},
+    // TEM-0194: the native fullscreen of the window of the host.
+    {"mac-menu-node:fullscreen", "Fullscreen", MacMenuNodeKind::Command, "fullscreen_toggle", 210, 3, true},
 };
 
 const int kmz700MenuRootIndices[] = {
@@ -547,6 +549,8 @@ const MacMenuNodeData kpc8801maMenuNodes[] = {
     {"mac-menu-node:stretch-mode-stretch", "Stretch", MacMenuNodeKind::Command, "stretch_mode_stretch", 266, 1, true},
     {"mac-menu-node:stretch-mode-stretch-aspect", "Stretch (Aspect)", MacMenuNodeKind::Command, "stretch_mode_stretch_aspect", 266, 2, true},
     {"mac-menu-node:stretch-mode-fill", "Fill", MacMenuNodeKind::Command, "stretch_mode_fill", 266, 3, true},
+    // TEM-0194: the native fullscreen of the window of the host.
+    {"mac-menu-node:fullscreen", "Fullscreen", MacMenuNodeKind::Command, "fullscreen_toggle", 242, 3, true},
 };
 
 const int kpc8801maMenuRootIndices[] = {

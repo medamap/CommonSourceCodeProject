@@ -82,6 +82,16 @@ struct MacHostState {
   bool quit_requested = false;
   bool window_opened = false;
   bool exit_saved = false;
+  // TEM-0194: the native fullscreen of the window.  The transition flag is
+  // true from the moment the window announces the transition until it ends,
+  // so the geometry of the window is not recorded while the window changes
+  // its size for the transition.
+  bool fullscreen_transition = false;
+  std::uint64_t fullscreen_transitions = 0;
+  // TEM-0194: the chord of the fullscreen (Control+Command+F) belongs to the
+  // host of the port.  The flag tells that the key of the chord is down, so
+  // the key up of the chord is consumed as well.
+  bool fullscreen_key_down = false;
   std::function<void(std::uint32_t, std::uint32_t, std::uint32_t, bool)> on_window_resize;
   std::function<void()> on_window_end_live_resize;
   std::function<void()> on_window_move;
@@ -123,6 +133,7 @@ namespace {
 NSString* mac_apply_window_title(MacHostState* state);
 void mac_update_fps_menu_state(MacHostState* state);
 void mac_update_window_scale_menu_state(MacHostState* state);
+void mac_log_window_state(MacHostState* state, const char* prefix);
 
 void install_application_menu(NSApplication* application, MacHostDelegate* delegate,
                               NSString* name, MacHostState* host_state) {
@@ -240,6 +251,92 @@ void mac_update_window_scale_menu_state(MacHostState* state) {
     const bool on = value == current;
     [item setState:(on ? NSControlStateValueOn : NSControlStateValueOff)];
   }
+}
+
+// TEM-0194: the state of the native fullscreen of the window.
+//
+// The window is the owner of the state: the notifications of AppKit report
+// that the transition ended, and the value is written into the shell and
+// persisted in the ini file of the machine, so the next launch opens the
+// window in the same state.
+void mac_apply_fullscreen_state(MacHostState* state, bool fullscreen) {
+  if (state == nullptr || state->shell == nullptr) return;
+  state->fullscreen_transition = false;
+  const neo::Status st = state->shell->set_fullscreen_enabled(fullscreen);
+  if (!st.ok()) {
+    std::fprintf(stderr, "mac_main: could not save the fullscreen state: %s\n",
+                 st.detail.c_str());
+  }
+  mac_log_window_state(state, "window state");
+}
+
+// TEM-0194: the readout of the state of the window.
+//
+// The line carries the state of the fullscreen, the style mask of the window
+// and its frame, so the transition of the window can be measured from the log
+// of the app.  The flag of the fullscreen is read from the style mask, which
+// is the state of the window itself.
+void mac_log_window_state(MacHostState* state, const char* label) {
+  if (state == nullptr || state->window == nil) return;
+  const NSUInteger mask = state->window.styleMask;
+  const NSRect frame = state->window.frame;
+  const bool fullscreen = (mask & NSWindowStyleMaskFullScreen) != 0;
+  std::fprintf(stderr,
+               "mac_main: %s: fullscreen = %s, styleMask = 0x%lx, frame = %.0f,%.0f %.0fx%.0f\n",
+               label != nullptr ? label : "window state", fullscreen ? "true" : "false",
+               static_cast<unsigned long>(mask), frame.origin.x, frame.origin.y,
+               frame.size.width, frame.size.height);
+  std::fflush(stderr);
+}
+
+// TEM-0194: the state of the window as AppKit sees it.
+//
+// The style mask of the window carries the fullscreen bit, and the bit is
+// already set while the window is resized for the transition, so the state
+// of the window is known before the notification of the end of the
+// transition arrives.
+bool mac_window_is_fullscreen(MacHostState* state) {
+  if (state == nullptr || state->window == nil) return false;
+  return (state->window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+}
+
+// TEM-0194: runs the native transition of the fullscreen of the window.
+//
+// The transition belongs to AppKit: the window grows to the screen of the
+// display and the notifications of the transition report the new state.  The
+// transition starts on the next turn of the run loop of the main thread, so
+// it never runs in the middle of a tick of the machine.
+void mac_toggle_fullscreen(MacHostState* state) {
+  if (state == nullptr || state->window == nil) return;
+  NSWindow* window = state->window;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [window toggleFullScreen:nil];
+  });
+}
+
+// TEM-0194: the chord of the fullscreen of the window.
+//
+// The chord is Control+Command+F, the chord of the fullscreen of macOS.  It
+// belongs to the host of the port, so it never reaches the machine: the key
+// down runs the native transition of the window and the key up of the chord
+// is consumed as well, so the machine never sees the release of a key it
+// never saw.
+bool mac_handle_host_key(MacHostState* state, const neo::mac::MacHostKeyEvent& key) {
+  if (state == nullptr || state->shell == nullptr) return false;
+  const std::uint32_t chord = NSEventModifierFlagControl | NSEventModifierFlagCommand;
+  const bool chord_down =
+      (key.modifiers & chord) == chord && key.native_code == neo::mac::mac_key::kF;
+  if (key.phase == neo::KeyPhase::Down) {
+    if (!chord_down || key.repeat) return false;
+    state->fullscreen_key_down = true;
+    mac_toggle_fullscreen(state);
+    return true;
+  }
+  if (state->fullscreen_key_down) {
+    state->fullscreen_key_down = false;
+    return true;
+  }
+  return false;
 }
 
 // Measures the frame rate and refreshes the title when the update interval
@@ -499,6 +596,44 @@ CVReturn mac_cv_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeS
 
 - (void)windowDidChangeBackingProperties:(NSNotification*)notification {
   [self windowDidResize:notification];
+}
+
+// TEM-0194: the notifications of the native fullscreen of the window.
+//
+// The window owns the state of the fullscreen: the transition is announced
+// before it starts and reported when it ends, so the size of the window is
+// never recorded for the transition.
+- (void)windowWillEnterFullScreen:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr) return;
+  self.state->fullscreen_transition = true;
+}
+
+- (void)windowDidEnterFullScreen:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr) return;
+  ++self.state->fullscreen_transitions;
+  neo::mac::mac_apply_fullscreen_state(self.state, true);
+}
+
+- (void)windowWillExitFullScreen:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr) return;
+  self.state->fullscreen_transition = true;
+}
+
+- (void)windowDidExitFullScreen:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr) return;
+  ++self.state->fullscreen_transitions;
+  neo::mac::mac_apply_fullscreen_state(self.state, false);
+}
+
+- (void)windowDidFailToEnterFullScreen:(NSNotification*)notification {
+  (void)notification;
+  if (self.state == nullptr) return;
+  // The transition failed, so the window stays in the state it had.
+  neo::mac::mac_apply_fullscreen_state(self.state, false);
 }
 
 @end
@@ -1062,6 +1197,12 @@ Status MacMainHost::initialize() {
   impl_->state.shell->set_sleep_inhibit_handler([this](bool enabled) {
     return impl_->sleep_inhibitor.set_enabled(enabled);
   });
+  // TEM-0194: the shell asks the host to run the native transition of the
+  // fullscreen of the window (the item of the menu and the chord of the
+  // keys), and the host writes the state of the window back into the shell.
+  impl_->state.shell->set_fullscreen_toggle_handler([this]() {
+    return toggle_fullscreen_now();
+  });
   const Status sleep_inhibit = impl_->sleep_inhibitor.set_enabled(
       impl_->state.shell->sleep_inhibit_enabled());
   if (!sleep_inhibit.ok()) return sleep_inhibit;
@@ -1617,38 +1758,26 @@ Status MacMainHost::open_window() {
     }
   }
 
+  // TEM-0194: the state of the fullscreen is the state of the window, so
+  // the window is always opened with the ordinary titled style and the
+  // native transition is requested afterwards.  The persisted state asks for
+  // the transition at the opening of the window.
   const bool fullscreen = state.shell->config().fullscreen;
   NSScreen* screen = [NSScreen mainScreen];
   const CGFloat scale = screen != nil && screen.backingScaleFactor > 0.0
                             ? screen.backingScaleFactor
                             : 1.0;
   const auto backing = static_cast<std::uint32_t>(scale >= 1.0 ? scale + 0.5 : 1.0);
-  // Windowed mode restores saved logical content points (or defaults to 960x640
-  // landscape when no record exists) and scales the backing surface by `backing`.
-  // Fullscreen expands both window frame and drawable surface to the full display.
+  // The window restores the saved logical content points (or defaults to
+  // 960x640 landscape when no record exists) and scales the backing surface
+  // by `backing`.  The native fullscreen enlarges the window afterwards, and
+  // the resize of the window follows the ordinary path of the resize.
   const std::uint32_t content_width_pt = state.shell->window_width();
   const std::uint32_t content_height_pt = state.shell->window_height();
   std::uint32_t pixel_width = content_width_pt * backing;
   std::uint32_t pixel_height = content_height_pt * backing;
-  NSRect frame = NSMakeRect(0.0, 0.0, content_width_pt, content_height_pt);
-  if (fullscreen && screen != nil) {
-    frame = screen.frame;
-    const auto screen_width_pt =
-        static_cast<std::uint32_t>(frame.size.width > 0.0 ? frame.size.width + 0.5 : 0.0);
-    const auto screen_height_pt =
-        static_cast<std::uint32_t>(frame.size.height > 0.0 ? frame.size.height + 0.5 : 0.0);
-    if (screen_width_pt > 0 && screen_height_pt > 0) {
-      const Status resized =
-          state.shell->resize_window_points(screen_width_pt, screen_height_pt, backing);
-      if (!resized.ok()) return resized;
-      pixel_width = screen_width_pt * backing;
-      pixel_height = screen_height_pt * backing;
-      surface = state.shell->active_surface();
-      if (surface == nullptr) {
-        return {Status::NoSurface, "the render chain lost its surface during fullscreen resize"};
-      }
-    }
-  } else {
+  const NSRect frame = NSMakeRect(0.0, 0.0, content_width_pt, content_height_pt);
+  {
     std::uint32_t cur_w = 0;
     std::uint32_t cur_h = 0;
     (void)state.shell->screen().draw_size(&cur_w, &cur_h);
@@ -1672,11 +1801,11 @@ Status MacMainHost::open_window() {
     return {Status::NoSurface, "the view of the render chain could not be created"};
   }
 
-  NSWindowStyleMask style = NSWindowStyleMaskBorderless;
-  if (!fullscreen) {
-    style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-            NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-  }
+  // TEM-0194: the window keeps the ordinary titled style, so the native
+  // fullscreen of macOS is always possible (a borderless window cannot
+  // enter the fullscreen).
+  const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                  NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
   NSWindow* window = [[MacHostWindow alloc] initWithContentRect:frame
                                                       styleMask:style
                                                         backing:NSBackingStoreBuffered
@@ -1685,16 +1814,12 @@ Status MacMainHost::open_window() {
     return {Status::NoSurface, "the window could not be created"};
   }
   [window setReleasedWhenClosed:NO];
-  if (fullscreen && screen != nil) {
-    [window setFrame:frame display:YES];
+  [window setContentMinSize:NSMakeSize(240.0, 240.0)];
+  if (state.shell->has_saved_window_position()) {
+    [window setFrameOrigin:NSMakePoint(static_cast<CGFloat>(state.shell->saved_window_x()),
+                                       static_cast<CGFloat>(state.shell->saved_window_y()))];
   } else {
-    [window setContentMinSize:NSMakeSize(240.0, 240.0)];
-    if (state.shell->has_saved_window_position()) {
-      [window setFrameOrigin:NSMakePoint(static_cast<CGFloat>(state.shell->saved_window_x()),
-                                         static_cast<CGFloat>(state.shell->saved_window_y()))];
-    } else {
-      [window center];
-    }
+    [window center];
   }
   // The view is put into the window before the surface is bound to it: the
   // surface is resized to the pixel size of the window of the view.
@@ -1767,6 +1892,15 @@ Status MacMainHost::open_window() {
     }
   }
 
+  // TEM-0194: the persisted state asks for the native fullscreen at the
+  // opening of the window.  The transition belongs to AppKit, and the
+  // notification of its end writes the state back into the shell.
+  mac_log_window_state(&state, "window opened");
+  if (fullscreen) {
+    mac_toggle_fullscreen(&state);
+    std::fprintf(stderr, "mac_main: the native fullscreen is requested at the opening\n");
+  }
+
   // The thin AppKit layer of the event handler is installed on the view of
   // the host: every event of the machine is translated into the neutral
   // events of the software window system.
@@ -1786,6 +1920,10 @@ Status MacMainHost::open_window() {
                               : layer.status;
   }
   impl_->event_layer = std::move(*layer.value);
+  // TEM-0194: the keys of the host of the port (the chord of the fullscreen)
+  // are taken by the layer, so they never reach the machine.
+  impl_->event_layer->set_host_key_handler(
+      [this](const neo::mac::MacHostKeyEvent& key) { return mac_handle_host_key(&impl_->state, key); });
   const Status installed = impl_->event_layer->install((__bridge void*)state.view);
   if (!installed.ok()) return installed;
   return Status{};
@@ -2023,12 +2161,35 @@ Status MacMainHost::set_window_origin_points(std::int32_t x_pt, std::int32_t y_p
   return Status{};
 }
 
+// TEM-0194: runs the native transition of the fullscreen of the window.
+//
+// The transition belongs to AppKit: the window grows to the screen of the
+// display, and the notifications of the transition write the new state back
+// into the shell.
+Status MacMainHost::toggle_fullscreen_now() {
+  MacHostState& state = impl_->state;
+  if (state.window == nil) {
+    return {Status::InvalidArgument, "the window is not open"};
+  }
+  mac_toggle_fullscreen(&state);
+  return Status{};
+}
+
+// TEM-0194: the state of the window as AppKit sees it.
+bool MacMainHost::window_is_fullscreen() const {
+  return mac_window_is_fullscreen(&impl_->state);
+}
+
 Status MacMainHost::save_window_geometry_now() {
   MacHostState& state = impl_->state;
   if (state.shell == nullptr || !state.shell->initialized()) {
     return {Status::InvalidArgument, "the shell is not initialized"};
   }
-  if (state.shell->config().fullscreen) {
+  // TEM-0194: the size of the window is not recorded while the window is in
+  // the fullscreen and while the native transition runs, so the size of the
+  // windowed mode in the ini file of the machine stays the size of the
+  // window.
+  if (mac_window_is_fullscreen(&state) || state.fullscreen_transition) {
     return Status{};
   }
   if (state.window != nil) {
@@ -2155,7 +2316,11 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
   const Status resized = state.shell->resize_window_points(width_pt, height_pt, backing_scale);
   if (!resized.ok()) return resized;
 
-  if (!state.shell->config().fullscreen) {
+  // TEM-0194: the size of the window is recorded only when the window is
+  // neither in the fullscreen nor in the middle of the native transition:
+  // the transition resizes the window to the screen of the display, and that
+  // size is not the size of the windowed mode.
+  if (!mac_window_is_fullscreen(&state) && !state.fullscreen_transition) {
     std::int32_t x_pt = 0;
     std::int32_t y_pt = 0;
     const bool has_origin = window_origin_points(&x_pt, &y_pt);

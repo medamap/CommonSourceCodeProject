@@ -398,6 +398,30 @@ class MacShell {
   Status set_stretch_mode_by_name(const std::string& name);
   bool query_stretch_mode_state(const std::string& command, bool* enabled,
                                 bool* checked, bool* radio) const;
+
+  // TEM-0194: the native fullscreen of the host window.
+  //
+  // The state is the state of the window: the host runs the native
+  // transition and the notifications of the host write the state back, so
+  // the value in the ini file of the machine follows the window (the green
+  // button and Esc leave the fullscreen).
+  bool fullscreen_enabled() const { return config_.fullscreen; }
+  // Writes the state of the window and persists it in the ini file of the
+  // machine (the [mac] section).
+  Status set_fullscreen_enabled(bool enabled);
+  // The handler that runs the native transition of the window of the host.
+  //
+  // The handler answers the request; the state of the window is written back
+  // by the host through set_fullscreen_enabled() when the transition ends.
+  using FullscreenToggleHandler = std::function<Status()>;
+  void set_fullscreen_toggle_handler(FullscreenToggleHandler handler) {
+    fullscreen_toggle_handler_ = std::move(handler);
+  }
+  // Asks the host to run the native transition of the window.
+  Status toggle_fullscreen();
+  // The state of the item of the menu of the fullscreen (a check item).
+  bool query_fullscreen_state(const std::string& command, bool* enabled, bool* checked,
+                              bool* radio) const;
   Rect last_vm_screen_rect() const { return screen_.last_vm_screen_rect(); }
 
   // Draw Method of the platform menu (TEM-0158): the request in menu
@@ -886,6 +910,11 @@ class MacShell {
   MacJoystickDialog joystick_dialog_;
   SleepInhibitHandler sleep_inhibit_handler_;
   PresentationChangedHandler presentation_changed_handler_;
+  // TEM-0194: the seam that runs the native fullscreen of the window of the
+  // host.  The shell never touches AppKit, so it asks the host through this
+  // handler and the host writes the result back with
+  // set_fullscreen_enabled().
+  FullscreenToggleHandler fullscreen_toggle_handler_;
   bool exit_requested_ = false;
   std::string menu_error_;
   std::unique_ptr<IMacStepVm> step_vm_;

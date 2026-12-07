@@ -33,6 +33,11 @@ struct MacShellConfig {
   std::int32_t window_x = 0;
   std::int32_t window_y = 0;
   // True when the window covers the whole screen.
+  //
+  // The state is the native macOS fullscreen of the window (TEM-0194): the
+  // host runs the transition and reports the result, so the value follows
+  // the window (the green button and Esc leave the fullscreen) and the next
+  // launch opens the window in the same state.
   bool fullscreen = false;
   // Requested presentation backend ("auto", "metal", "coregraphics", "direct").
   std::string render_backend = "auto";

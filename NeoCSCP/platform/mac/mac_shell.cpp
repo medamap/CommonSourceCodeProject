@@ -1584,6 +1584,11 @@ Status MacShell::set_window_scale(std::uint32_t scale) {
 
 void MacShell::record_window_geometry(std::uint32_t width_pt, std::uint32_t height_pt,
                                       bool has_position, std::int32_t x_pt, std::int32_t y_pt) {
+  // TEM-0194: the size of the window in the fullscreen is the size of the
+  // screen of the display, not the size of the window, so the size is not
+  // recorded while the window is in the fullscreen.  The host knows the
+  // state of the window and does not call this method while the native
+  // transition runs.
   if (config_.fullscreen) return;
   if (width_pt > 0 && height_pt > 0) {
     // The ini file keeps the plain size of the window: the window scale
@@ -2091,7 +2096,12 @@ Status MacShell::initialize() {
 
   ScreenConfig screen_config;
   screen_config.source = vm_.get();
-  screen_config.mode = config_.fullscreen ? WindowMode::Fullscreen : WindowMode::Window;
+  // TEM-0194: the surface of the render chain always mirrors the content of
+  // the window, so the mode of the screen is always the mode of the window.
+  // The native fullscreen of macOS enlarges the window, and the resize of
+  // the window follows the ordinary path of the resize; the placement of the
+  // screen of the machine inside the surface belongs to the stretch mode.
+  screen_config.mode = WindowMode::Window;
   // TEM-0195: apply persisted stretch mode from [mac] stretch_mode.
   screen_config.fullscreen_stretch = stretch_mode();
   screen_config.host_window_width = width;
@@ -2163,6 +2173,10 @@ Status MacShell::initialize() {
         if (radio != nullptr) *radio = hook_radio;
         return checked;
       }
+      if (query_fullscreen_state(command, &enabled, &checked, &hook_radio)) {
+        if (radio != nullptr) *radio = hook_radio;
+        return checked;
+      }
       if (query_draw_method_state(command, &enabled, &checked, &hook_radio,
                                   nullptr)) {
         if (radio != nullptr) *radio = hook_radio;
@@ -2202,6 +2216,12 @@ Status MacShell::initialize() {
             return true;
           }
           if (command == "sleep_inhibit_toggle") {
+            *kind = neo::mac::MacMenuItemKind::kCheck;
+            return true;
+          }
+          // TEM-0194: the Fullscreen item of the Display popup is a check
+          // item (the tick shows that the window is in the fullscreen).
+          if (command == "fullscreen_toggle") {
             *kind = neo::mac::MacMenuItemKind::kCheck;
             return true;
           }
@@ -3562,6 +3582,35 @@ bool MacShell::query_stretch_mode_state(const std::string& command,
   return true;
 }
 
+Status MacShell::set_fullscreen_enabled(bool enabled) {
+  // TEM-0194: the state of the fullscreen of the window is the state of the
+  // window itself, so the host writes it back when the native transition
+  // ends (and also when the green button or Esc leaves the fullscreen).
+  if (config_.fullscreen == enabled) return Status{};
+  config_.fullscreen = enabled;
+  // The state belongs to the ini file of the machine (the [mac] section).
+  return save_shell_config();
+}
+
+Status MacShell::toggle_fullscreen() {
+  // TEM-0194: the shell never touches AppKit, so the native transition is
+  // run by the host through the seam.  The host writes the new state back
+  // with set_fullscreen_enabled() when the transition ends.
+  if (fullscreen_toggle_handler_ == nullptr) {
+    return {Status::Unavailable, "the fullscreen of the window is not wired to the Mac host"};
+  }
+  return fullscreen_toggle_handler_();
+}
+
+bool MacShell::query_fullscreen_state(const std::string& command, bool* enabled,
+                                      bool* checked, bool* radio) const {
+  if (command != "fullscreen_toggle") return false;
+  if (enabled != nullptr) *enabled = fullscreen_toggle_handler_ != nullptr;
+  if (checked != nullptr) *checked = config_.fullscreen;
+  if (radio != nullptr) *radio = false;
+  return true;
+}
+
 Status MacShell::set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui) {
   if (!initialized_) return invalid("the shell is not initialized");
   FilterSettings next = filter_settings_;
@@ -4254,6 +4303,12 @@ Status MacShell::invoke_menu_command(const std::string& command,
     if (st.ok() && config_changed_out != nullptr) *config_changed_out = changed;
     return st;
   }
+  if (command == "fullscreen_toggle") {
+    // The Fullscreen item of the Display popup of the platform menu
+    // (TEM-0194).  The shell asks the host to run the native transition of
+    // the window; the host writes the state back when the transition ends.
+    return toggle_fullscreen();
+  }
   {
     std::string locale_name;
     if (command.rfind("ui_locale_", 0) == 0 &&
@@ -4327,6 +4382,12 @@ bool MacShell::query_menu_command(const std::string& command,
   }
   if (query_screen_maximize_state(command, nullptr, checked_out, nullptr) ||
       query_screen_lr_margin_state(command, nullptr, checked_out, nullptr)) {
+    if (id_out != nullptr) *id_out = 0;
+    return true;
+  }
+  // TEM-0194: the state of the fullscreen of the window is the state of the
+  // item of the menu of the fullscreen.
+  if (query_fullscreen_state(command, nullptr, checked_out, nullptr)) {
     if (id_out != nullptr) *id_out = 0;
     return true;
   }
@@ -4437,6 +4498,11 @@ void MacShell::refresh_menu_hooks() {
         if (raw_shell != nullptr &&
             raw_shell->query_stretch_mode_state(command, enabled, checked,
                                                 radio)) {
+          return true;
+        }
+        // TEM-0194: the item of the fullscreen shows the state of the window.
+        if (raw_shell != nullptr &&
+            raw_shell->query_fullscreen_state(command, enabled, checked, radio)) {
           return true;
         }
         if (raw_shell != nullptr &&

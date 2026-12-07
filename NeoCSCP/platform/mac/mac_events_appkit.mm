@@ -13,6 +13,7 @@
 #include "mac_key_aggregate.hpp"
 
 #include <cmath>
+#include <utility>
 
 namespace neo::mac {
 namespace {
@@ -81,6 +82,8 @@ struct MacAppKitEventLayer::Impl {
   // True while the pointer drives the window itself (the resize grip, the
   // move of the window) instead of the canvas of the emulator.
   bool chrome_gesture = false;
+  // TEM-0194: the handler of the keys that belong to the host of the port.
+  MacAppKitEventLayer::HostKeyHandler host_key_handler;
 };
 
 namespace {
@@ -205,6 +208,11 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       if (event.type == NSEventTypeKeyDown && event.characters != nil) {
         key.text = event.characters.UTF8String != nullptr ? event.characters.UTF8String : "";
       }
+      // TEM-0194: the keys that belong to the host of the port (the chord of
+      // the fullscreen) are consumed here, so the machine never sees them.
+      if (impl->host_key_handler != nullptr && impl->host_key_handler(key)) {
+        return Status{};
+      }
       return impl->router->key(key);
     }
     default:
@@ -283,6 +291,10 @@ void MacAppKitEventLayer::uninstall() {
     impl_->monitor = nil;
   }
   impl_->view = nil;
+}
+
+void MacAppKitEventLayer::set_host_key_handler(HostKeyHandler handler) {
+  impl_->host_key_handler = std::move(handler);
 }
 
 bool MacAppKitEventLayer::installed() const {

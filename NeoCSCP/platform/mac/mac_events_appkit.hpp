@@ -14,6 +14,7 @@
 #include "mac_events.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 namespace neo::mac {
@@ -39,6 +40,12 @@ class MacAppKitEventLayer {
 
   // The number of native events the layer translated.
   std::uint64_t native_events() const;
+
+  // TEM-0194: the handler of the keys that belong to the host of the port
+  // (the chord of the fullscreen).  The handler answers true when it took
+  // the key: the key is consumed and never reaches the machine.
+  using HostKeyHandler = std::function<bool(const MacHostKeyEvent&)>;
+  void set_host_key_handler(HostKeyHandler handler);
 
   // Hands a native event to the layer.  The event is an NSEvent, as an
   // opaque pointer.  The monitor of the layer calls this; the verification
