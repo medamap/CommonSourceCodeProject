@@ -38,7 +38,9 @@ enum class MacTapGestureAction {
   kNone,
   // Exactly three taps: the config menu opens.
   kConfigMenu,
-  // Four to nine taps: nothing happens.
+  // Exactly five taps: toggles maximized rendering inside the window (TEM-0256).
+  kMaximizeToggle,
+  // Four and six to nine taps: nothing happens.
   kNothing,
   // Ten taps or more: the configuration is undone.
   kUndoConfig,
@@ -48,6 +50,7 @@ enum class MacTapGestureAction {
 enum class MacTapFlash {
   kNone,
   kYellow,
+  kLightBlue,  // #00FFFF (TEM-0256: exactly 5 taps)
   kBlue,
   kRed,
 };
@@ -143,7 +146,10 @@ class MacTapGestureRecognizer {
   // The count that opens the config menu.
   static constexpr int kConfigMenuCount = 3;
 
-  // The count that does nothing (four to nine taps).
+  // The count that toggles maximized rendering inside the window (TEM-0256).
+  static constexpr int kMaximizeCount = 5;
+
+  // The count that does nothing (four and six to nine taps).
   static constexpr int kNothingCountFrom = 4;
   static constexpr int kNothingCountTo = 9;
 
@@ -188,6 +194,7 @@ class MacTapGestureRecognizer {
   // The action of a committed count.
   static MacTapGestureAction action_of_count(int count) {
     if (count == kConfigMenuCount) return MacTapGestureAction::kConfigMenu;
+    if (count == kMaximizeCount) return MacTapGestureAction::kMaximizeToggle;
     if (count >= kNothingCountFrom && count <= kNothingCountTo) {
       return MacTapGestureAction::kNothing;
     }
@@ -198,15 +205,22 @@ class MacTapGestureRecognizer {
   // The colour of the flash of the result of a committed count.
   static MacTapFlash flash_of_count(int count) {
     if (count == kConfigMenuCount) return MacTapFlash::kYellow;
+    if (count == kMaximizeCount) return MacTapFlash::kLightBlue;
     if (count >= kNothingCountFrom && count <= kNothingCountTo) return MacTapFlash::kBlue;
     if (count >= kUndoConfigCount) return MacTapFlash::kRed;
     return MacTapFlash::kNone;
+  }
+
+  // The toast for entering/exiting maximized rendering (TEM-0256).
+  static std::string toast_of_maximize(bool maximized) {
+    return maximized ? "5-TAP Maximize On" : "5-TAP Maximize Off";
   }
 
   // The toast of the result of a committed count.  The counts one and two
   // have no toast at all: they are fully silent.
   static std::string toast_of_count(int count) {
     if (count == kConfigMenuCount) return "3-TAP Config Menu Open";
+    if (count == kMaximizeCount) return "5-TAP Maximize";
     if (count >= kNothingCountFrom && count <= kNothingCountTo) {
       return std::to_string(count) + "-TAP Nothing";
     }

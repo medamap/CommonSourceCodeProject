@@ -439,6 +439,11 @@ class MacShell {
   // something to undo.
   bool undo_config_available() const;
 
+  // TEM-0256: maximized rendering inside the window (owned centrally by MacShell).
+  bool screen_maximized() const { return screen_maximized_; }
+  Status set_screen_maximized(bool maximized);
+  Status toggle_screen_maximized();
+
   // TEM-0231: the tap gestures of the recovery.
   //
   // The taps of the canvas are counted while the gap between two taps is at
@@ -641,6 +646,11 @@ class MacShell {
   // it is available when a backup of the configuration exists.
   bool query_undo_config_state(const std::string& command, bool* enabled = nullptr,
                                bool* checked = nullptr, bool* radio = nullptr) const;
+  // TEM-0256: Mac-local Host > Screen items (Maximize Screen, Screen Left/Right Margin).
+  bool query_screen_maximize_state(const std::string& command, bool* enabled = nullptr,
+                                   bool* checked = nullptr, bool* radio = nullptr) const;
+  bool query_screen_lr_margin_state(const std::string& command, bool* enabled = nullptr,
+                                    bool* checked = nullptr, bool* radio = nullptr) const;
 
   // Resolved `{machine}.ini` path bound to this shell (empty when in-memory only).
   const std::string& machine_config_path() const { return machine_ini_path_; }
@@ -822,6 +832,8 @@ class MacShell {
   std::string render_backend_source_ = "auto";
   bool window_geometry_dirty_ = false;
   bool initialized_ = false;
+  // TEM-0256: maximized rendering inside the window (single owner: MacShell).
+  bool screen_maximized_ = false;
   // TEM-0255: the state of the joystick system icon.
   MacJoystickMode joystick_mode_ = MacJoystickMode::NotPermitted;
   bool joystick_connected_ = false;

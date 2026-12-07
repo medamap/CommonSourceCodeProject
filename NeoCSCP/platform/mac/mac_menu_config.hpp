@@ -49,6 +49,10 @@ struct MacMenuConfig {
   std::int32_t screen_top_margin = 90;
   // The margin of the bottom of the screen, in pixels (Android initial value: 60).
   std::int32_t screen_bottom_margin = 60;
+  // The margins of the left and right of the screen, in pixels (TEM-0256,
+  // same 0..270 in 30-px steps as top/bottom; default 0).
+  std::int32_t screen_left_margin = 0;
+  std::int32_t screen_right_margin = 0;
   // True when the top margin of the screen was explicitly specified by the user (via the menu / mailbox path) or the file carried an explicit marker.
   bool screen_top_margin_set = false;
   // True when the bottom margin of the screen was explicitly specified by the user (via the menu / mailbox path) or the file carried an explicit marker.

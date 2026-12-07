@@ -891,6 +891,9 @@ struct MacShell::GuiOverlayState {
       case MacTapFlash::kYellow:
         fill = PackedRgba8{0xFFFF00FF};
         break;
+      case MacTapFlash::kLightBlue:
+        fill = PackedRgba8{0x00FFFFFF};
+        break;
       case MacTapFlash::kBlue:
         fill = PackedRgba8{0x0000FFFF};
         break;
@@ -2003,11 +2006,22 @@ Status MacShell::initialize() {
               command == "display_filter_nearest" ||
               process_nice_for_command(command, nullptr) ||
               command.rfind("draw_method_", 0) == 0 ||
-              command.rfind("ui_locale_", 0) == 0) {
+              command.rfind("ui_locale_", 0) == 0 ||
+              // TEM-0256: the left and the right margin of the screen are
+              // radio items (the value of the configuration selects the
+              // member, exactly like the top and the bottom margin).
+              command.rfind("screen_left_margin_", 0) == 0 ||
+              command.rfind("screen_right_margin_", 0) == 0) {
             *kind = neo::mac::MacMenuItemKind::kRadio;
             return true;
           }
           if (command == "sleep_inhibit_toggle") {
+            *kind = neo::mac::MacMenuItemKind::kCheck;
+            return true;
+          }
+          // TEM-0256: the maximize toggle of the Host > Screen area is a
+          // check item (the tick shows that the maximized rendering is on).
+          if (command == "screen_maximize_toggle") {
             *kind = neo::mac::MacMenuItemKind::kCheck;
             return true;
           }
@@ -2817,9 +2831,37 @@ Status MacShell::apply_menu_layout_config() {
   if (!initialized_ || menu_actions_ == nullptr) {
     return invalid("menu actions are not initialized");
   }
-  const auto policy = make_layout_policy_from_menu_config(menu_actions_->config());
+  const MacMenuConfig& mc = menu_actions_->config();
+  if (mc.screen_left_margin < 0 || mc.screen_right_margin < 0 ||
+      !is_valid_margin_px(static_cast<std::uint32_t>(mc.screen_left_margin)) ||
+      !is_valid_margin_px(static_cast<std::uint32_t>(mc.screen_right_margin))) {
+    return invalid("screen left/right margin is not on the 0..270 step-30 table");
+  }
+  const auto policy = make_layout_policy_from_menu_config(mc);
   if (!policy.status.ok() || !policy.value.has_value()) return policy.status;
-  return set_layout_policy(*policy.value);
+  const Status lp_ok = set_layout_policy(*policy.value);
+  if (!lp_ok.ok()) return lp_ok;
+
+  MacSurfacePolicy next_surface = surface_policy_;
+  next_surface.safe_inset_left = mc.screen_left_margin;
+  next_surface.safe_inset_right = mc.screen_right_margin;
+  next_surface.maximized = screen_maximized_;
+  return set_surface_policy(next_surface);
+}
+
+Status MacShell::set_screen_maximized(bool maximized) {
+  if (!initialized_) return invalid("the shell is not initialized");
+  MacSurfacePolicy next_surface = surface_policy_;
+  next_surface.maximized = maximized;
+  const Status st = set_surface_policy(next_surface);
+  if (!st.ok()) return st;
+  screen_maximized_ = maximized;
+  show_toast(MacTapGestureRecognizer::toast_of_maximize(screen_maximized_));
+  return Status{};
+}
+
+Status MacShell::toggle_screen_maximized() {
+  return set_screen_maximized(!screen_maximized_);
 }
 
 Status MacShell::set_surface_policy(const MacSurfacePolicy& policy) {
@@ -3153,13 +3195,21 @@ void MacShell::update_tap_gestures(std::int64_t now_ms) {
   // The sequence committed: the numeral disappears and the square flashes
   // the colour of the result for one second.
   tap_indicator_.flash(MacTapGestureRecognizer::flash_of_count(committed), now_ms);
-  const std::string toast = MacTapGestureRecognizer::toast_of_count(committed);
-  if (!toast.empty()) show_toast(toast);
+  if (action != MacTapGestureAction::kMaximizeToggle) {
+    const std::string toast = MacTapGestureRecognizer::toast_of_count(committed);
+    if (!toast.empty()) show_toast(toast);
+  }
 
   switch (action) {
     case MacTapGestureAction::kConfigMenu: {
       // Exactly three taps: the config menu opens.
       if (menu_ != nullptr) menu_->open_root();
+      break;
+    }
+    case MacTapGestureAction::kMaximizeToggle: {
+      // TEM-0256: exactly five taps toggles maximized rendering and shows the
+      // transition-specific toast ("5-TAP Maximize On" / "5-TAP Maximize Off").
+      (void)toggle_screen_maximized();
       break;
     }
     case MacTapGestureAction::kUndoConfig: {
@@ -3611,6 +3661,42 @@ Status MacShell::invoke_menu_command(const std::string& command,
     // The mailbox reaches it through the same path (menu.invoke).
     return undo_config();
   }
+  if (command == "screen_maximize_toggle") {
+    // TEM-0256: Mac-local Host > Screen maximize toggle (fixed policy 2).
+    // Shares the exact same state and toast as the 5-tap gesture.
+    return toggle_screen_maximized();
+  }
+  if (command.rfind("screen_left_margin_", 0) == 0 ||
+      command.rfind("screen_right_margin_", 0) == 0) {
+    if (menu_actions_ == nullptr) {
+      return Status{Status::Unavailable, "menu actions are not initialized"};
+    }
+    const bool is_left = (command.rfind("screen_left_margin_", 0) == 0);
+    const std::string suffix = command.substr(is_left ? 19 : 20);
+    std::int32_t px = -1;
+    try {
+      std::size_t pos = 0;
+      const int parsed = std::stoi(suffix, &pos);
+      if (pos == suffix.size() && parsed >= 0) px = parsed;
+    } catch (...) {
+      px = -1;
+    }
+    if (px < 0 || !is_valid_margin_px(static_cast<std::uint32_t>(px))) {
+      return Status{Status::InvalidArgument, "invalid screen margin command: " + command};
+    }
+    auto& target_field = is_left ? menu_actions_->config().screen_left_margin
+                                 : menu_actions_->config().screen_right_margin;
+    const bool changed = (target_field != px);
+    const std::int32_t prev = target_field;
+    target_field = px;
+    const Status st = apply_menu_layout_config();
+    if (!st.ok()) {
+      target_field = prev;
+      return st;
+    }
+    if (config_changed_out != nullptr) *config_changed_out = changed;
+    return Status{};
+  }
   int requested_nice = 0;
   if (process_nice_for_command(command, &requested_nice)) {
     const bool changed = !config_.has_process_nice || config_.process_nice != requested_nice;
@@ -3699,6 +3785,11 @@ bool MacShell::query_menu_command(const std::string& command,
     if (checked_out != nullptr) *checked_out = false;
     return true;
   }
+  if (query_screen_maximize_state(command, nullptr, checked_out, nullptr) ||
+      query_screen_lr_margin_state(command, nullptr, checked_out, nullptr)) {
+    if (id_out != nullptr) *id_out = 0;
+    return true;
+  }
   if (query_process_nice_state(command, nullptr, checked_out, nullptr)) {
     // Mac-only commands use names, not generated Windows command IDs.
     if (id_out != nullptr) *id_out = 0;
@@ -3719,6 +3810,45 @@ bool MacShell::query_undo_config_state(const std::string& command, bool* enabled
   if (enabled != nullptr) *enabled = undo_config_available();
   if (checked != nullptr) *checked = false;
   if (radio != nullptr) *radio = false;
+  return true;
+}
+
+// TEM-0256: Mac-local Host > Screen maximize toggle state.
+bool MacShell::query_screen_maximize_state(const std::string& command, bool* enabled,
+                                           bool* checked, bool* radio) const {
+  if (command != "screen_maximize_toggle") return false;
+  if (enabled != nullptr) *enabled = initialized_;
+  if (checked != nullptr) *checked = screen_maximized_;
+  if (radio != nullptr) *radio = false;
+  return true;
+}
+
+// TEM-0256: Mac-local Host > Screen left/right margin radio state.
+bool MacShell::query_screen_lr_margin_state(const std::string& command, bool* enabled,
+                                            bool* checked, bool* radio) const {
+  const bool is_left = (command.rfind("screen_left_margin_", 0) == 0);
+  const bool is_right = (command.rfind("screen_right_margin_", 0) == 0);
+  if (!is_left && !is_right) return false;
+  const std::string suffix = command.substr(is_left ? 19 : 20);
+  std::int32_t px = -1;
+  try {
+    std::size_t pos = 0;
+    const int parsed = std::stoi(suffix, &pos);
+    if (pos == suffix.size() && parsed >= 0) px = parsed;
+  } catch (...) {
+    return false;
+  }
+  if (px < 0 || !is_valid_margin_px(static_cast<std::uint32_t>(px))) return false;
+  if (enabled != nullptr) *enabled = (menu_actions_ != nullptr);
+  if (checked != nullptr) {
+    const std::int32_t current =
+        menu_actions_ != nullptr
+            ? (is_left ? menu_actions_->config().screen_left_margin
+                       : menu_actions_->config().screen_right_margin)
+            : 0;
+    *checked = (current == px);
+  }
+  if (radio != nullptr) *radio = true;
   return true;
 }
 
@@ -3749,6 +3879,14 @@ void MacShell::refresh_menu_hooks() {
         }
         if (raw_shell != nullptr &&
             raw_shell->query_undo_config_state(command, enabled, checked, radio)) {
+          return true;
+        }
+        if (raw_shell != nullptr &&
+            raw_shell->query_screen_maximize_state(command, enabled, checked, radio)) {
+          return true;
+        }
+        if (raw_shell != nullptr &&
+            raw_shell->query_screen_lr_margin_state(command, enabled, checked, radio)) {
           return true;
         }
         if (raw_shell != nullptr &&

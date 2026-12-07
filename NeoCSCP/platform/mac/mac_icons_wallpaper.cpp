@@ -238,6 +238,9 @@ Result<std::shared_ptr<const gui::OverlayLayout>> MacIconsWallpaperLayer::update
 
 Result<std::optional<gui::OverlayHitResult>> MacIconsWallpaperLayer::hit_test(
     Generation expected_generation, std::int32_t x, std::int32_t y) const {
+  if (surface_policy_.maximized) {
+    return {Status{}, std::nullopt};
+  }
   return controller_.hit_test(expected_generation, x, y);
 }
 
@@ -309,6 +312,57 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
     Sampling vm_sampling,
     MacColorVisionMode color_vision,
     bool ui_color_vision) {
+  if (surface_policy_.maximized) {
+    // TEM-0256: maximized rendering inside the window draws only the guest
+    // screen filling the interior minus all four margins (no media icons, no
+    // system icons, no progress bar).
+    const auto mac_layout = screen.layout_state();
+    if (!mac_layout) {
+      return {Status{Status::Unavailable, "mac layout is not available"}, std::nullopt};
+    }
+    const Status tex_ok = ensure_textures(screen, surface_generation);
+    if (!tex_ok.ok()) return {tex_ok, std::nullopt};
+
+    DrawList list;
+    list.layout_generation = surface_generation;
+    // The background of the whole surface first (the wallpaper when one is
+    // loaded, the default opaque blue otherwise), so the margin area of the
+    // window carries the background and never the pixels of the frame before.
+    const gui::WallpaperImage* wallpaper = controller_.wallpaper();
+    if (wallpaper != nullptr && wallpaper_texture_.has_value() &&
+        wallpaper_texture_->slot != 0) {
+      DrawCommand wallpaper_cmd;
+      wallpaper_cmd.kind = DrawKind::Image;
+      wallpaper_cmd.destination = Rect{0, 0, static_cast<std::int32_t>(metrics.width_px),
+                                       static_cast<std::int32_t>(metrics.height_px)};
+      wallpaper_cmd.source = Rect{0, 0, static_cast<std::int32_t>(wallpaper->width),
+                                  static_cast<std::int32_t>(wallpaper->height)};
+      wallpaper_cmd.texture = *wallpaper_texture_;
+      wallpaper_cmd.sampling = Sampling::Nearest;
+      list.commands.push_back(std::move(wallpaper_cmd));
+    } else {
+      // The default opaque blue background of the shared GUI layer
+      // (Android glClearColor(0.0, 0.0, 0.5, 1.0), TEM-0033 / TEM-0128).
+      constexpr PackedRgba8 kDefaultBackgroundBlue{0x000080FFu};
+      DrawCommand background_cmd;
+      background_cmd.kind = DrawKind::FillRect;
+      background_cmd.destination = Rect{0, 0, static_cast<std::int32_t>(metrics.width_px),
+                                       static_cast<std::int32_t>(metrics.height_px)};
+      background_cmd.sampling = Sampling::Nearest;
+      background_cmd.premultiplied_rgba = kDefaultBackgroundBlue;
+      list.commands.push_back(std::move(background_cmd));
+    }
+    DrawCommand vm_cmd;
+    vm_cmd.kind = DrawKind::Image;
+    vm_cmd.texture = vm_texture;
+    vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(vm_width),
+                         static_cast<std::int32_t>(vm_height)};
+    vm_cmd.destination = mac_layout->vm_screen_rect;
+    vm_cmd.sampling = vm_sampling;
+    list.commands.push_back(std::move(vm_cmd));
+    return {Status{}, std::make_shared<const DrawList>(std::move(list))};
+  }
+
   auto lay_res = update_layout(metrics.width_px, metrics.height_px, vm_width, vm_height);
   if (!lay_res.status.ok() && !controller_.layout()) {
     return {lay_res.status, std::nullopt};
@@ -359,6 +413,7 @@ bool MacIconsWallpaperLayer::pointer(const MacPointerEvent& event,
                                      const std::string& region) {
   (void)object_id;
   (void)region;
+  if (surface_policy_.maximized) return false;
   const Generation gen = controller_.layout_generation();
   if (gen == 0) return false;
 

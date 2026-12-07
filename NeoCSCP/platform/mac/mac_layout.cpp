@@ -331,16 +331,20 @@ Result<MacLayoutState> compute_layout_core(
   // §5.3 band assignment (Android/TEM-0130 parity):
   //   Landscape: Left = Media (file), Right = System.
   //   Portrait:  Top  = System,       Bottom = Media (file).
+  // TEM-0256: when maximized, no icons and no progress bar are drawn.
   const std::uint32_t om = policy.top_margin;
   const std::uint32_t bm = policy.bottom_margin;
-  const std::uint32_t pb = kProgressThicknessEmu;
+  const bool maximized = surface_policy.maximized;
+  const std::uint32_t pb = maximized ? 0u : kProgressThicknessEmu;
   std::uint32_t bt = 0, bb = 0, bl = 0, br = 0;
-  if (is_landscape) {
-    bl = policy.horizontal_media_icon;
-    br = policy.horizontal_system_icon;
-  } else {
-    bt = policy.vertical_system_icon;
-    bb = policy.vertical_media_icon;
+  if (!maximized) {
+    if (is_landscape) {
+      bl = policy.horizontal_media_icon;
+      br = policy.horizontal_system_icon;
+    } else {
+      bt = policy.vertical_system_icon;
+      bb = policy.vertical_media_icon;
+    }
   }
 
   // §5.4 drawing region (emu rect).
@@ -395,8 +399,8 @@ Result<MacLayoutState> compute_layout_core(
   const I64 vp_local_x = static_cast<I64>((scr_w - real_w) / 2u);
   // TEM-0147: portrait is top-anchored at screen_top_margin (android_main.cpp
   // calculateScreenInfo: bottomOffset = height - topOffsetSystem - realScreenHeight).
-  // Landscape keeps the existing vertical centering within the margins.
-  const I64 vp_local_y = is_landscape
+  // Landscape (and TEM-0256 maximized) keeps vertical centering within the margins.
+  const I64 vp_local_y = (is_landscape || maximized)
                              ? static_cast<I64>(om) + static_cast<I64>((scr_h - real_h) / 2u)
                              : static_cast<I64>(om);
   if (vp_local_x < 0 || vp_local_y < 0 ||
@@ -421,33 +425,38 @@ Result<MacLayoutState> compute_layout_core(
       static_cast<std::int32_t>(real_h)};
 
   // §7 progress bar & VM screen quad inside viewport.
-  // Progress bar is ALWAYS at the bottom edge of the composite with width == vm_screen_rect.width.
+  // Progress bar is ALWAYS at the bottom edge of the composite with width == vm_screen_rect.width,
+  // except in TEM-0256 maximized mode where no progress bar is drawn.
   const U64 lower_denom = emu_h + 2u * (static_cast<U64>(bb) + pb);
   U64 pb_h = 0;
-  if (!mul_div_u64(pb, real_h, lower_denom, &pb_h)) {
-    return {status(Status::InvalidArgument, "progress bar height overflow"), std::nullopt};
+  if (!maximized) {
+    if (!mul_div_u64(pb, real_h, lower_denom, &pb_h)) {
+      return {status(Status::InvalidArgument, "progress bar height overflow"), std::nullopt};
+    }
+    if (pb_h == 0 && real_h > 0) pb_h = 1u;
   }
-  if (pb_h == 0 && real_h > 0) pb_h = 1u;
 
   U64 vm_x0 = 0, vm_x1 = real_w;
   U64 vm_y0 = 0, vm_y1 = real_h;
-  if (is_landscape) {
-    const U64 left_denom = emu_w + 2u * static_cast<U64>(bl);
-    const U64 right_denom = emu_w + 2u * static_cast<U64>(br);
-    if (!mul_div_u64(bl, real_w, left_denom, &vm_x0) ||
-        !mul_div_u64(emu_w + br, real_w, right_denom, &vm_x1)) {
-      return {status(Status::InvalidArgument, "VM horizontal quad overflow"), std::nullopt};
+  if (!maximized) {
+    if (is_landscape) {
+      const U64 left_denom = emu_w + 2u * static_cast<U64>(bl);
+      const U64 right_denom = emu_w + 2u * static_cast<U64>(br);
+      if (!mul_div_u64(bl, real_w, left_denom, &vm_x0) ||
+          !mul_div_u64(emu_w + br, real_w, right_denom, &vm_x1)) {
+        return {status(Status::InvalidArgument, "VM horizontal quad overflow"), std::nullopt};
+      }
+      vm_y0 = 0u;
+      vm_y1 = (real_h > pb_h) ? (real_h - pb_h) : 0u;
+    } else {
+      const U64 top_sys_denom = emu_h + 2u * static_cast<U64>(bt);
+      U64 bottom_reserve = 0;
+      if (!mul_div_u64(static_cast<U64>(bt), real_h, top_sys_denom, &vm_y0) ||
+          !mul_div_u64(static_cast<U64>(bb) + pb, real_h, lower_denom, &bottom_reserve)) {
+        return {status(Status::InvalidArgument, "VM vertical quad overflow"), std::nullopt};
+      }
+      vm_y1 = (real_h > bottom_reserve) ? (real_h - bottom_reserve) : 0u;
     }
-    vm_y0 = 0u;
-    vm_y1 = (real_h > pb_h) ? (real_h - pb_h) : 0u;
-  } else {
-    const U64 top_sys_denom = emu_h + 2u * static_cast<U64>(bt);
-    U64 bottom_reserve = 0;
-    if (!mul_div_u64(static_cast<U64>(bt), real_h, top_sys_denom, &vm_y0) ||
-        !mul_div_u64(static_cast<U64>(bb) + pb, real_h, lower_denom, &bottom_reserve)) {
-      return {status(Status::InvalidArgument, "VM vertical quad overflow"), std::nullopt};
-    }
-    vm_y1 = (real_h > bottom_reserve) ? (real_h - bottom_reserve) : 0u;
   }
   if (vm_x1 <= vm_x0 || vm_y1 <= vm_y0) {
     return {status(Status::InvalidArgument, "VM screen quad is empty"), std::nullopt};
@@ -458,19 +467,25 @@ Result<MacLayoutState> compute_layout_core(
       static_cast<std::int32_t>(vp_y + static_cast<I64>(vm_y0)),
       static_cast<std::int32_t>(vm_x1 - vm_x0),
       static_cast<std::int32_t>(vm_y1 - vm_y0)};
-  const Rect progress_bar_rect{
-      vm_screen_rect.x,
-      static_cast<std::int32_t>(vp_y + static_cast<I64>(real_h) - static_cast<I64>(pb_h)),
-      vm_screen_rect.width,
-      static_cast<std::int32_t>(pb_h)};
+  const Rect progress_bar_rect =
+      maximized ? Rect{0, 0, 0, 0}
+                : Rect{vm_screen_rect.x,
+                       static_cast<std::int32_t>(vp_y + static_cast<I64>(real_h) -
+                                                 static_cast<I64>(pb_h)),
+                       vm_screen_rect.width,
+                       static_cast<std::int32_t>(pb_h)};
 
   // §6.2 & §6.3 icon band geometry & placements.
   MacIconBandMetrics file_band{};
   MacIconBandMetrics system_band{};
   std::vector<MacIconPlacement> icons;
-  icons.reserve(static_cast<std::size_t>(file_icon_count) + system_icon_count);
+  if (!maximized) {
+    icons.reserve(static_cast<std::size_t>(file_icon_count) + system_icon_count);
+  }
 
-  if (is_landscape) {
+  if (maximized) {
+    // No media icons and no system icons in maximized mode.
+  } else if (is_landscape) {
     // Left = file (media) icons, Right = system icons; stacked top-to-bottom.
     const auto compute_hband = [&](MacIconBandKind kind, MacIconBandSide side,
                                    std::uint32_t band, std::uint32_t count,
@@ -649,7 +664,7 @@ Result<MacLayoutState> compute_layout_core(
     vm_p.enabled = false;
     snap.placements.push_back(std::move(vm_p));
   }
-  {
+  if (!maximized) {
     Placement pb_p;
     pb_p.id = "progress.bar";
     pb_p.source = Rect{0, 0, 100, 1};

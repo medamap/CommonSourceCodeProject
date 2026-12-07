@@ -161,8 +161,51 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   // The tree of the persistent menu data.  A machine that has its own
   // registered menu gets the menu of that data; every other machine (the
   // x1turbo included) gets the menu of the shared dataset.
-  const auto& nodes = mac_menu_nodes_per_machine(machine);
+  std::vector<MacMenuNodeData> nodes = mac_menu_nodes_per_machine(machine);
   const auto& roots = mac_menu_root_indices_per_machine(machine);
+
+  // TEM-0256: attach Mac-local Host > Screen items (Maximize Screen toggle,
+  // Screen Left Margin, Screen Right Margin) without modifying generated menu
+  // data (fixed policy 2).
+  int screen_popup_index = -1;
+  for (const auto& node : nodes) {
+    if (node.label == "Screen Top Margin" && node.parent >= 0) {
+      screen_popup_index = node.parent;
+      break;
+    }
+  }
+  if (screen_popup_index >= 0) {
+    nodes.push_back(MacMenuNodeData{
+        "mac-menu-node:screen-maximize", "Maximize Screen",
+        MacMenuNodeKind::Command, "screen_maximize_toggle",
+        screen_popup_index, 10, true});
+
+    const int left_popup_index = static_cast<int>(nodes.size());
+    nodes.push_back(MacMenuNodeData{
+        "mac-menu-node:screen-left-margin", "Screen Left Margin",
+        MacMenuNodeKind::Popup, "", screen_popup_index, 11, true});
+    for (int i = 0; i <= 9; ++i) {
+      const int px = i * 30;
+      const std::string px_str = std::to_string(px);
+      nodes.push_back(MacMenuNodeData{
+          "mac-menu-node:screen-left-margin-" + px_str, px_str,
+          MacMenuNodeKind::Command, "screen_left_margin_" + px_str,
+          left_popup_index, i, true});
+    }
+
+    const int right_popup_index = static_cast<int>(nodes.size());
+    nodes.push_back(MacMenuNodeData{
+        "mac-menu-node:screen-right-margin", "Screen Right Margin",
+        MacMenuNodeKind::Popup, "", screen_popup_index, 12, true});
+    for (int i = 0; i <= 9; ++i) {
+      const int px = i * 30;
+      const std::string px_str = std::to_string(px);
+      nodes.push_back(MacMenuNodeData{
+          "mac-menu-node:screen-right-margin-" + px_str, px_str,
+          MacMenuNodeKind::Command, "screen_right_margin_" + px_str,
+          right_popup_index, i, true});
+    }
+  }
   std::vector<neo::gui::MenuNode> built(nodes.size());
   for (std::size_t index = 0; index < nodes.size(); ++index) {
     const MacMenuNodeData& node = nodes[index];

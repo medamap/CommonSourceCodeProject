@@ -79,6 +79,9 @@ struct MacSurfacePolicy {
   MacOrientationLock orientation_lock = MacOrientationLock::Auto;
   // Only iPhone profile rejects portrait-inverted (§8.3).
   bool profile_rejects_portrait_inverted = false;
+  // TEM-0256: maximized rendering inside the window (no icons, no progress bar;
+  // guest screen fills the interior minus all four margins).
+  bool maximized = false;
 };
 
 // ---------------------------------------------------------------------------

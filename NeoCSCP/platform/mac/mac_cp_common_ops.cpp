@@ -100,6 +100,10 @@ const ParamSpec kParamSpecs[] = {
      "Screen top margin in pixels (0..270)"},
     {"screen_bottom_margin", "shell", ParamValueType::Int, true, true, true, 0, 270,
      "Screen bottom margin in pixels (0..270)"},
+    {"screen_left_margin", "shell", ParamValueType::Int, true, true, true, 0, 270,
+     "Screen left margin in pixels (0..270)"},
+    {"screen_right_margin", "shell", ParamValueType::Int, true, true, true, 0, 270,
+     "Screen right margin in pixels (0..270)"},
     {"screen_vertical_system_iconsize", "shell", ParamValueType::Int, true, true, true, 0, 7,
      "Vertical system icon size index (0..7)"},
     {"screen_horizontal_system_iconsize", "shell", ParamValueType::Int, true, true, true, 0, 7,
@@ -204,6 +208,7 @@ bool parse_bool_strict(const std::string& raw, std::int32_t* out) {
 
 bool is_layout_param(const std::string& key) {
   return key == "screen_top_margin" || key == "screen_bottom_margin" ||
+         key == "screen_left_margin" || key == "screen_right_margin" ||
          key == "screen_vertical_system_iconsize" ||
          key == "screen_horizontal_system_iconsize" ||
          key == "screen_vertical_file_iconsize" ||

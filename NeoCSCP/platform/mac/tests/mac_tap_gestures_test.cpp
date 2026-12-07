@@ -87,9 +87,29 @@ int main() {
     }
   }
 
-  // The band of the counts that do nothing: four to nine taps.
+  // Exactly five taps toggle maximized rendering (TEM-0256).
+  {
+    MacTapGestureRecognizer recognizer;
+    tap_sequence(recognizer, 5, 100, 0);
+    check(recognizer.count() == 5, "five taps are counted");
+    MacTapGestureAction action = MacTapGestureAction::kNone;
+    int committed = 0;
+    check(recognizer.tick(1400, &action, &committed), "the sequence of five taps commits");
+    check(committed == 5, "the commit reports the count of five");
+    check(action == MacTapGestureAction::kMaximizeToggle,
+          "five taps toggle maximized rendering");
+    check(MacTapGestureRecognizer::flash_of_count(5) == MacTapFlash::kLightBlue,
+          "the flash of five taps is light blue (#00FFFF)");
+    check(MacTapGestureRecognizer::toast_of_maximize(true) == "5-TAP Maximize On",
+          "the toast for entering maximized rendering");
+    check(MacTapGestureRecognizer::toast_of_maximize(false) == "5-TAP Maximize Off",
+          "the toast for exiting maximized rendering");
+  }
+
+  // The band of the counts that do nothing: four and six to nine taps.
   {
     for (int count = 4; count <= 9; ++count) {
+      if (count == 5) continue;
       MacTapGestureRecognizer recognizer;
       tap_sequence(recognizer, count, 100, 0);
       MacTapGestureAction action = MacTapGestureAction::kNone;
@@ -98,12 +118,12 @@ int main() {
           static_cast<std::int64_t>(count - 1) * 100 + 1000;
       check(recognizer.tick(commit_at, &action, &committed), "the sequence commits");
       check(committed == count, "the commit reports the count");
-      check(action == MacTapGestureAction::kNothing, "four to nine taps do nothing");
+      check(action == MacTapGestureAction::kNothing, "four and six to nine taps do nothing");
       check(MacTapGestureRecognizer::toast_of_count(count) ==
                 std::to_string(count) + "-TAP Nothing",
             "the toast of the count names the count");
       check(MacTapGestureRecognizer::flash_of_count(count) == MacTapFlash::kBlue,
-            "the flash of four to nine taps is blue");
+            "the flash of four and six to nine taps is blue");
     }
   }
 
