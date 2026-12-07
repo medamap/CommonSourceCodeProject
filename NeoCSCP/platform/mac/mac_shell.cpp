@@ -3694,6 +3694,11 @@ Status MacShell::invoke_menu_command(const std::string& command,
       target_field = prev;
       return st;
     }
+    if (changed) {
+      // TEM-0256: the value is persisted in the ini of the machine, in the
+      // [Screen] section, exactly like every other value the menu changes.
+      (void)menu_actions_->save();
+    }
     if (config_changed_out != nullptr) *config_changed_out = changed;
     return Status{};
   }

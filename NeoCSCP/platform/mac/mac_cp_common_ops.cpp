@@ -159,6 +159,10 @@ const ParamSpec kParamSpecs[] = {
      "Joypad status word delivered to the core (read-only)"},
     {"system_icons", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Ids of the system icons of the machine, comma separated (read-only)"},
+    // TEM-0256: the state of the maximized rendering (the five taps of the
+    // canvas and the Host > Screen item toggle the same state).
+    {"screen_maximized", "shell", ParamValueType::Bool, false, false, false, 0, 1,
+     "Maximized rendering inside the window (read-only)"},
 };
 
 const ParamSpec* find_param_spec(const std::string& key) {
@@ -331,6 +335,13 @@ class MacParameterPortAdapter final : public IParameterPort {
       return res;
     }
 
+    if (key == "screen_maximized") {
+      // TEM-0256: the state of the maximized rendering (the five taps of the
+      // canvas and the Host > Screen item toggle the same state).
+      res.value = shell_->screen_maximized() ? "1" : "0";
+      res.found = true;
+      return res;
+    }
     if (key == "machine_id") {
       res.value = shell_->vm_config() != nullptr ? shell_->vm_config()->config_name()
                                                  : shell_->config().machine;
