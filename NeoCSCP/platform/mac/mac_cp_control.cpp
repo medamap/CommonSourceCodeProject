@@ -507,6 +507,10 @@ Result<std::unique_ptr<MacControlController>> MacControlController::create(
     input_cfg.vm = ctrl->vm_sink_.get();
     input_cfg.queue_capacity = options.queue_capacity;
     input_cfg.generation = options.profile_generation;
+    // TEM-0291: the joystick to key configuration of the machine reaches the
+    // input layer here, so the conversion of the joypad into key input is
+    // live from the first frame.
+    input_cfg.joy_to_key = options.joy_to_key;
     const Status init_status = ctrl->owned_input_->initialize(input_cfg);
     if (!init_status.ok()) {
       return {init_status, std::nullopt};
@@ -581,6 +585,38 @@ Result<MacControlController::ResolvedKey> MacControlController::resolve_virtual_
 // ---------------------------------------------------------------------------
 // Operation commands: key send & reset
 // ---------------------------------------------------------------------------
+
+// TEM-0291: replaces the joystick to key configuration of the input layer.
+Status MacControlController::set_joy_to_key(const JoyToKeyConfig& config) {
+  if (input_ == nullptr || !input_->initialized()) {
+    return Status{Status::Unavailable, "MacInput layer is not initialized"};
+  }
+  input_->set_joy_to_key(config);
+  return Status{};
+}
+
+// TEM-0291: injects a joypad event into the input layer.
+//
+// The port has no host pad reading layer yet (the pad reading layer of
+// TEM-0257 replaces this seam), so the injection is the surface the tests
+// use.  The conversion is applied right away, so the effect of a pad event
+// is observable without waiting for a frame.
+Status MacControlController::inject_joystick(std::uint32_t device_index, bool connected,
+                                             std::int32_t axis_x, std::int32_t axis_y,
+                                             std::uint32_t buttons) {
+  if (input_ == nullptr || !input_->initialized()) {
+    return Status{Status::Unavailable, "MacInput layer is not initialized"};
+  }
+  MacJoystickEvent event;
+  event.device_index = device_index;
+  event.connected = connected;
+  event.axis_x = axis_x;
+  event.axis_y = axis_y;
+  event.buttons = buttons;
+  const Status routed = input_->host_joystick(event);
+  if (!routed.ok()) return routed;
+  return input_->update_input();
+}
 
 std::uint64_t MacControlController::release_all_keys() {
   for (const auto& entry : ui_held_keys_) if (ui_key_handler_) {
@@ -853,7 +889,9 @@ MacResetCommandReply MacControlController::reset_vm(const MacResetCommandRequest
 
 bool MacControlController::is_control_topic(const std::string& topic) {
   return topic == "control.key" || topic == "key.send" || topic == "control.key_send" ||
-         topic == "control.reset" || topic == "vm.reset";
+         topic == "control.reset" || topic == "vm.reset" ||
+         // TEM-0291: the injection of a pad event.
+         topic == "control.joystick" || topic == "joystick.inject";
 }
 
 MacControlMessage MacControlController::dispatch_message(const MacControlMessage& message,
@@ -952,6 +990,59 @@ MacControlMessage MacControlController::dispatch_message(const MacControlMessage
     return MacControlMessage{"control.key.reply", reply.json_payload};
   }
 
+  if (message.topic == "control.joystick" || message.topic == "joystick.inject") {
+    // TEM-0291: the injection of a pad event.
+    //
+    // The parameters mirror the normalized joypad event of the input layer
+    // (src/../platform/mac/osd_input.hpp, MacJoystickEvent): the device
+    // index, the connection state, the two axes and the buttons.
+    std::uint32_t device = 0;
+    bool connected = true;
+    std::int32_t axis_x = 0;
+    std::int32_t axis_y = 0;
+    std::uint32_t buttons = 0;
+    auto read_u32 = [&](const char* name, std::uint32_t* out) -> bool {
+      const std::string raw = get_param(name);
+      if (raw.empty()) return true;
+      std::uint64_t value = 0;
+      if (!parse_u64(raw, &value)) return false;
+      *out = static_cast<std::uint32_t>(value);
+      return true;
+    };
+    auto read_i32 = [&](const char* name, std::int32_t* out) -> bool {
+      const std::string raw = get_param(name);
+      if (raw.empty()) return true;
+      char* end = nullptr;
+      const long long value = std::strtoll(raw.c_str(), &end, 10);
+      if (end == nullptr || *end != '\0') return false;
+      *out = static_cast<std::int32_t>(value);
+      return true;
+    };
+    bool ok = parsed.ok() && read_u32("device", &device) &&
+              read_u32("buttons", &buttons) && read_i32("axis_x", &axis_x) &&
+              read_i32("axis_y", &axis_y);
+    const std::string connected_raw = get_param("connected");
+    if (ok && !connected_raw.empty() && !parse_bool_flag(connected_raw, &connected)) {
+      ok = false;
+    }
+    if (!ok) {
+      return MacControlMessage{
+          "control.joystick.reply",
+          "{\"status\":\"error\",\"detail\":\"invalid joypad injection parameters\"}"};
+    }
+    const Status injected = inject_joystick(device, connected, axis_x, axis_y, buttons);
+    if (!injected.ok()) {
+      return MacControlMessage{
+          "control.joystick.reply",
+          "{\"status\":\"error\",\"detail\":\"" + injected.detail + "\"}"};
+    }
+    const std::uint32_t status = input_ != nullptr ? input_->joy_status(static_cast<int>(device)) : 0u;
+    std::string payload = "{\"status\":\"ok\",\"device\":" + std::to_string(device) +
+                          ",\"buttons\":" + std::to_string(buttons) +
+                          ",\"joy_status\":" + std::to_string(status) + "}";
+    return MacControlMessage{"control.joystick.reply", payload};
+  }
+
   if (message.topic == "control.reset" || message.topic == "vm.reset") {
     MacResetCommandRequest req;
     req.request_id = get_param("request_id", "id");
@@ -986,6 +1077,13 @@ MacControlMessage MacControlController::dispatch_message(const MacControlMessage
 
 void MacControlController::on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) {
   process_scheduled_releases(frame.index);
+  // TEM-0291: the joystick to key conversion follows the state of the pad,
+  // so the input layer is updated every frame while the conversion is on.
+  // The update is skipped while the conversion is off, so the behavior of
+  // the frames does not change for a machine that does not use it.
+  if (input_ != nullptr && input_->initialized() && input_->joy_to_key().enabled) {
+    (void)input_->update_input();
+  }
   if (inbox == nullptr || inbox->empty()) return;
 
   std::deque<MacControlMessage> control_messages;

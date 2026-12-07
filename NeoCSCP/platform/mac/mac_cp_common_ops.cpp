@@ -168,6 +168,36 @@ const ParamSpec kParamSpecs[] = {
      "Blank-media create dialog state (closed | editing | warning, read-only)"},
     {"media_create_dialog_choice", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Selected choice in the overwrite warning dialog (cancel | overwrite | empty, read-only)"},
+    // TEM-0291: the in-app dialogs of the Host > Input items and the state
+    // of the conversion of the joypad into key input.
+    {"joy_to_key_dialog_state", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "State of the joypad to key dialog (closed | open, read-only)"},
+    {"joy_to_key_dialog_enabled", "shell", ParamValueType::Int, false, false, false, 0, 1,
+     "Value of the enable check box of the joypad to key dialog (read-only)"},
+    {"joy_to_key_dialog_type", "shell", ParamValueType::Int, false, false, false, 0, 2,
+     "Value of the direction type of the joypad to key dialog (0=cursor, 1=numpad 4, "
+     "2=numpad 8, read-only)"},
+    {"joy_to_key_dialog_numpad5", "shell", ParamValueType::Int, false, false, false, 0, 1,
+     "Value of the numpad 5 check box of the joypad to key dialog (read-only)"},
+    {"joy_to_key_dialog_buttons", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "The sixteen values of the key assignment of the joypad to key dialog, "
+     "comma separated (read-only)"},
+    {"joy_to_key_dialog_selection", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "The selected item of the joypad to key dialog (read-only)"},
+    {"joy_to_key_key_events", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "The number of the keys the conversion of the joypad delivered (read-only)"},
+    {"joy_to_key_last_key", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "The legacy code of the last key the conversion of the joypad delivered "
+     "(-1: none, read-only)"},
+    {"joystick_dialog_state", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "State of the joystick dialog (closed | open, read-only)"},
+    {"joystick_dialog_pad", "shell", ParamValueType::Int, false, false, false, 0, 7,
+     "The pad the joystick dialog edits (0: Joystick #1, 1: Joystick #2, read-only)"},
+    {"joystick_dialog_buttons", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "The sixteen values of the assignment of the buttons of the pad of the "
+     "joystick dialog, comma separated (read-only)"},
+    {"vm_key_held", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "The legacy key codes the core holds pressed, comma separated (read-only)"},
 };
 
 const ParamSpec* find_param_spec(const std::string& key) {
@@ -368,6 +398,77 @@ class MacParameterPortAdapter final : public IParameterPort {
       } else {
         res.value = "";
       }
+      res.found = true;
+      return res;
+    }
+    // TEM-0291: the state of the two in-app dialogs of the Host > Input
+    // items and the state of the conversion of the joypad.
+    if (key == "joy_to_key_dialog_state") {
+      res.value = shell_->joy_to_key_dialog_open() ? "open" : "closed";
+      res.found = true;
+      return res;
+    }
+    if (key == "joy_to_key_dialog_enabled" || key == "joy_to_key_dialog_type" ||
+        key == "joy_to_key_dialog_numpad5" || key == "joy_to_key_dialog_buttons" ||
+        key == "joy_to_key_dialog_selection") {
+      const MacJoyToKeyDialog& dialog = shell_->joy_to_key_dialog();
+      if (key == "joy_to_key_dialog_enabled") {
+        res.value = dialog.enabled() ? "1" : "0";
+      } else if (key == "joy_to_key_dialog_type") {
+        res.value = std::to_string(dialog.type());
+      } else if (key == "joy_to_key_dialog_numpad5") {
+        res.value = dialog.numpad5() ? "1" : "0";
+      } else if (key == "joy_to_key_dialog_buttons") {
+        std::string values;
+        for (std::size_t index = 0; index < dialog.buttons().size(); ++index) {
+          if (!values.empty()) values += ",";
+          values += std::to_string(dialog.buttons()[index]);
+        }
+        res.value = values;
+      } else {
+        res.value = std::to_string(static_cast<std::int32_t>(dialog.selected()));
+      }
+      res.found = true;
+      return res;
+    }
+    if (key == "joy_to_key_key_events") {
+      res.value = std::to_string(
+          static_cast<std::int64_t>(shell_->joy_to_key_key_events()));
+      res.found = true;
+      return res;
+    }
+    if (key == "joy_to_key_last_key") {
+      res.value = std::to_string(shell_->joy_to_key_last_key());
+      res.found = true;
+      return res;
+    }
+    if (key == "joystick_dialog_state") {
+      res.value = shell_->joystick_dialog_open() ? "open" : "closed";
+      res.found = true;
+      return res;
+    }
+    if (key == "joystick_dialog_pad" || key == "joystick_dialog_buttons") {
+      const MacJoystickDialog& dialog = shell_->joystick_dialog();
+      if (key == "joystick_dialog_pad") {
+        res.value = std::to_string(dialog.pad());
+      } else {
+        std::string values;
+        for (std::size_t index = 0; index < dialog.buttons().size(); ++index) {
+          if (!values.empty()) values += ",";
+          values += std::to_string(dialog.buttons()[index]);
+        }
+        res.value = values;
+      }
+      res.found = true;
+      return res;
+    }
+    if (key == "vm_key_held") {
+      std::string values;
+      for (const int code : shell_->vm_held_keys()) {
+        if (!values.empty()) values += ",";
+        values += std::to_string(code);
+      }
+      res.value = values;
       res.found = true;
       return res;
     }

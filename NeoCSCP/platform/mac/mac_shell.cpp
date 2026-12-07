@@ -718,6 +718,9 @@ struct MacShell::GuiOverlayState {
   MacQuitConfirmation* quit_confirmation = nullptr;
   // TEM-0241: the home folder wizard of the app's own GUI.
   MacHomeWizard* home_wizard = nullptr;
+  // TEM-0291: the in-app dialogs of the Host > Input items.
+  MacJoyToKeyDialog* joy_to_key_dialog = nullptr;
+  MacJoystickDialog* joystick_dialog = nullptr;
   const std::string* ui_locale = nullptr;
   std::shared_ptr<const MacFontAtlas> quit_atlas;
   MacScreen* screen = nullptr;
@@ -937,12 +940,15 @@ struct MacShell::GuiOverlayState {
     const bool draw_picker = (media != nullptr && media->picker_open());
     const bool draw_toast = toast.visible(toast_now_ms());
     const bool draw_quit = quit_confirmation != nullptr && quit_confirmation->is_open();
+    // TEM-0291: the in-app dialogs of the Host > Input items.
+    const bool draw_joy_to_key = joy_to_key_dialog != nullptr && joy_to_key_dialog->is_open();
+    const bool draw_joystick = joystick_dialog != nullptr && joystick_dialog->is_open();
     const bool draw_wizard = home_wizard != nullptr && home_wizard->is_open();
     const bool draw_indicator =
         shell != nullptr && shell->tap_indicator().visible();
     if (screen == nullptr ||
         (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard &&
-         !draw_indicator)) {
+         !draw_indicator && !draw_joy_to_key && !draw_joystick)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -1137,6 +1143,190 @@ struct MacShell::GuiOverlayState {
                          PackedRgba8{0xFFFFFFFF}, layout.content_scale);
         append_grid_text(*combined, font_atlas, atlas, legend, layout.footer,
                          PackedRgba8{0xFFFFFFFF}, layout.content_scale);
+      }
+    }
+    if (draw_joy_to_key || draw_joystick) {
+      // TEM-0291: the in-app dialogs of the Host > Input items.
+      combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
+                                   Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
+      const std::string& locale = ui_locale != nullptr ? *ui_locale : std::string("en");
+      const auto border = [&](const Rect& rect, PackedRgba8 color) {
+        constexpr std::int32_t b = 2;
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y, rect.width, b}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y + rect.height - b, rect.width, b}, {}, {},
+            Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x, rect.y, b, rect.height}, {}, {}, Sampling::Nearest, color, {}});
+        combined->commands.push_back({DrawKind::FillRect,
+            Rect{rect.x + rect.width - b, rect.y, b, rect.height}, {}, {},
+            Sampling::Nearest, color, {}});
+      };
+      const PackedRgba8 selected_fill{0x476A9EFF};
+      const PackedRgba8 idle_fill{0x30384AFF};
+      const PackedRgba8 selected_border{0xFFE082FF};
+      const PackedRgba8 idle_border{0x77819AFF};
+      const auto fill_token = [&](const std::string& text, const std::string& token,
+                                  const std::string& value) {
+        std::string out = text;
+        const std::size_t at = out.find(token);
+        if (at != std::string::npos) out.replace(at, token.size(), value);
+        return out;
+      };
+      if (draw_joy_to_key && joy_to_key_dialog != nullptr) {
+        const auto layout =
+            MacJoyToKeyDialog::layout(viewport, joy_to_key_dialog->first_visible());
+        combined->commands.push_back({DrawKind::FillRect, layout.panel, {}, {},
+                                     Sampling::Nearest, PackedRgba8{0x20283AFF}, {}});
+        border(layout.panel, PackedRgba8{0x9AA9C8FF});
+        combined->commands.push_back({DrawKind::FillRect, layout.footer, {}, {},
+                                     Sampling::Nearest, PackedRgba8{0x101521E8}, {}});
+        const JoyToKeyConfig& config = joy_to_key_dialog->config();
+        const bool capturing = joy_to_key_dialog->capturing();
+        for (std::size_t index = 0; index < MacJoyToKeyDialog::kItemCount; ++index) {
+          const Rect& row = layout.rows[index];
+          if (row.width <= 0 || row.height <= 0) continue;
+          const auto item = static_cast<MacJoyToKeyDialog::Item>(index);
+          const bool selected = item == joy_to_key_dialog->selected();
+          combined->commands.push_back({DrawKind::FillRect, row, {}, {},
+                                       Sampling::Nearest, selected ? selected_fill : idle_fill, {}});
+          border(row, selected ? selected_border : idle_border);
+          std::string label;
+          std::string value;
+          switch (item) {
+            case MacJoyToKeyDialog::Item::kEnable:
+              label = mac_ui_string("joyto_key.enable", locale);
+              value = config.enabled ? "[X]" : "[ ]";
+              break;
+            case MacJoyToKeyDialog::Item::kTypeCursor:
+              label = mac_ui_string("joyto_key.type_cursor", locale);
+              value = config.type == 0 ? "(*)" : "( )";
+              break;
+            case MacJoyToKeyDialog::Item::kTypeNumpad4:
+              label = mac_ui_string("joyto_key.type_numpad4", locale);
+              value = config.type == 1 ? "(*)" : "( )";
+              break;
+            case MacJoyToKeyDialog::Item::kTypeNumpad8:
+              label = mac_ui_string("joyto_key.type_numpad8", locale);
+              value = config.type == 2 ? "(*)" : "( )";
+              break;
+            case MacJoyToKeyDialog::Item::kNumpad5:
+              label = mac_ui_string("joyto_key.numpad5", locale);
+              value = config.numpad5 ? "[X]" : "[ ]";
+              break;
+            case MacJoyToKeyDialog::Item::kOk:
+              label = mac_ui_string("joyto_key.ok", locale);
+              break;
+            case MacJoyToKeyDialog::Item::kReset:
+              label = mac_ui_string("joyto_key.reset", locale);
+              break;
+            default:
+              break;
+          }
+          if (item >= MacJoyToKeyDialog::Item::kButton1 &&
+              item <= MacJoyToKeyDialog::Item::kButton8) {
+            const std::size_t button = static_cast<std::size_t>(item) -
+                                       static_cast<std::size_t>(
+                                           MacJoyToKeyDialog::Item::kButton1);
+            label = fill_token(mac_ui_string("joyto_key.button", locale), "{n}",
+                               std::to_string(button + 1));
+            if (capturing && selected) {
+              value = mac_ui_string("joyto_key.capture", locale);
+            } else {
+              const int code = config.buttons[button];
+              value = code == 0 ? mac_ui_string("joyto_key.none", locale)
+                                : mac_legacy_key_name(-code);
+            }
+          }
+          if (has_atlas && overlay_font != nullptr) {
+            const MacFontAtlas& font_atlas = *overlay_font;
+            Rect label_box = row;
+            label_box.width = row.width / 2;
+            append_grid_text(*combined, font_atlas, atlas, label, label_box,
+                             PackedRgba8{0xFFFFFFFF}, layout.content_scale,
+                             GridTextAlign::Left);
+            Rect value_box = row;
+            value_box.x = row.x + row.width / 2;
+            value_box.width = row.width - row.width / 2;
+            append_grid_text(*combined, font_atlas, atlas, value, value_box,
+                             PackedRgba8{0xFFFFFFFF}, layout.content_scale);
+          }
+        }
+        if (has_atlas && overlay_font != nullptr) {
+          const MacFontAtlas& font_atlas = *overlay_font;
+          append_grid_text(*combined, font_atlas, atlas,
+                           mac_ui_string("joyto_key.title", locale), layout.title,
+                           PackedRgba8{0xFFFFFFFF}, layout.title_scale);
+          append_grid_text(*combined, font_atlas, atlas,
+                           mac_ui_string("joyto_key.legend", locale), layout.footer,
+                           PackedRgba8{0xFFFFFFFF}, layout.content_scale);
+        }
+      }
+      if (draw_joystick && joystick_dialog != nullptr) {
+        const auto layout = MacJoystickDialog::layout(viewport);
+        combined->commands.push_back({DrawKind::FillRect, layout.panel, {}, {},
+                                     Sampling::Nearest, PackedRgba8{0x20283AFF}, {}});
+        border(layout.panel, PackedRgba8{0x9AA9C8FF});
+        combined->commands.push_back({DrawKind::FillRect, layout.footer, {}, {},
+                                     Sampling::Nearest, PackedRgba8{0x101521E8}, {}});
+        const std::array<int, 16>& buttons = joystick_dialog->buttons();
+        const bool capturing = joystick_dialog->capturing();
+        for (std::size_t index = 0; index < MacJoystickDialog::kItemCount; ++index) {
+          const Rect& row = layout.rows[index];
+          if (row.width <= 0 || row.height <= 0) continue;
+          const auto item = static_cast<MacJoystickDialog::Item>(index);
+          const bool selected = item == joystick_dialog->selected();
+          combined->commands.push_back({DrawKind::FillRect, row, {}, {},
+                                       Sampling::Nearest, selected ? selected_fill : idle_fill, {}});
+          border(row, selected ? selected_border : idle_border);
+          std::string label;
+          std::string value;
+          switch (item) {
+            case MacJoystickDialog::Item::kOk:
+              label = mac_ui_string("joyto_key.ok", locale);
+              break;
+            case MacJoystickDialog::Item::kReset:
+              label = mac_ui_string("joyto_key.reset", locale);
+              break;
+            default:
+              break;
+          }
+          if (item <= MacJoystickDialog::Item::kButton6) {
+            const std::size_t button = static_cast<std::size_t>(item);
+            label = fill_token(mac_ui_string("joystick.button", locale), "{n}",
+                               std::to_string(button + 1));
+            if (capturing && selected) {
+              value = mac_ui_string("joyto_key.capture", locale);
+            } else {
+              value = mac_joy_source_name(buttons[button]);
+            }
+          }
+          if (has_atlas && overlay_font != nullptr) {
+            const MacFontAtlas& font_atlas = *overlay_font;
+            Rect label_box = row;
+            label_box.width = row.width / 2;
+            append_grid_text(*combined, font_atlas, atlas, label, label_box,
+                             PackedRgba8{0xFFFFFFFF}, layout.content_scale,
+                             GridTextAlign::Left);
+            Rect value_box = row;
+            value_box.x = row.x + row.width / 2;
+            value_box.width = row.width - row.width / 2;
+            append_grid_text(*combined, font_atlas, atlas, value, value_box,
+                             PackedRgba8{0xFFFFFFFF}, layout.content_scale);
+          }
+        }
+        if (has_atlas && overlay_font != nullptr) {
+          const MacFontAtlas& font_atlas = *overlay_font;
+          const std::string title = joystick_dialog->pad() == 0
+                                         ? mac_ui_string("joystick.title1", locale)
+                                         : mac_ui_string("joystick.title2", locale);
+          append_grid_text(*combined, font_atlas, atlas, title, layout.title,
+                           PackedRgba8{0xFFFFFFFF}, layout.title_scale);
+          append_grid_text(*combined, font_atlas, atlas,
+                           mac_ui_string("joystick.legend", locale), layout.footer,
+                           PackedRgba8{0xFFFFFFFF}, layout.content_scale);
+        }
       }
     }
     if (draw_wizard) {
@@ -2066,6 +2256,9 @@ Status MacShell::initialize() {
   gui_overlay_->state = state_.get();
   gui_overlay_->quit_confirmation = &quit_confirmation_;
   gui_overlay_->home_wizard = &home_wizard_;
+  // TEM-0291: the in-app dialogs of the Host > Input items.
+  gui_overlay_->joy_to_key_dialog = &joy_to_key_dialog_;
+  gui_overlay_->joystick_dialog = &joystick_dialog_;
   gui_overlay_->ui_locale = &ui_locale_;
   if (media_ != nullptr) {
     media_->set_ui_locale(ui_locale_);
@@ -2145,7 +2338,12 @@ Status MacShell::initialize() {
   }
   control_.reset();
   if (vm_control_ != nullptr) {
-    auto created_ctrl = MacControlController::create(vm_control_, vm_memory_, MacControlOptions{});
+    // TEM-0291: the joystick to key configuration of the machine reaches the
+    // input layer here, so the conversion of the joypad into key input is
+    // live from the first frame.
+    MacControlOptions control_options;
+    control_options.joy_to_key = joy_to_key_config();
+    auto created_ctrl = MacControlController::create(vm_control_, vm_memory_, control_options);
     if (created_ctrl.status.ok() && created_ctrl.value.has_value()) {
       control_ = std::move(*created_ctrl.value);
     }
@@ -2424,6 +2622,210 @@ bool MacShell::handle_quit_confirmation_pointer(const MacPointerEvent& event) {
 bool MacShell::handle_quit_confirmation_scroll(const MacScrollIntent& intent) {
   (void)intent;
   return quit_confirmation_.is_open();
+}
+
+// --- TEM-0291: the in-app dialogs of the Host > Input items ---------------
+
+// The joystick to key configuration of the machine.
+//
+// The values are the ones of the core config (`use_joy_to_key`,
+// `joy_to_key_type`, `joy_to_key_numpad5` and `joy_to_key_buttons`), read
+// through the configuration port of the core, so the dialog and the input
+// layer use the configuration of the machine and not a copy of it.
+JoyToKeyConfig MacShell::joy_to_key_config() const {
+  JoyToKeyConfig config;
+  if (vm_config_ == nullptr) return config;
+  std::int32_t value = 0;
+  if (vm_config_->read_core_config_int("use_joy_to_key", &value)) {
+    config.enabled = (value != 0);
+  }
+  if (vm_config_->read_core_config_int("joy_to_key_type", &value)) {
+    config.type = value;
+  }
+  if (vm_config_->read_core_config_int("joy_to_key_numpad5", &value)) {
+    config.numpad5 = (value != 0);
+  }
+  for (std::size_t index = 0; index < config.buttons.size(); ++index) {
+    const std::string field = "joy_to_key_buttons_" + std::to_string(index);
+    if (vm_config_->read_core_config_int(field, &value)) {
+      config.buttons[index] = value;
+    }
+  }
+  return config;
+}
+
+// The assignment of the buttons of a pad of the machine
+// (`joy_buttons`, the shape the core reads, src/emu.cpp:1470-1495).
+std::array<int, 16> MacShell::joystick_mapping(int pad) const {
+  std::array<int, 16> buttons{};
+  if (vm_config_ == nullptr || pad < 0 || pad > 7) return buttons;
+  for (std::size_t index = 0; index < buttons.size(); ++index) {
+    const std::string field =
+        "joy_buttons_" + std::to_string(pad) + "_" + std::to_string(index);
+    std::int32_t value = 0;
+    if (vm_config_->read_core_config_int(field, &value)) {
+      buttons[index] = value;
+    }
+  }
+  return buttons;
+}
+
+std::uint64_t MacShell::joy_to_key_key_events() const {
+  if (control_ == nullptr) return 0;
+  const MacInput* input = control_->input();
+  if (input == nullptr) return 0;
+  return input->joy_to_key_key_events();
+}
+
+int MacShell::joy_to_key_last_key() const {
+  if (control_ == nullptr) return -1;
+  const MacInput* input = control_->input();
+  if (input == nullptr) return -1;
+  return input->joy_to_key_last_key();
+}
+
+// The legacy key codes the core holds pressed (the VM side).
+std::vector<int> MacShell::vm_held_keys() const {
+  std::vector<int> held;
+  if (vm_control_ == nullptr) return held;
+  for (int code = 1; code < 256; ++code) {
+    if (vm_control_->vm_key_pressed(code)) held.push_back(code);
+  }
+  return held;
+}
+
+// Writes the joystick to key configuration of the machine.
+//
+// The values are written through the configuration port of the core and the
+// file of the machine is written by the writer of the core, so the values
+// land in the [Input] section of the ini (`UseJoyToKey`, `JoyToKeyType`,
+// `JoyToKeyNumPad5` and `JoyToKeyButtons1..16`, src/config.cpp:661-674).
+Status MacShell::apply_joy_to_key_config(const JoyToKeyConfig& config) {
+  if (vm_config_ == nullptr) {
+    return Status{Status::Unavailable, "the machine has no configuration port"};
+  }
+  (void)vm_config_->write_core_config_int("use_joy_to_key", config.enabled ? 1 : 0);
+  (void)vm_config_->write_core_config_int("joy_to_key_type", config.type);
+  (void)vm_config_->write_core_config_int("joy_to_key_numpad5", config.numpad5 ? 1 : 0);
+  for (std::size_t index = 0; index < config.buttons.size(); ++index) {
+    (void)vm_config_->write_core_config_int("joy_to_key_buttons_" + std::to_string(index),
+                                            config.buttons[index]);
+  }
+  const Status applied = vm_config_->apply_core_config();
+  if (!applied.ok()) return applied;
+  if (menu_actions_ != nullptr) {
+    const Status saved = menu_actions_->save();
+    if (!saved.ok()) return saved;
+  }
+  // The input layer follows the configuration of the machine, so the
+  // conversion of the joypad uses the values that were just written.
+  if (control_ != nullptr) {
+    const Status pushed = control_->set_joy_to_key(config);
+    if (!pushed.ok()) return pushed;
+  }
+  mark_visual_dirty();
+  return Status{};
+}
+
+// Writes the assignment of the buttons of a pad of the machine.
+//
+// The values land in the [Input] section of the ini of the machine
+// (`JoyButtonsEx{pad}_{button}`, src/config.cpp:661-667).
+Status MacShell::apply_joystick_mapping(int pad, const std::array<int, 16>& buttons) {
+  if (vm_config_ == nullptr) {
+    return Status{Status::Unavailable, "the machine has no configuration port"};
+  }
+  if (pad < 0 || pad > 7) {
+    return Status{Status::InvalidArgument, "the index of the pad is out of range"};
+  }
+  for (std::size_t index = 0; index < buttons.size(); ++index) {
+    (void)vm_config_->write_core_config_int(
+        "joy_buttons_" + std::to_string(pad) + "_" + std::to_string(index),
+        buttons[index]);
+  }
+  const Status applied = vm_config_->apply_core_config();
+  if (!applied.ok()) return applied;
+  if (menu_actions_ != nullptr) {
+    const Status saved = menu_actions_->save();
+    if (!saved.ok()) return saved;
+  }
+  mark_visual_dirty();
+  return Status{};
+}
+
+Status MacShell::open_joy_to_key_dialog() {
+  if (joy_to_key_dialog_.is_open()) return Status{};
+  if (!joy_to_key_dialog_.open(joy_to_key_config())) {
+    return Status{Status::Unavailable, "the dialog of the joypad to key is open"};
+  }
+  mark_visual_dirty();
+  return Status{};
+}
+
+Status MacShell::open_joystick_dialog(int pad) {
+  if (joystick_dialog_.is_open()) return Status{};
+  if (pad < 0 || pad > 7) {
+    return Status{Status::InvalidArgument, "the index of the pad is out of range"};
+  }
+  if (!joystick_dialog_.open(pad, joystick_mapping(pad))) {
+    return Status{Status::Unavailable, "the dialog of the joypad is open"};
+  }
+  mark_visual_dirty();
+  return Status{};
+}
+
+bool MacShell::handle_input_dialog_key(const MacHostKeyEvent& event) {
+  if (joy_to_key_dialog_.is_open()) {
+    const bool owned = joy_to_key_dialog_.owns_key(event);
+    const MacJoyToKeyDialog::Result result = joy_to_key_dialog_.key(event);
+    if (result == MacJoyToKeyDialog::Result::Committed) {
+      const Status applied = apply_joy_to_key_config(joy_to_key_dialog_.config());
+      if (!applied.ok()) return true;
+    }
+    if (owned || result != MacJoyToKeyDialog::Result::None) mark_visual_dirty();
+    return true;
+  }
+  if (joystick_dialog_.is_open()) {
+    const bool owned = joystick_dialog_.owns_key(event);
+    const MacJoystickDialog::Result result = joystick_dialog_.key(event);
+    if (result == MacJoystickDialog::Result::Committed) {
+      const Status applied =
+          apply_joystick_mapping(joystick_dialog_.pad(), joystick_dialog_.buttons());
+      if (!applied.ok()) return true;
+    }
+    if (owned || result != MacJoystickDialog::Result::None) mark_visual_dirty();
+    return true;
+  }
+  return false;
+}
+
+bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
+  std::uint32_t width = 0, height = 0;
+  if (!screen_.draw_size(&width, &height).ok()) return true;
+  const Rect viewport{0, 0, static_cast<std::int32_t>(width),
+                      static_cast<std::int32_t>(height)};
+  if (joy_to_key_dialog_.is_open()) {
+    const MacJoyToKeyDialog::Result result = joy_to_key_dialog_.pointer(event, viewport);
+    if (result == MacJoyToKeyDialog::Result::Committed) {
+      (void)apply_joy_to_key_config(joy_to_key_dialog_.config());
+    }
+    mark_visual_dirty();
+    return true;
+  }
+  if (joystick_dialog_.is_open()) {
+    const MacJoystickDialog::Result result = joystick_dialog_.pointer(event, viewport);
+    if (result == MacJoystickDialog::Result::Committed) {
+      (void)apply_joystick_mapping(joystick_dialog_.pad(), joystick_dialog_.buttons());
+    }
+    mark_visual_dirty();
+    return true;
+  }
+  return false;
+}
+
+bool MacShell::handle_input_dialog_scroll(const MacScrollIntent& intent) {
+  (void)intent;
+  return joy_to_key_dialog_.is_open() || joystick_dialog_.is_open();
 }
 
 // --- TEM-0241: the home folder wizard of the app's own GUI ---------------
@@ -3673,6 +4075,20 @@ Status MacShell::invoke_menu_command(const std::string& command,
     // Shares the exact same state and toast as the 5-tap gesture.
     return toggle_screen_maximized();
   }
+  if (command == "ID_INPUT_JOYTOKEY") {
+    // TEM-0291: the item opens the in-app dialog of the conversion of the
+    // joypad into key input (the shape of the original, which opens the
+    // dialog IDD_JOYTOKEY, src/win32/winmain.cpp:1081-1085).  The item is a
+    // check item, so its check mark follows `use_joy_to_key`; the check box
+    // of the dialog changes the value.
+    return open_joy_to_key_dialog();
+  }
+  if (command == "ID_INPUT_JOYSTICK0" || command == "ID_INPUT_JOYSTICK1") {
+    // TEM-0291: the items open the in-app dialog of the assignment of the
+    // buttons of the pad (the shape of the original, which opens the dialog
+    // IDD_JOYSTICK, src/win32/winmain.cpp:1074-1080).
+    return open_joystick_dialog(command == "ID_INPUT_JOYSTICK0" ? 0 : 1);
+  }
   if (command.rfind("screen_left_margin_", 0) == 0 ||
       command.rfind("screen_right_margin_", 0) == 0) {
     if (menu_actions_ == nullptr) {
@@ -4038,6 +4454,10 @@ void MacShell::bind_presented_screenshot_reader() {
         // not carry (a dialog, the toast, the counter indicator of the tap
         // gestures).
         if (quit_confirmation_.is_open() || home_wizard_.is_open()) return true;
+        // TEM-0291: the dialogs of the Host > Input items are drawn through
+        // the atlas of the font too, so the presented frame is the frame to
+        // read when they are open.
+        if (joy_to_key_dialog_.is_open() || joystick_dialog_.is_open()) return true;
         if (tap_indicator_.visible()) return true;
         // TEM-0249: the picker of the media is a dialog of the app's own
         // GUI too, and it draws the names of the files of the media through

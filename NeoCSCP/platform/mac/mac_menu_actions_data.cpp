@@ -170,9 +170,14 @@ const neo::MenuActionSpec kMenuActionSpecs[] = {
     {"ID_SOUND_STRICT_RENDER", 41521, MenuActionKind::kRadio, "sound_strict_rendering:ID_SOUND_STRICT_RENDER", 1, "sound_strict_rendering", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kUpdateConfig}},
     {"ID_SOUND_LIGHT_RENDER", 41522, MenuActionKind::kRadio, "sound_strict_rendering:ID_SOUND_STRICT_RENDER", 0, "sound_strict_rendering", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kUpdateConfig}},
     {"ID_SOUND_VOLUME", 41523, MenuActionKind::kUnsupported, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
-    {"ID_INPUT_JOYSTICK0", 41601, MenuActionKind::kUnsupported, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
-    {"ID_INPUT_JOYSTICK1", 41602, MenuActionKind::kUnsupported, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
-    {"ID_INPUT_JOYTOKEY", 41609, MenuActionKind::kUnsupported, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
+    // TEM-0291: the three items of the Host > Input popup are wired.
+    // "Joystick To Keyboard" is a check item: its check mark follows
+    // `use_joy_to_key` of the core config, and the click opens the in-app
+    // dialog of the conversion (the shape of the original, which opens the
+    // dialog IDD_JOYTOKEY).
+    {"ID_INPUT_JOYSTICK0", 41601, MenuActionKind::kCommand, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
+    {"ID_INPUT_JOYSTICK1", 41602, MenuActionKind::kCommand, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
+    {"ID_INPUT_JOYTOKEY", 41609, MenuActionKind::kCheck, "", 0, "use_joy_to_key", MenuCheckPredicate::kNonZero, MenuCheckRule::kToggle, 0, MenuCommandAction::kNone, 0, {MenuEffect::kUpdateConfig}},
     {"ID_HOST_WAIT_VSYNC", 41209, MenuActionKind::kUnsupported, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
     {"ID_HOST_USE_DINPUT", 41210, MenuActionKind::kUnsupported, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},
     {"ID_HOST_DISABLE_DWM", 41211, MenuActionKind::kUnsupported, "", 0, "", MenuCheckPredicate::kNonZero, MenuCheckRule::kNone, 0, MenuCommandAction::kNone, 0, {MenuEffect::kNone}},

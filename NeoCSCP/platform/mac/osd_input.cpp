@@ -586,6 +586,9 @@ Status MacInput::apply_joy_to_key() {
     const Status routed = route_legacy_key(code, neo::KeyPhase::Down, false,
                                             kJoySourceBase | static_cast<std::uint64_t>(code));
     if (!routed.ok()) return routed;
+    // TEM-0291: the observation counters of the conversion.
+    ++joy_to_key_key_events_;
+    joy_to_key_last_key_ = code;
   }
 
   for (std::size_t code = 0; code < joy_to_key_status_.size(); ++code) {
@@ -651,6 +654,24 @@ Status MacInput::toggle_mouse() {
 std::uint32_t MacInput::joy_status(int index) const {
   if (index < 0 || static_cast<std::size_t>(index) >= joy_status_.size()) return 0;
   return joy_status_[static_cast<std::size_t>(index)];
+}
+
+// TEM-0291: replaces the joystick to key configuration.
+//
+// The keys the old configuration held are released first, so that a change
+// of the configuration never leaves a key pressed in the VM.
+void MacInput::set_joy_to_key(const JoyToKeyConfig& config) {
+  if (!initialized_) {
+    joy_to_key_ = config;
+    return;
+  }
+  for (std::size_t code = 0; code < joy_to_key_status_.size(); ++code) {
+    if (!joy_to_key_status_[code]) continue;
+    joy_to_key_status_[code] = false;
+    (void)route_legacy_key(static_cast<int>(code), neo::KeyPhase::Up, false,
+                            kJoySourceBase | static_cast<std::uint64_t>(code));
+  }
+  joy_to_key_ = config;
 }
 
 std::vector<std::string> MacInput::diagnostics() const {

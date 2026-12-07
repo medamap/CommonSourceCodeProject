@@ -178,6 +178,28 @@ const UiString kUiStrings[] = {
     {"create.overwrite.legend",
      "[↑] [↓] Choose  [Enter] Confirm  [Esc] Cancel",
      "[↑] [↓] 選択  [Enter] 決定  [Esc] キャンセル"},
+    // TEM-0291: the in-app dialogs of the Host > Input items (the shape of
+    // the dialogs IDD_JOYTOKEY and IDD_JOYSTICK of the Windows original).
+    {"joyto_key.title", "Joystick To Keyboard", "ジョイスティックをキーボードへ"},
+    {"joyto_key.enable", "Enable Joystick To Keyboard",
+     "ジョイスティックをキーボードに換算する"},
+    {"joyto_key.type_cursor", "Cursor Key", "カーソルキー"},
+    {"joyto_key.type_numpad4", "NumPad Key (4-Directions)", "テンキー (4方向)"},
+    {"joyto_key.type_numpad8", "NumPad Key (8-Directions)", "テンキー (8方向)"},
+    {"joyto_key.numpad5", "Press NumPad 5 To Release Stick",
+     "テンキー5でスティックを解除する"},
+    {"joyto_key.button", "Button #{n}", "ボタン #{n}"},
+    {"joyto_key.ok", "OK", "OK"},
+    {"joyto_key.reset", "Reset", "リセット"},
+    {"joyto_key.none", "(None)", "(なし)"},
+    {"joyto_key.capture", "Press a key", "キーを押してください"},
+    {"joyto_key.legend", "[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel",
+     "[↑] [↓] 選択  [Enter] 決定  [Esc] キャンセル"},
+    {"joystick.title1", "Joystick #1", "ジョイスティック #1"},
+    {"joystick.title2", "Joystick #2", "ジョイスティック #2"},
+    {"joystick.button", "Button #{n}", "ボタン #{n}"},
+    {"joystick.legend", "[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel",
+     "[↑] [↓] 選択  [Enter] 決定  [Esc] キャンセル"},
 };
 
 // The Japanese labels of the menu, keyed by the English label.

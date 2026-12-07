@@ -439,6 +439,21 @@ class MacInput {
   // Joystick.
   std::uint32_t joy_status(int index) const;
 
+  // TEM-0291: the joystick to key configuration of the layer.  The values
+  // are the ones of the core config (`use_joy_to_key`, `joy_to_key_type`,
+  // `joy_to_key_numpad5` and `joy_to_key_buttons`), so the conversion uses
+  // the configuration of the machine.
+  const JoyToKeyConfig& joy_to_key() const { return joy_to_key_; }
+  // Replaces the configuration and releases the keys the old configuration
+  // held, so a change of the configuration never leaves a key stuck.
+  void set_joy_to_key(const JoyToKeyConfig& config);
+
+  // TEM-0291: the number of the keys the joystick to key conversion has
+  // delivered and the legacy code of the last one.  The counters are the
+  // observation surface of the conversion.
+  std::uint64_t joy_to_key_key_events() const { return joy_to_key_key_events_; }
+  int joy_to_key_last_key() const { return joy_to_key_last_key_; }
+
   // Core buffers. The key buffer holds the 256 legacy key codes, the joy
   // buffer the four joystick words, the mouse buffer the three mouse
   // values.
@@ -497,6 +512,9 @@ class MacInput {
   std::array<bool, 256> joy_to_key_status_{};
   MouseStatus mouse_status_{};
   JoyToKeyConfig joy_to_key_{};
+  // TEM-0291: the observation counters of the joystick to key conversion.
+  std::uint64_t joy_to_key_key_events_ = 0;
+  int joy_to_key_last_key_ = -1;
   bool mouse_enabled_ = false;
   bool initialized_ = false;
   bool caps_locked_ = false;

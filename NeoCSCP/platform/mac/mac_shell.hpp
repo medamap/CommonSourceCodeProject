@@ -14,6 +14,7 @@
 #include "mac_menu_actions.hpp"
 #include "mac_menu_view.hpp"
 #include "mac_home_wizard.hpp"
+#include "mac_input_dialogs.hpp"
 #include "mac_joystick.hpp"
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
@@ -23,6 +24,7 @@
 #include "osd_sound.hpp"
 #include "neo/render.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -716,6 +718,35 @@ class MacShell {
   bool handle_quit_confirmation_key(const MacHostKeyEvent& event);
   bool handle_quit_confirmation_pointer(const MacPointerEvent& event);
   bool handle_quit_confirmation_scroll(const MacScrollIntent& intent);
+
+  // TEM-0291: the in-app dialogs of the Host > Input items.
+  //
+  // "Joystick To Keyboard" opens the dialog of the conversion of the
+  // joypad into key input, "Joystick #1" and "Joystick #2" open the dialog
+  // of the assignment of the buttons of the pads of the machine.
+  bool joy_to_key_dialog_open() const { return joy_to_key_dialog_.is_open(); }
+  bool joystick_dialog_open() const { return joystick_dialog_.is_open(); }
+  const MacJoyToKeyDialog& joy_to_key_dialog() const { return joy_to_key_dialog_; }
+  const MacJoystickDialog& joystick_dialog() const { return joystick_dialog_; }
+  bool handle_input_dialog_key(const MacHostKeyEvent& event);
+  bool handle_input_dialog_pointer(const MacPointerEvent& event);
+  bool handle_input_dialog_scroll(const MacScrollIntent& intent);
+  // The joystick to key configuration of the machine (the core config).
+  JoyToKeyConfig joy_to_key_config() const;
+  // The assignment of the buttons of a pad of the machine (the core config).
+  std::array<int, 16> joystick_mapping(int pad) const;
+  // The number of the keys the conversion of the joypad delivered and the
+  // legacy code of the last one.
+  std::uint64_t joy_to_key_key_events() const;
+  int joy_to_key_last_key() const;
+  // The legacy key codes the core holds pressed (the VM side).
+  std::vector<int> vm_held_keys() const;
+  // Opens the two dialogs and writes their decisions into the configuration
+  // of the machine.
+  Status open_joy_to_key_dialog();
+  Status open_joystick_dialog(int pad);
+  Status apply_joy_to_key_config(const JoyToKeyConfig& config);
+  Status apply_joystick_mapping(int pad, const std::array<int, 16>& buttons);
   bool exit_requested() const { return exit_requested_; }
   void request_exit();
 
@@ -812,6 +843,9 @@ class MacShell {
   HomeRestartHandler home_restart_handler_;
   HomeOpenFolderHandler home_open_folder_handler_;
   std::string home_before_wizard_;
+  // TEM-0291: the in-app dialogs of the Host > Input items.
+  MacJoyToKeyDialog joy_to_key_dialog_;
+  MacJoystickDialog joystick_dialog_;
   SleepInhibitHandler sleep_inhibit_handler_;
   PresentationChangedHandler presentation_changed_handler_;
   bool exit_requested_ = false;

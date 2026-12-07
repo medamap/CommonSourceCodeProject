@@ -144,6 +144,11 @@ struct MacControlOptions {
   neo::ITextInputConsumer* text = nullptr;
   std::size_t queue_capacity = 64;
   Generation profile_generation = 1;
+  // TEM-0291: the joystick to key configuration of the machine
+  // (`use_joy_to_key`, `joy_to_key_type`, `joy_to_key_numpad5` and
+  // `joy_to_key_buttons` of the core config).  The input layer uses it for
+  // the conversion of the joypad into key input.
+  JoyToKeyConfig joy_to_key;
 };
 
 // Standalone Mac control-plane operation controller (TEM-0097).
@@ -175,6 +180,21 @@ class MacControlController final : public IMacStepHooks {
   // Releases every key currently held by control-plane operations through the
   // shared `MacInput` / `InputRouter` path. Returns the number of keys released.
   std::uint64_t release_all_keys();
+
+  // TEM-0291: replaces the joystick to key configuration of the input layer.
+  // The host calls it when the configuration of the machine changes, so the
+  // conversion follows the configuration of the core.
+  Status set_joy_to_key(const JoyToKeyConfig& config);
+
+  // TEM-0291: injects a joypad event into the input layer.
+  //
+  // This is the injection surface of the pad input (the port has no host pad
+  // reading layer yet; the pad reading layer of TEM-0257 replaces it).  The
+  // injection applies the joystick to key conversion immediately, so the
+  // conversion can be measured without a physical pad.
+  Status inject_joystick(std::uint32_t device_index, bool connected,
+                         std::int32_t axis_x, std::int32_t axis_y,
+                         std::uint32_t buttons);
   // Events are offered only after native-code resolution and generation checks.
   // Returning true consumes the event instead of routing it to the VM.
   void set_ui_key_handler(std::function<bool(const MacHostKeyEvent&)> handler) {

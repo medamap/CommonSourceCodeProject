@@ -41,8 +41,7 @@ constexpr const char* kRomHomeVariable = "NEO_CSCP_X1_ROM_HOME";
 constexpr const char* kConfigPathVariable = "NEO_CSCP_X1_CONFIG_PATH";
 
 [[maybe_unused]] bool parse_indexed_field(const std::string& field, const char* prefix,
-                                           int count, int* out_index) {
-  const std::size_t prefix_len = std::strlen(prefix);
+                                           int count, int* out_index) {  const std::size_t prefix_len = std::strlen(prefix);
   if (field.size() <= prefix_len || field.compare(0, prefix_len, prefix) != 0) {
     return false;
   }
@@ -54,6 +53,38 @@ constexpr const char* kConfigPathVariable = "NEO_CSCP_X1_CONFIG_PATH";
   }
   if (index < 0 || index >= count) return false;
   *out_index = index;
+  return true;
+}
+
+// TEM-0291: parses the field name of the assignment of the buttons of a pad
+// of the machine: "joy_buttons_{pad}_{button}" (the pad is 0..7 and the
+// button is 0..15, the shape of `config.joy_buttons`, src/config.h:236).
+[[maybe_unused]] bool parse_joy_buttons_field(const std::string& field, int* out_pad,
+                                               int* out_button) {
+  static const char kPrefix[] = "joy_buttons_";
+  const std::size_t prefix_len = sizeof(kPrefix) - 1;
+  if (field.size() <= prefix_len || field.compare(0, prefix_len, kPrefix) != 0) {
+    return false;
+  }
+  const std::size_t separator = field.find('_', prefix_len);
+  if (separator == std::string::npos) return false;
+  const std::string pad_text = field.substr(prefix_len, separator - prefix_len);
+  const std::string button_text = field.substr(separator + 1);
+  if (pad_text.empty() || button_text.empty()) return false;
+  int pad = 0;
+  int button = 0;
+  for (const char digit : pad_text) {
+    if (std::isdigit(static_cast<unsigned char>(digit)) == 0) return false;
+    pad = pad * 10 + (digit - '0');
+    if (pad >= 8) return false;
+  }
+  for (const char digit : button_text) {
+    if (std::isdigit(static_cast<unsigned char>(digit)) == 0) return false;
+    button = button * 10 + (digit - '0');
+    if (button >= 16) return false;
+  }
+  if (out_pad != nullptr) *out_pad = pad;
+  if (out_button != nullptr) *out_button = button;
   return true;
 }
 
@@ -1840,6 +1871,9 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
 #endif
 
   [[maybe_unused]] int idx = 0;
+  // TEM-0291: the pad and the button of the assignment of the buttons.
+  int joy_pad = 0;
+  int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     *value = config.correct_disk_timing[idx] ? 1 : 0;
@@ -1877,6 +1911,13 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
 #ifdef USE_JOYSTICK
   if (parse_indexed_field(field, "joy_to_key_buttons_", 16, &idx)) {
     *value = config.joy_to_key_buttons[idx];
+    return true;
+  }
+  // TEM-0291: the assignment of the buttons of a pad of the machine
+  // (`joy_buttons`, the shape the core reads, src/emu.cpp:1470-1495).
+  // The field name carries the pad and the button: "joy_buttons_{pad}_{button}".
+  if (parse_joy_buttons_field(field, &joy_pad, &joy_button)) {
+    *value = config.joy_buttons[joy_pad][joy_button];
     return true;
   }
 #endif
@@ -1949,6 +1990,9 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
 #endif
 
   [[maybe_unused]] int idx = 0;
+  // TEM-0291: the pad and the button of the assignment of the buttons.
+  int joy_pad = 0;
+  int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     config.correct_disk_timing[idx] = (value != 0);
@@ -1986,6 +2030,11 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
 #ifdef USE_JOYSTICK
   if (parse_indexed_field(field, "joy_to_key_buttons_", 16, &idx)) {
     config.joy_to_key_buttons[idx] = value;
+    return true;
+  }
+  // TEM-0291: the assignment of the buttons of a pad of the machine.
+  if (parse_joy_buttons_field(field, &joy_pad, &joy_button)) {
+    config.joy_buttons[joy_pad][joy_button] = value;
     return true;
   }
 #endif
