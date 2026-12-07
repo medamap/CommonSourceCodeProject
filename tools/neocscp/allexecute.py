@@ -76,6 +76,11 @@ from .platforms import (
     artifact_stamp,
     run_stamp,
 )
+from .signing_identity import (
+    DEFAULT_IDENTITY_NAME,
+    resolve_sign_identity,
+    unlock_signing_keychain,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH_ROOT = ROOT / "NeoCSCP" / "BuildBatch"
@@ -272,6 +277,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--release", action="store_true",
                         help="zip the artifact folder, write the checksums and the release note")
     parser.add_argument("--no-sign", action="store_true", help="do not sign the bundles")
+    parser.add_argument(
+        "--sign-identity",
+        default=None,
+        help="the code signing identity of the bundles (the common name of a "
+             "certificate of the keychain). The default is the local "
+             f"certificate '{DEFAULT_IDENTITY_NAME}' when it is in the "
+             "keychain; without it the bundles are signed ad-hoc, and the "
+             "ledger of the run says so.",
+    )
     parser.add_argument("--no-launcher", action="store_true",
                         help="do not install the resident-app launcher")
     parser.add_argument("--reuse-objects", action="store_true")
@@ -350,6 +364,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("[stage 3/4] build: skipped")
     else:
         print("[stage 3/4] build ...")
+        # TEM-0283: the signing identity of the run.  It is resolved ONCE,
+        # before the first machine, so every bundle of the run is signed the
+        # same way and the ledger of the run can say which identity it was.
+        signing = resolve_sign_identity(args.sign_identity)
+        if not signing.get("found") and signing.get("mode") == "missing":
+            # An explicitly requested identity that is not in the keychain is
+            # a refusal: the run must not sign with something else.
+            print(json.dumps({"code": "SIGNING_IDENTITY_MISSING",
+                              "requested": signing.get("requested"),
+                              "note": signing.get("note")}))
+            return 2
+        sign_identity = signing.get("identity")
+        # TEM-0283: the ad-hoc fallback is allowed for the DEFAULT local
+        # certificate only (a keychain that is locked at build time must not
+        # break the build).  An identity the user asked for explicitly is
+        # never silently replaced.
+        fallback_to_adhoc = (signing.get("requested") is None
+                              and signing.get("mode") == "certificate")
+        if args.no_sign:
+            print("signing: skipped (--no-sign)")
+            signing = {
+                "requested": signing.get("requested"),
+                "identity": None,
+                "sha1": None,
+                "mode": "none",
+                "found": False,
+                "note": "not signed (--no-sign)",
+            }
+        else:
+            # TEM-0283 Supplement 2: unlock the dedicated signing keychain
+            # before signing when both the keychain and password file exist.
+            if signing.get("mode") == "certificate":
+                unlock = unlock_signing_keychain()
+                if unlock.get("attempted") and not unlock.get("unlocked"):
+                    sign_identity = "-"
+                    signing = dict(signing)
+                    signing["mode"] = "adhoc"
+                    signing["identity"] = "-"
+                    signing["note"] = (
+                        "failed to unlock the signing keychain; "
+                        "the bundles are signed ad-hoc instead"
+                    )
+            print(f"signing: {signing.get('note')}")
         ledger = BuildLedger(works_dir)
         build_started_at = datetime.now().isoformat(timespec="seconds")
         build_started = time.time()
@@ -361,6 +418,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 works_dir=works_dir,
                 platform=args.platform,
                 sign=not args.no_sign,
+                identity=sign_identity,
+                signing=signing,
+                fallback_to_adhoc=fallback_to_adhoc,
                 with_launcher=not args.no_launcher,
                 reuse_objects=args.reuse_objects,
             )
@@ -373,6 +433,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "platform": args.platform,
             "started_at": build_started_at,
             "duration_seconds": round(time.time() - build_started, 2),
+            # TEM-0283: the signing decision of the run, in the summary of
+            # the run as well as in the ledger line of every machine.
+            "signing": signing,
         })
         # TEM-0263: the checksum list of the artifact folder is regenerated
         # from the current content of the folder, so a rebuild of the same day

@@ -127,7 +127,13 @@ def format_ledger_line(record: Dict[str, object]) -> str:
     seconds = record.get("duration_seconds")
     detail = (record.get("app_path") if status == "PASS"
               else str(record.get("reason", "")).splitlines()[0][:300])
-    return f"{status}\t{machine}\t{seconds}s\t{detail}"
+    line = f"{status}\t{machine}\t{seconds}s\t{detail}"
+    # TEM-0283: the signing identity is part of the ledger line, so an
+    # ad-hoc signed run is visible at a glance in ledger.txt.
+    signing = record.get("signing")
+    if isinstance(signing, dict) and signing.get("note"):
+        line += f"\t[{signing.get('mode', '?')}] {signing['note']}"
+    return line
 
 
 def summarize(records: Sequence[Dict[str, object]]) -> Dict[str, object]:
@@ -249,6 +255,9 @@ def build_one_machine(
     works_dir: Path,
     platform: str,
     sign: bool = True,
+    identity: Optional[str] = None,
+    signing: Optional[Dict[str, object]] = None,
+    fallback_to_adhoc: bool = True,
     with_launcher: bool = True,
     reuse_objects: bool = False,
 ) -> Dict[str, object]:
@@ -286,6 +295,8 @@ def build_one_machine(
             manifest_out=machine_dir / "manifest.json",
             launcher_source=LAUNCHER_SOURCE if with_launcher else None,
             sign=sign,
+            identity=identity,
+            fallback_to_adhoc=fallback_to_adhoc,
             reuse_objects=reuse_objects,
         )
         bundle = Path(str(build_record["bundle"]["path"]))
@@ -303,6 +314,16 @@ def build_one_machine(
             "codesigned": bool(build_record.get("codesign")),
             "verification": build_record.get("verification"),
         })
+        if signing is not None:
+            # TEM-0283: the ledger of the run says WHICH identity signed the
+            # bundle, so a run that fell back to the ad-hoc signature is
+            # visible in the ledger and not only in the build log.
+            record["signing"] = dict(signing)
+            fallback = (build_record.get("codesign") or {}).get("identity_fallback")
+            if fallback:
+                record["signing"]["mode"] = "adhoc"
+                record["signing"]["note"] = fallback["note"]
+                record["signing"]["identity"] = "-"
     except Exception as exc:  # a failed machine never stops the run
         record.update({
             "status": "failure",
@@ -453,13 +474,36 @@ def render_release_note(
     lines.append("")
     lines.append("## Signature and notarization status")
     lines.append("")
+    # TEM-0283: the release note says WHICH identity signed the bundles of
+    # the run (the local certificate, or the ad-hoc signature).
+    signing = None
+    for record in records:
+        candidate = record.get("signing")
+        if isinstance(candidate, dict):
+            signing = candidate
+            break
+    if signing and signing.get("mode") == "certificate":
+        signature_line = (
+            f"The bundles are signed with the code signing identity "
+            f"`{signing.get('requested') or signing.get('sha1')}` "
+            f"(`codesign --sign`), following the signing convention of "
+            f"`codesign_app_bundle`."
+        )
+    elif signing and signing.get("mode") == "none":
+        signature_line = (
+            "The bundles of this run are NOT signed (`--no-sign`)."
+        )
+    else:
+        signature_line = (
+            "The bundles are signed ad-hoc (`codesign --sign -`), following the "
+            "existing build convention (`codesign_app_bundle`)."
+        )
     lines.append(
         "**This distribution is NOT notarized.** The boss is not a member of the "
         "Apple Developer Program, so notarization is not possible at this time. "
-        "The bundles are signed ad-hoc (`codesign --sign -`), following the "
-        "existing build convention (`codesign_app_bundle`), and are distributed "
-        "as an UNNOTARIZED distribution. On first launch the user has to accept "
-        "the ad-hoc signature (Gatekeeper: right click -> Open).")
+        + signature_line +
+        " The distribution is an UNNOTARIZED distribution. On first launch the "
+        "user has to accept the signature (Gatekeeper: right click -> Open).")
     lines.append("")
     lines.append("## Artifacts")
     lines.append("")

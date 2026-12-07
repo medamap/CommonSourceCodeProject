@@ -952,6 +952,7 @@ def codesign_app_bundle(
     bundle_dir: Path,
     identity: Optional[str] = None,
     entitlements: Optional[Path] = None,
+    fallback_to_adhoc: bool = False,
 ) -> Dict[str, object]:
     """Sign a .app bundle (ad-hoc by default) and report the resulting signature.
 
@@ -959,10 +960,53 @@ def codesign_app_bundle(
     without a Developer ID; the standing app was already ad-hoc signed.
     Nested Mach-O files (the app binary next to the launcher) are signed first
     so the bundle seal records their code directory.
+
+    TEM-0283: ``identity`` is the certificate to sign with.  With
+    ``fallback_to_adhoc`` the bundle is signed ad-hoc when the signing with
+    the certificate fails (a locked keychain, a refused key); the record
+    says so.  The fallback is used for the DEFAULT certificate only: an
+    identity the caller asked for explicitly must not be silently replaced.
     """
     if not bundle_dir.is_dir():
         raise FileNotFoundError(f"bundle not found: {bundle_dir}")
     sign_id = identity or "-"
+    if sign_id != "-":
+        from .signing_identity import unlock_signing_keychain
+
+        unlock = unlock_signing_keychain()
+        if unlock.get("attempted") and not unlock.get("unlocked"):
+            record = _codesign_app_bundle(bundle_dir, "-", entitlements)
+            record["identity_fallback"] = {
+                "requested_identity": sign_id,
+                "note": (
+                    f"failed to unlock the signing keychain for {sign_id}; "
+                    f"the bundle is signed ad-hoc instead"
+                ),
+            }
+            return record
+    try:
+        return _codesign_app_bundle(bundle_dir, sign_id, entitlements)
+    except RuntimeError:
+        if not fallback_to_adhoc or sign_id == "-":
+            raise
+        record = _codesign_app_bundle(bundle_dir, "-", entitlements)
+        record["identity_fallback"] = {
+            "requested_identity": sign_id,
+            "note": (
+                f"the signing with {sign_id} failed; the bundle is signed "
+                f"ad-hoc instead"
+            ),
+        }
+        return record
+
+
+def _codesign_app_bundle(
+    bundle_dir: Path,
+    sign_id: str,
+    entitlements: Optional[Path] = None,
+) -> Dict[str, object]:
+    """Sign the bundle with ``sign_id`` (``-`` is the ad-hoc signature)."""
+    bundle_dir = Path(bundle_dir)
     contents_dir = bundle_dir / "Contents"
     macos_dir = contents_dir / "MacOS"
     main_executable = ""
@@ -1040,14 +1084,19 @@ def build_machine_app(
     png_out: Optional[Path] = None,
     launcher_source: Optional[Path] = None,
     sign: bool = True,
+    identity: Optional[str] = None,
+    fallback_to_adhoc: bool = False,
     reuse_objects: bool = False,
     slices: Sequence[tuple] = UNIVERSAL2_SLICES,
 ) -> Dict[str, object]:
     """Build the .app bundle of one machine as Universal 2 (TEM-0234).
 
     The source composition and the definitions of the machine are derived
-    mechanically; the packaging steps (lipo, bundle, ad-hoc signature, slice
+    mechanically; the packaging steps (lipo, bundle, signature, slice
     verification) are the ones of the x1turbo procedure.
+
+    TEM-0283: ``identity`` is the code signing identity of the bundle; it
+    is None for the ad-hoc signature (``codesign -s -``).
     """
     root = Path(__file__).resolve().parents[2]
     out_dir = Path(out_dir)
@@ -1151,7 +1200,8 @@ def build_machine_app(
 
     sign_record: Optional[Dict[str, object]] = None
     if sign:
-        sign_record = codesign_app_bundle(bundle_dir)
+        sign_record = codesign_app_bundle(bundle_dir, identity=identity,
+                                          fallback_to_adhoc=fallback_to_adhoc)
 
     bundle_exec = bundle_dir / "Contents" / "MacOS" / exec_name
     app_exec = bundle_dir / "Contents" / "MacOS" / f"{exec_name}-real"
@@ -1200,6 +1250,7 @@ def build_x1turbo_universal2(
     png_out: Optional[Path] = None,
     launcher_source: Optional[Path] = None,
     sign: bool = True,
+    identity: Optional[str] = None,
     reuse_objects: bool = False,
 ) -> Dict[str, object]:
     """Build the x1turbo app as Universal 2 and verify every slice.
@@ -1232,6 +1283,7 @@ def build_x1turbo_universal2(
         png_out=Path(png_out) if png_out else None,
         launcher_source=Path(launcher_source) if launcher_source is not None else None,
         sign=sign,
+        identity=identity,
         reuse_objects=reuse_objects,
     )
 
