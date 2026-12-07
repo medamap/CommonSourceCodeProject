@@ -53,9 +53,15 @@ struct MacMenuConfig {
   // same 0..270 in 30-px steps as top/bottom; default 0).
   std::int32_t screen_left_margin = 0;
   std::int32_t screen_right_margin = 0;
-  // True when the top margin of the screen was explicitly specified by the user (via the menu / mailbox path) or the file carried an explicit marker.
+  // True when the top margin of the screen was explicitly specified by the
+  // user (via the menu / mailbox path), or the file of the machine carried
+  // the value key (or the marker key of the earlier Mac-only schema, read
+  // once as the authority of the files those builds wrote).
   bool screen_top_margin_set = false;
-  // True when the bottom margin of the screen was explicitly specified by the user (via the menu / mailbox path) or the file carried an explicit marker.
+  // True when the bottom margin of the screen was explicitly specified by the
+  // user (via the menu / mailbox path), or the file of the machine carried
+  // the value key (or the marker key of the earlier Mac-only schema, read
+  // once as the authority of the files those builds wrote).
   bool screen_bottom_margin_set = false;
   // The size of the icons of the system of the screen: the index of the
   // member of the radio group.

@@ -191,6 +191,40 @@ const FieldEntry* field_of_key(const std::string& section, const std::string& ke
   return nullptr;
 }
 
+// The marker keys of the margins of the Mac-only schema (TEM-0181).
+//
+// The original has no such keys: it reads and writes the value key only
+// (src/config.cpp:349-350 and 624-625) and the default margins live in
+// the program (src/Android/android_main.cpp:1557-1558).  The marker keys are
+// read once, as the authority of the files the earlier builds wrote (the
+// migration of TEM-0262), and they are dropped when the file is written
+// again.
+const char* const kTopMarginSetKey = "ScreenTopMarginSet";
+const char* const kBottomMarginSetKey = "ScreenBottomMarginSet";
+
+// True for the marker keys of the margins.
+//
+// The markers are only ever written in the [Screen] section, but the drop
+// does not look at the section: the keys leave the file whatever section they
+// are in.
+bool is_margin_set_marker(const std::string& section, const std::string& key) {
+  (void)section;
+  return key == kTopMarginSetKey || key == kBottomMarginSetKey;
+}
+
+// The value of a marker key: true when the marker says that the margin was
+// set.  A marker that is not a number says the same as a zero marker.
+bool marker_says_set(const std::string& value) {
+  try {
+    std::size_t parsed = 0;
+    const long number = std::stol(value, &parsed);
+    if (parsed != value.size()) return false;
+    return number != 0;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
 } // namespace
 
 bool MacMenuConfigPort::read(const std::string& field, std::int32_t* value) const {
@@ -291,29 +325,40 @@ neo::Status read_mac_menu_config_filtered(const std::string& path,
   if (!exists) return neo::Status{};
   MacMenuConfigPort port(config);
   port.set_loading(true);
-  bool top_set = false;
-  bool bottom_set = false;
+
+  // The presence of the value key of a margin says that the margin was set:
+  // that is the form of the original (src/config.cpp:349-350 reads the value
+  // key, the default margins live in the program,
+  // src/Android/android_main.cpp:1557-1558).
+  //
+  // The marker keys of the earlier Mac-only schema (TEM-0181) are read once,
+  // as the authority of the files those builds wrote: the marker wins over
+  // the value key (0 means unset even when a value key is there, 1 means set
+  // even when the value is 0).  They are dropped when the file is written
+  // again (TEM-0262).
+  bool top_marker = false;
+  bool top_marker_set = false;
+  bool bottom_marker = false;
+  bool bottom_marker_set = false;
+  bool top_value = false;
+  bool bottom_value = false;
   for (const Entry& entry : entries) {
     if (entry.section != "Screen") continue;
-    if (entry.key != "ScreenTopMarginSet" && entry.key != "ScreenBottomMarginSet") continue;
-    std::int32_t marker = 0;
-    try {
-      std::size_t parsed = 0;
-      const long number = std::stol(entry.value, &parsed);
-      if (parsed != entry.value.size()) {
-        if (entry.key == "ScreenTopMarginSet") top_set = false;
-        else bottom_set = false;
-        continue;
-      }
-      marker = static_cast<std::int32_t>(number);
-    } catch (const std::exception&) {
-      if (entry.key == "ScreenTopMarginSet") top_set = false;
-      else bottom_set = false;
-      continue;
+    if (entry.key == kTopMarginSetKey) {
+      top_marker = true;
+      top_marker_set = marker_says_set(entry.value);
+    } else if (entry.key == kBottomMarginSetKey) {
+      bottom_marker = true;
+      bottom_marker_set = marker_says_set(entry.value);
+    } else if (entry.key == "ScreenTopMargin") {
+      top_value = true;
+    } else if (entry.key == "ScreenBottomMargin") {
+      bottom_value = true;
     }
-    if (entry.key == "ScreenTopMarginSet") top_set = marker != 0;
-    else bottom_set = marker != 0;
   }
+
+  std::int32_t top_number = 0;
+  std::int32_t bottom_number = 0;
   for (const Entry& entry : entries) {
     const FieldEntry* field = field_of_key(entry.section, entry.key);
     if (field == nullptr) continue;
@@ -331,22 +376,26 @@ neo::Status read_mac_menu_config_filtered(const std::string& path,
       return neo::Status{neo::Status::InvalidArgument,
                          "the value of the configuration is not a number: " + entry.key};
     }
+    if (field->field == std::string("screen_top_margin")) top_number = value;
+    if (field->field == std::string("screen_bottom_margin")) bottom_number = value;
     if (!port.write(field->field, value)) {
       return neo::Status{neo::Status::InvalidArgument,
                          "the configuration has no such field: " + std::string(field->field)};
     }
   }
+
+  // The margins that are not set carry the default margins
+  // (src/Android/android_main.cpp:1557-1558), the ones that are set carry
+  // the value of the file, 0 included.
   const MacMenuConfig defaults;
-  config->screen_top_margin_set = top_set;
-  if (!top_set) {
-    if (config->screen_top_margin == 0) config->screen_top_margin = defaults.screen_top_margin;
-    else config->screen_top_margin_set = true;
-  }
-  config->screen_bottom_margin_set = bottom_set;
-  if (!bottom_set) {
-    if (config->screen_bottom_margin == 0) config->screen_bottom_margin = defaults.screen_bottom_margin;
-    else config->screen_bottom_margin_set = true;
-  }
+  config->screen_top_margin_set = top_marker ? top_marker_set : top_value;
+  config->screen_top_margin = config->screen_top_margin_set && top_value
+                                  ? top_number
+                                  : defaults.screen_top_margin;
+  config->screen_bottom_margin_set = bottom_marker ? bottom_marker_set : bottom_value;
+  config->screen_bottom_margin = config->screen_bottom_margin_set && bottom_value
+                                     ? bottom_number
+                                     : defaults.screen_bottom_margin;
   return neo::Status{};
 }
 
@@ -360,10 +409,35 @@ neo::Status write_mac_menu_config_filtered(const std::string& path,
   std::vector<Entry> entries = read_entries(path, &exists);
   MacMenuConfigPort port(const_cast<MacMenuConfig*>(&config));
 
+  // The marker keys of the earlier Mac-only schema are dropped: the original
+  // has no such keys (src/config.cpp) and the presence of the value key says
+  // that the margin was set.
+  entries.erase(std::remove_if(entries.begin(), entries.end(),
+                               [](const Entry& entry) {
+                                 return is_margin_set_marker(entry.section, entry.key);
+                               }),
+                entries.end());
+
   // The values of the fields of the menu, as the text of the file.
   std::vector<Entry> written;
   for (const FieldEntry& field : kFields) {
     if (frontend_only && field.is_core_field) continue;
+    // A margin that is not set has no value key: the default margin of the
+    // program applies (src/Android/android_main.cpp:1557-1558).  A margin
+    // that is set keeps its value, 0 included.
+    const bool is_top_margin = field.field == std::string("screen_top_margin");
+    const bool is_bottom_margin = field.field == std::string("screen_bottom_margin");
+    if ((is_top_margin && !config.screen_top_margin_set) ||
+        (is_bottom_margin && !config.screen_bottom_margin_set)) {
+      // The key of the file is removed: the margin is not set.
+      entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                   [&field](const Entry& entry) {
+                                     return entry.section == field.section &&
+                                            entry.key == field.key;
+                                   }),
+                    entries.end());
+      continue;
+    }
     std::int32_t value = 0;
     if (!port.read(field.field, &value)) continue;
     Entry entry;
@@ -382,25 +456,6 @@ neo::Status write_mac_menu_config_filtered(const std::string& path,
     }
     if (replaced) continue;
     written.push_back(entry);
-  }
-
-  // Explicit marker keys: written unconditionally with the same
-  // replace-or-add flow as the field loop.
-  const std::vector<Entry> markers{
-    { "Screen", "ScreenTopMarginSet", config.screen_top_margin_set ? "1" : "0" },
-    { "Screen", "ScreenBottomMarginSet", config.screen_bottom_margin_set ? "1" : "0" },
-  };
-  for (const Entry& marker : markers) {
-    bool replaced = false;
-    for (Entry& existing : entries) {
-      if (existing.section != marker.section) continue;
-      if (existing.key != marker.key) continue;
-      existing.value = marker.value;
-      replaced = true;
-      break;
-    }
-    if (replaced) continue;
-    written.push_back(marker);
   }
 
   std::ostringstream file;
