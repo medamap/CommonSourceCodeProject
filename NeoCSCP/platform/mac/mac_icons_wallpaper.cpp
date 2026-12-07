@@ -357,7 +357,25 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
     vm_cmd.texture = vm_texture;
     vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(vm_width),
                          static_cast<std::int32_t>(vm_height)};
-    vm_cmd.destination = mac_layout->vm_screen_rect;
+    if (screen.fullscreen_stretch() == FullscreenStretch::Stretch) {
+      vm_cmd.destination = mac_layout->vm_screen_rect;
+    } else {
+      const auto& geom = screen.geometry();
+      const Rect available{
+          mac_layout->safe_rect_px.x,
+          mac_layout->safe_rect_px.y +
+              static_cast<std::int32_t>(mac_layout->top_offset_system),
+          mac_layout->safe_rect_px.width,
+          std::max<std::int32_t>(
+              1, mac_layout->safe_rect_px.height -
+                     static_cast<std::int32_t>(mac_layout->top_offset_system) -
+                     static_cast<std::int32_t>(mac_layout->bottom_offset_system))};
+      vm_cmd.destination = compute_stretched_vm_rect(
+          available, geom.window_width, geom.window_height,
+          geom.window_width_aspect, geom.window_height_aspect,
+          screen.fullscreen_stretch());
+    }
+    screen.set_last_vm_screen_rect(vm_cmd.destination);
     vm_cmd.sampling = vm_sampling;
     list.commands.push_back(std::move(vm_cmd));
     return {Status{}, std::make_shared<const DrawList>(std::move(list))};
@@ -403,6 +421,41 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
         color = apply_color_vision_packed(color, color_vision);
       }
       (void)override_system_icon_color(*layout, entry.first, color, &list);
+    }
+  }
+  // TEM-0195: apply the selected stretch mode to the VM quad and record the
+  // effective destination rectangle for measurement/observation.
+  const auto mac_layout = screen.layout_state();
+  for (DrawCommand& cmd : list.commands) {
+    if (cmd.kind == DrawKind::Image && cmd.texture.slot == vm_texture.slot) {
+      if (screen.fullscreen_stretch() != FullscreenStretch::Stretch && mac_layout) {
+        const auto& geom = screen.geometry();
+        const std::int32_t left_inset =
+            mac_layout->is_landscape ? static_cast<std::int32_t>(mac_layout->file_band.band_px) : 0;
+        const std::int32_t right_inset =
+            mac_layout->is_landscape ? static_cast<std::int32_t>(mac_layout->system_band.band_px) : 0;
+        const std::int32_t top_inset =
+            static_cast<std::int32_t>(mac_layout->top_offset_system) +
+            (mac_layout->is_landscape ? 0
+                                      : static_cast<std::int32_t>(mac_layout->system_band.band_px));
+        const std::int32_t bottom_inset =
+            static_cast<std::int32_t>(mac_layout->bottom_offset_system) +
+            (mac_layout->is_landscape ? 0
+                                      : static_cast<std::int32_t>(mac_layout->file_band.band_px));
+        const Rect available{
+            mac_layout->safe_rect_px.x + left_inset,
+            mac_layout->safe_rect_px.y + top_inset,
+            std::max<std::int32_t>(
+                1, mac_layout->safe_rect_px.width - left_inset - right_inset),
+            std::max<std::int32_t>(
+                1, mac_layout->safe_rect_px.height - top_inset - bottom_inset)};
+        cmd.destination = compute_stretched_vm_rect(
+            available, geom.window_width, geom.window_height,
+            geom.window_width_aspect, geom.window_height_aspect,
+            screen.fullscreen_stretch());
+      }
+      screen.set_last_vm_screen_rect(cmd.destination);
+      break;
     }
   }
   return {Status{}, std::make_shared<const DrawList>(std::move(list))};

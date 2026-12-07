@@ -28,6 +28,13 @@ enum class WindowMode { Window, Fullscreen };
 // config.fullscreen_stretch_type.
 enum class FullscreenStretch { DotByDot = 0, Stretch = 1, StretchAspect = 2, Fill = 3 };
 
+// Computes the VM destination rectangle inside `available` according to `mode`
+// (TEM-0195), using the same 4-mode geometry rules as compute_draw_size().
+Rect compute_stretched_vm_rect(const Rect& available,
+                               std::uint32_t window_w, std::uint32_t window_h,
+                               std::uint32_t aspect_w, std::uint32_t aspect_h,
+                               FullscreenStretch mode);
+
 // The emulator core framebuffer as seen by the Mac screen layer.
 //
 // The Mac layer never reads core memory directly and never depends on the
@@ -172,6 +179,14 @@ class MacScreen {
   void set_progress(bool visible, std::uint32_t percent);
   void set_icon_counts(std::uint32_t file_count, std::uint32_t system_count);
   void set_frame_composer(MacFrameComposer composer);
+  FullscreenStretch fullscreen_stretch() const { return config_.fullscreen_stretch; }
+  void set_fullscreen_stretch(FullscreenStretch stretch) {
+    config_.fullscreen_stretch = stretch;
+    dirty_ = true;
+    has_last_visual_hash_ = false;
+  }
+  Rect last_vm_screen_rect() const { return last_vm_screen_rect_; }
+  void set_last_vm_screen_rect(const Rect& rect) { last_vm_screen_rect_ = rect; }
 
   // Explicitly recalculates the TEM-0033 layout for the current host window
   // and VM geometry without waiting for the next draw.  On rejection (§5.9),
@@ -281,6 +296,7 @@ class MacScreen {
   std::uint64_t last_visual_hash_ = 0;
   Generation last_presented_generation_ = 0;
   MacScreenFrameTimings last_draw_timings_{};
+  Rect last_vm_screen_rect_{};
   bool initialized_ = false;
   bool backend_open_ = false;
 };

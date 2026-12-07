@@ -261,6 +261,11 @@ const MacMenuNodeData kmz700MenuNodes[] = {
     {"mac-menu-node:process-nice-10", "Lower (10)", MacMenuNodeKind::Command, "process_nice_10", 227, 3, true},
     {"mac-menu-node:process-nice-19", "Lowest (19)", MacMenuNodeKind::Command, "process_nice_19", 227, 4, true},
     {"mac-menu-node:undo-config", "Undo Config", MacMenuNodeKind::Command, "undo_config", -1, 13, true},
+    {"mac-menu-node:platform-display-stretch-mode", "Stretch Mode", MacMenuNodeKind::Popup, "", 210, 2, true},
+    {"mac-menu-node:stretch-mode-dot-by-dot", "Dot by Dot", MacMenuNodeKind::Command, "stretch_mode_dot_by_dot", 234, 0, true},
+    {"mac-menu-node:stretch-mode-stretch", "Stretch", MacMenuNodeKind::Command, "stretch_mode_stretch", 234, 1, true},
+    {"mac-menu-node:stretch-mode-stretch-aspect", "Stretch (Aspect)", MacMenuNodeKind::Command, "stretch_mode_stretch_aspect", 234, 2, true},
+    {"mac-menu-node:stretch-mode-fill", "Fill", MacMenuNodeKind::Command, "stretch_mode_fill", 234, 3, true},
 };
 
 const int kmz700MenuRootIndices[] = {
@@ -537,6 +542,11 @@ const MacMenuNodeData kpc8801maMenuNodes[] = {
     {"mac-menu-node:process-nice-10", "Lower (10)", MacMenuNodeKind::Command, "process_nice_10", 259, 3, true},
     {"mac-menu-node:process-nice-19", "Lowest (19)", MacMenuNodeKind::Command, "process_nice_19", 259, 4, true},
     {"mac-menu-node:undo-config", "Undo Config", MacMenuNodeKind::Command, "undo_config", -1, 13, true},
+    {"mac-menu-node:platform-display-stretch-mode", "Stretch Mode", MacMenuNodeKind::Popup, "", 242, 2, true},
+    {"mac-menu-node:stretch-mode-dot-by-dot", "Dot by Dot", MacMenuNodeKind::Command, "stretch_mode_dot_by_dot", 266, 0, true},
+    {"mac-menu-node:stretch-mode-stretch", "Stretch", MacMenuNodeKind::Command, "stretch_mode_stretch", 266, 1, true},
+    {"mac-menu-node:stretch-mode-stretch-aspect", "Stretch (Aspect)", MacMenuNodeKind::Command, "stretch_mode_stretch_aspect", 266, 2, true},
+    {"mac-menu-node:stretch-mode-fill", "Fill", MacMenuNodeKind::Command, "stretch_mode_fill", 266, 3, true},
 };
 
 const int kpc8801maMenuRootIndices[] = {

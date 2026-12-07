@@ -118,6 +118,10 @@ const ParamSpec kParamSpecs[] = {
      "Stepper speed mode (real_time | full_speed)"},
     {"display_filter", "shell", ParamValueType::String, true, true, false, 0, 0,
      "Display filter sampling of the platform menu (bilinear | nearest)"},
+    {"stretch_mode", "shell", ParamValueType::String, true, true, false, 0, 0,
+     "Rendering stretch mode of the platform menu (dot_by_dot | stretch | stretch_aspect | fill)"},
+    {"vm_screen_rect", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Last drawn VM screen rectangle in surface pixels (x,y,width,height, read-only)"},
 
     // Read-only identity / runtime metadata (explicitly denied on param.set)
     {"machine_id", "shell", ParamValueType::String, false, false, false, 0, 0,
@@ -521,6 +525,18 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.found = true;
       return res;
     }
+    if (key == "stretch_mode") {
+      res.value = shell_->stretch_mode_name();
+      res.found = true;
+      return res;
+    }
+    if (key == "vm_screen_rect") {
+      const Rect r = shell_->last_vm_screen_rect();
+      res.value = std::to_string(r.x) + "," + std::to_string(r.y) + "," +
+                  std::to_string(r.width) + "," + std::to_string(r.height);
+      res.found = true;
+      return res;
+    }
     if (key == "display_filter_effective") {
       res.value = shell_->display_filter_effective_name();
       res.found = true;
@@ -709,6 +725,24 @@ class MacParameterPortAdapter final : public IParameterPort {
       }
       const Status applied = shell_->set_display_filter(
           canonical == "bilinear" ? Sampling::Bilinear : Sampling::Nearest);
+      if (!applied.ok()) {
+        res.status = applied;
+        return res;
+      }
+      res.applied = true;
+      res.persisted = true;
+      res.value = get_parameter(key).value;
+      return res;
+    }
+
+    if (key == "stretch_mode") {
+      std::string canonical;
+      if (!normalize_mac_stretch_mode(raw_value, &canonical)) {
+        res.status = Status{Status::InvalidArgument,
+                            "invalid stretch_mode (expected dot_by_dot, stretch, stretch_aspect, or fill): " + raw_value};
+        return res;
+      }
+      const Status applied = shell_->set_stretch_mode_by_name(canonical);
       if (!applied.ok()) {
         res.status = applied;
         return res;

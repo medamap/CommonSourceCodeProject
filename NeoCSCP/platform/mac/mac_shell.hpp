@@ -390,6 +390,16 @@ class MacShell {
   bool query_display_filter_state(const std::string& command, bool* enabled,
                                   bool* checked, bool* radio) const;
 
+  // Stretch mode of the platform menu (TEM-0195): "dot_by_dot", "stretch",
+  // "stretch_aspect", or "fill". Persisted in [mac] stretch_mode of {machine}.ini.
+  FullscreenStretch stretch_mode() const;
+  std::string stretch_mode_name() const;
+  Status set_stretch_mode(FullscreenStretch mode);
+  Status set_stretch_mode_by_name(const std::string& name);
+  bool query_stretch_mode_state(const std::string& command, bool* enabled,
+                                bool* checked, bool* radio) const;
+  Rect last_vm_screen_rect() const { return screen_.last_vm_screen_rect(); }
+
   // Draw Method of the platform menu (TEM-0158): the request in menu
   // terms (auto | metal | opengles30 | opengles20 | coregraphics |
   // direct), the active backend in config terms, and runtime switching

@@ -2046,6 +2046,10 @@ Status MacShell::initialize() {
         config_.window_scale = machine_config.window_scale;
         config_.has_window_scale = true;
       }
+      if (machine_config.has_stretch_mode) {
+        config_.stretch_mode = machine_config.stretch_mode;
+        config_.has_stretch_mode = true;
+      }
     }
   }
   if (config_.has_process_nice) {
@@ -2088,9 +2092,8 @@ Status MacShell::initialize() {
   ScreenConfig screen_config;
   screen_config.source = vm_.get();
   screen_config.mode = config_.fullscreen ? WindowMode::Fullscreen : WindowMode::Window;
-  // The frame is presented on the whole host surface, so the presented size
-  // is the size of the surface the chain was opened on.
-  screen_config.fullscreen_stretch = FullscreenStretch::Fill;
+  // TEM-0195: apply persisted stretch mode from [mac] stretch_mode.
+  screen_config.fullscreen_stretch = stretch_mode();
   screen_config.host_window_width = width;
   screen_config.host_window_height = height;
   layout_policy_ = make_default_layout_policy();
@@ -2156,6 +2159,10 @@ Status MacShell::initialize() {
         if (radio != nullptr) *radio = hook_radio;
         return checked;
       }
+      if (query_stretch_mode_state(command, &enabled, &checked, &hook_radio)) {
+        if (radio != nullptr) *radio = hook_radio;
+        return checked;
+      }
       if (query_draw_method_state(command, &enabled, &checked, &hook_radio,
                                   nullptr)) {
         if (radio != nullptr) *radio = hook_radio;
@@ -2182,6 +2189,7 @@ Status MacShell::initialize() {
           if (kind == nullptr) return false;
           if (command == "display_filter_bilinear" ||
               command == "display_filter_nearest" ||
+              command.rfind("stretch_mode_", 0) == 0 ||
               process_nice_for_command(command, nullptr) ||
               command.rfind("draw_method_", 0) == 0 ||
               command.rfind("ui_locale_", 0) == 0 ||
@@ -3492,6 +3500,68 @@ bool MacShell::query_display_filter_state(const std::string& command,
   return false;
 }
 
+FullscreenStretch MacShell::stretch_mode() const {
+  if (config_.stretch_mode == "dot_by_dot") return FullscreenStretch::DotByDot;
+  if (config_.stretch_mode == "stretch_aspect") return FullscreenStretch::StretchAspect;
+  if (config_.stretch_mode == "fill") return FullscreenStretch::Fill;
+  return FullscreenStretch::Stretch;
+}
+
+std::string MacShell::stretch_mode_name() const {
+  switch (stretch_mode()) {
+    case FullscreenStretch::DotByDot: return "dot_by_dot";
+    case FullscreenStretch::Stretch: return "stretch";
+    case FullscreenStretch::StretchAspect: return "stretch_aspect";
+    case FullscreenStretch::Fill: return "fill";
+  }
+  return "stretch";
+}
+
+Status MacShell::set_stretch_mode(FullscreenStretch mode) {
+  if (!initialized_) return invalid("the shell is not initialized");
+  screen_.set_fullscreen_stretch(mode);
+  switch (mode) {
+    case FullscreenStretch::DotByDot: config_.stretch_mode = "dot_by_dot"; break;
+    case FullscreenStretch::Stretch: config_.stretch_mode = "stretch"; break;
+    case FullscreenStretch::StretchAspect: config_.stretch_mode = "stretch_aspect"; break;
+    case FullscreenStretch::Fill: config_.stretch_mode = "fill"; break;
+  }
+  config_.has_stretch_mode = true;
+  return save_shell_config();
+}
+
+Status MacShell::set_stretch_mode_by_name(const std::string& name) {
+  std::string canonical;
+  if (!normalize_mac_stretch_mode(name, &canonical)) {
+    return invalid("invalid stretch_mode: " + name);
+  }
+  if (canonical == "dot_by_dot") return set_stretch_mode(FullscreenStretch::DotByDot);
+  if (canonical == "stretch_aspect") return set_stretch_mode(FullscreenStretch::StretchAspect);
+  if (canonical == "fill") return set_stretch_mode(FullscreenStretch::Fill);
+  return set_stretch_mode(FullscreenStretch::Stretch);
+}
+
+bool MacShell::query_stretch_mode_state(const std::string& command,
+                                        bool* enabled, bool* checked,
+                                        bool* radio) const {
+  FullscreenStretch target = FullscreenStretch::Stretch;
+  if (command == "stretch_mode_dot_by_dot") {
+    target = FullscreenStretch::DotByDot;
+  } else if (command == "stretch_mode_stretch") {
+    target = FullscreenStretch::Stretch;
+  } else if (command == "stretch_mode_stretch_aspect") {
+    target = FullscreenStretch::StretchAspect;
+  } else if (command == "stretch_mode_fill") {
+    target = FullscreenStretch::Fill;
+  } else {
+    return false;
+  }
+  if (enabled != nullptr) *enabled = true;
+  if (checked != nullptr) *checked = (stretch_mode() == target);
+  if (radio != nullptr) *radio = true;
+  return true;
+}
+
 Status MacShell::set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui) {
   if (!initialized_) return invalid("the shell is not initialized");
   FilterSettings next = filter_settings_;
@@ -4169,6 +4239,21 @@ Status MacShell::invoke_menu_command(const std::string& command,
                                   ? Sampling::Bilinear
                                   : Sampling::Nearest);
   }
+  if (command == "stretch_mode_dot_by_dot" ||
+      command == "stretch_mode_stretch" ||
+      command == "stretch_mode_stretch_aspect" ||
+      command == "stretch_mode_fill") {
+    // The Stretch Mode radio group of the platform menu (TEM-0195).
+    const FullscreenStretch next =
+        command == "stretch_mode_dot_by_dot" ? FullscreenStretch::DotByDot
+        : command == "stretch_mode_stretch_aspect" ? FullscreenStretch::StretchAspect
+        : command == "stretch_mode_fill" ? FullscreenStretch::Fill
+                                         : FullscreenStretch::Stretch;
+    const bool changed = (next != stretch_mode());
+    const Status st = set_stretch_mode(next);
+    if (st.ok() && config_changed_out != nullptr) *config_changed_out = changed;
+    return st;
+  }
   {
     std::string locale_name;
     if (command.rfind("ui_locale_", 0) == 0 &&
@@ -4347,6 +4432,11 @@ void MacShell::refresh_menu_hooks() {
         if (raw_shell != nullptr &&
             raw_shell->query_display_filter_state(command, enabled, checked,
                                                   radio)) {
+          return true;
+        }
+        if (raw_shell != nullptr &&
+            raw_shell->query_stretch_mode_state(command, enabled, checked,
+                                                radio)) {
           return true;
         }
         if (raw_shell != nullptr &&

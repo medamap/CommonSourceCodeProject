@@ -41,6 +41,11 @@ struct MacShellConfig {
   // sampling falls back to nearest on a backend without the bilinear
   // capability; the request itself is what is persisted here.
   std::string display_filter = "bilinear";
+  // The rendering stretch mode of the platform menu (TEM-0195, Mac > Display
+  // > Stretch Mode): "dot_by_dot", "stretch" (default), "stretch_aspect", or
+  // "fill".  Matches FullscreenStretch enum values.
+  std::string stretch_mode = "stretch";
+  bool has_stretch_mode = false;
   // The UI locale setting of the shell (TEM-0156): "system" follows
   // the system language, "ja" / "en" pin the UI language.
   std::string ui_locale = "system";
@@ -111,6 +116,9 @@ bool normalize_mac_render_backend(const std::string& raw, std::string* canonical
 // Normalizes and validates a display filter name.
 // Accepts "bilinear" and "nearest", case-insensitively.
 bool normalize_mac_display_filter(const std::string& raw, std::string* canonical_out);
+// Normalizes and validates a stretch mode name (TEM-0195).
+// Accepts "dot_by_dot", "stretch", "stretch_aspect", and "fill", case-insensitively.
+bool normalize_mac_stretch_mode(const std::string& raw, std::string* canonical_out);
 bool normalize_mac_ui_locale(const std::string& raw, std::string* canonical_out);
 
 // Reads the configuration of the shell from `path`.

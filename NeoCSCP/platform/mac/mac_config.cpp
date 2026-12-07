@@ -126,6 +126,20 @@ bool normalize_mac_display_filter(const std::string& raw, std::string* canonical
   return false;
 }
 
+bool normalize_mac_stretch_mode(const std::string& raw, std::string* canonical_out) {
+  std::string lower;
+  lower.reserve(raw.size());
+  for (const char c : raw) {
+    lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  }
+  if (lower == "dot_by_dot" || lower == "stretch" ||
+      lower == "stretch_aspect" || lower == "fill") {
+    if (canonical_out != nullptr) *canonical_out = lower;
+    return true;
+  }
+  return false;
+}
+
 // Normalizes a window scale (TEM-0193).
 bool normalize_mac_window_scale(std::uint32_t raw, std::uint32_t* canonical_out) {
   if (raw < kMacMinWindowScale || raw > kMacMaxWindowScale) return false;
@@ -275,6 +289,14 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         return {Status::InvalidArgument, "display_filter is invalid"};
       }
       config->display_filter = std::move(canonical);
+    } else if (key == "stretch_mode") {
+      std::string canonical;
+      if (!normalize_mac_stretch_mode(value, &canonical)) {
+        if (error != nullptr) *error = "stretch_mode is invalid: " + value;
+        return {Status::InvalidArgument, "stretch_mode is invalid"};
+      }
+      config->stretch_mode = std::move(canonical);
+      config->has_stretch_mode = true;
     } else if (key == "dialog_threshold_gui") {
       if (!parse_u32(value, &config->dialog_threshold_gui) || config->dialog_threshold_gui > 3) {
         if (error != nullptr) *error = "dialog_threshold_gui must be 0..3: " + value;
@@ -427,6 +449,10 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
   }
   if (!config.display_filter.empty() && config.display_filter != "bilinear") {
     out << "display_filter = " << config.display_filter << "\n";
+  }
+  if (!config.stretch_mode.empty() &&
+      (config.has_stretch_mode || config.stretch_mode != "stretch")) {
+    out << "stretch_mode = " << config.stretch_mode << "\n";
   }
   out << "menu_enabled = " << (config.menu_enabled ? "true" : "false") << "\n";
   if (!config.menu_font_path.empty()) {
