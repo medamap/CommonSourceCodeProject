@@ -163,6 +163,11 @@ const ParamSpec kParamSpecs[] = {
     // canvas and the Host > Screen item toggle the same state).
     {"screen_maximized", "shell", ParamValueType::Bool, false, false, false, 0, 1,
      "Maximized rendering inside the window (read-only)"},
+    // TEM-0290: blank-disk creation dialog and overwrite warning state.
+    {"media_create_dialog_state", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Blank-media create dialog state (closed | editing | warning, read-only)"},
+    {"media_create_dialog_choice", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Selected choice in the overwrite warning dialog (cancel | overwrite | empty, read-only)"},
 };
 
 const ParamSpec* find_param_spec(const std::string& key) {
@@ -339,6 +344,30 @@ class MacParameterPortAdapter final : public IParameterPort {
       // TEM-0256: the state of the maximized rendering (the five taps of the
       // canvas and the Host > Screen item toggle the same state).
       res.value = shell_->screen_maximized() ? "1" : "0";
+      res.found = true;
+      return res;
+    }
+    if (key == "media_create_dialog_state") {
+      if (shell_->media() == nullptr || !shell_->media()->create_dialog_open()) {
+        res.value = "closed";
+      } else if (shell_->media()->create_dialog().overwrite_warning_open()) {
+        res.value = "warning";
+      } else {
+        res.value = "editing";
+      }
+      res.found = true;
+      return res;
+    }
+    if (key == "media_create_dialog_choice") {
+      if (shell_->media() != nullptr && shell_->media()->create_dialog_open() &&
+          shell_->media()->create_dialog().overwrite_warning_open()) {
+        res.value = shell_->media()->create_dialog().overwrite_warning_choice() ==
+                            MacOverwriteWarning::Choice::Overwrite
+                        ? "overwrite"
+                        : "cancel";
+      } else {
+        res.value = "";
+      }
       res.found = true;
       return res;
     }

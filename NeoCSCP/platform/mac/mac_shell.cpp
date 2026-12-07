@@ -1701,6 +1701,7 @@ std::uint64_t MacShell::visual_state_hash() const {
       mix_str(dialog.filename());
       mix_str(dialog.error_banner());
       mix_u64(dialog.awaiting_overwrite_confirmation() ? 1u : 0u);
+      mix_u64(static_cast<std::uint64_t>(dialog.overwrite_warning_choice()));
       mix_u64(static_cast<std::uint64_t>(dialog.browser().selected_index()));
       mix_u64(static_cast<std::uint64_t>(dialog.browser().scroll_offset()));
     } else if (picker.is_open()) {
@@ -2066,6 +2067,9 @@ Status MacShell::initialize() {
   gui_overlay_->quit_confirmation = &quit_confirmation_;
   gui_overlay_->home_wizard = &home_wizard_;
   gui_overlay_->ui_locale = &ui_locale_;
+  if (media_ != nullptr) {
+    media_->set_ui_locale(ui_locale_);
+  }
   if (menu_ == nullptr) {
     auto atlas = MacFontAtlas::build(mac_bundle_resource_path(config_.menu_font_path),
                                      mac_menu_locale_charset("ja"),
@@ -2956,6 +2960,9 @@ Status MacShell::set_ui_locale_setting(const std::string& setting) {
   ui_locale_ = mac_resolve_ui_locale(system_language, ui_locale_setting_);
   if (menu_ != nullptr) {
     menu_->set_label_overrides(mac_menu_label_overrides(ui_locale_));
+  }
+  if (media_ != nullptr) {
+    media_->set_ui_locale(ui_locale_);
   }
   return Status{};
 }

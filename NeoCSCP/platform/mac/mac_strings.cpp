@@ -156,6 +156,28 @@ const UiString kUiStrings[] = {
     {"quit.legend",
      "[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel",
      "[↑] [↓] 選択  [Enter] 決定  [Esc] キャンセル"},
+    // TEM-0290: blank-disk creation dialog and overwrite warning dialog.
+    {"create.title.floppy", "Create Blank Floppy Disk",
+     "ブランク・フロッピーディスクの作成"},
+    {"create.title.hard_disk", "Create Blank Hard Disk",
+     "ブランク・ハードディスクの作成"},
+    {"create.label.name", "Name:", "名前:"},
+    {"create.button.create", "Create", "作成"},
+    {"create.error.name_required",
+     "Enter a file name (folders are selected from the list)",
+     "ファイル名を入力してください（フォルダはリストから選びます）"},
+    {"create.error.folder_exists", "A folder already uses that name",
+     "同じ名前のフォルダが既に存在します"},
+    {"create.overwrite.title", "A file with that name already exists",
+     "同じ名前のファイルが既に存在します"},
+    {"create.overwrite.message",
+     "Overwrite {name} and create a blank disk?",
+     "{name} を上書きしてブランクディスクを作りますか？"},
+    {"create.overwrite.overwrite", "Overwrite", "上書きする"},
+    {"create.overwrite.cancel", "Cancel", "キャンセル"},
+    {"create.overwrite.legend",
+     "[↑] [↓] Choose  [Enter] Confirm  [Esc] Cancel",
+     "[↑] [↓] 選択  [Enter] 決定  [Esc] キャンセル"},
 };
 
 // The Japanese labels of the menu, keyed by the English label.

@@ -1,5 +1,7 @@
 #include "mac_create_media_dialog.hpp"
 
+#include "mac_strings.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -37,6 +39,31 @@ bool extension_allowed(const std::string& ext, const std::vector<std::string>& a
   return std::find(allowed.begin(), allowed.end(), ext) != allowed.end();
 }
 
+std::string replace_token(std::string text, const std::string& token,
+                          const std::string& value) {
+  const std::size_t pos = text.find(token);
+  if (pos != std::string::npos) {
+    text.replace(pos, token.size(), value);
+  }
+  return text;
+}
+
+void draw_border(DrawList& list, const Rect& rect, PackedRgba8 color) {
+  constexpr std::int32_t b = 2;
+  list.commands.push_back({DrawKind::FillRect,
+                           Rect{rect.x, rect.y, rect.width, b}, {}, {},
+                           Sampling::Nearest, color, {}});
+  list.commands.push_back({DrawKind::FillRect,
+                           Rect{rect.x, rect.y + rect.height - b, rect.width, b}, {}, {},
+                           Sampling::Nearest, color, {}});
+  list.commands.push_back({DrawKind::FillRect,
+                           Rect{rect.x, rect.y, b, rect.height}, {}, {},
+                           Sampling::Nearest, color, {}});
+  list.commands.push_back({DrawKind::FillRect,
+                           Rect{rect.x + rect.width - b, rect.y, b, rect.height}, {}, {},
+                           Sampling::Nearest, color, {}});
+}
+
 }  // namespace
 
 MacCreateMediaDialog::MacCreateMediaDialog(
@@ -46,7 +73,7 @@ MacCreateMediaDialog::MacCreateMediaDialog(
 Status MacCreateMediaDialog::open(const MacCreateMediaRequest& request) {
   request_ = request;
   filename_ = request.default_filename;
-  pending_overwrite_path_.clear();
+  overwrite_warning_.close();
 
   gui::MediaPickerRequest browser_request;
   browser_request.kind = request.kind;
@@ -54,16 +81,17 @@ Status MacCreateMediaDialog::open(const MacCreateMediaRequest& request) {
   browser_request.title = request.title;
   browser_request.initial_directory = request.initial_directory;
   browser_request.allowed_extensions = request.allowed_extensions;
+  browser_request.reserve_host_band = true;
   return browser_.open(browser_request);
 }
 
 void MacCreateMediaDialog::close() {
   browser_.close();
-  pending_overwrite_path_.clear();
+  overwrite_warning_.close();
 }
 
 void MacCreateMediaDialog::clear_confirmation() {
-  pending_overwrite_path_.clear();
+  overwrite_warning_.close();
   browser_.set_error_banner("");
 }
 
@@ -94,22 +122,20 @@ MacCreateMediaOutcome MacCreateMediaDialog::submit() {
 
   if (filename_.empty() || filename_ == "." || filename_ == ".." ||
       filename_.find('/') != std::string::npos || filename_.find('\\') != std::string::npos) {
-    browser_.set_error_banner("Enter a file name (folders are selected from the list)");
-    pending_overwrite_path_.clear();
+    browser_.set_error_banner(mac_ui_string("create.error.name_required", locale_));
+    overwrite_warning_.close();
     return out;
   }
 
   const std::string path = candidate_path();
   if (filesystem_ != nullptr && filesystem_->is_regular_file(path)) {
-    if (pending_overwrite_path_ != path) {
-      pending_overwrite_path_ = path;
-      browser_.set_error_banner("File exists. Choose Overwrite to clear it as a blank disk.");
-      return out;
-    }
-    out.overwrite_confirmed = true;
-  } else if (filesystem_ != nullptr && filesystem_->is_directory(path)) {
-    browser_.set_error_banner("A folder already uses that name");
-    pending_overwrite_path_.clear();
+    browser_.set_error_banner("");
+    overwrite_warning_.open(path);
+    return out;
+  }
+  if (filesystem_ != nullptr && filesystem_->is_directory(path)) {
+    browser_.set_error_banner(mac_ui_string("create.error.folder_exists", locale_));
+    overwrite_warning_.close();
     return out;
   }
 
@@ -120,23 +146,24 @@ MacCreateMediaOutcome MacCreateMediaDialog::submit() {
 
 void MacCreateMediaDialog::accept_existing_file(const std::string& path) {
   filename_ = file_name_of(path);
-  pending_overwrite_path_ = path;
-  browser_.set_error_banner("File exists. Choose Overwrite to clear it as a blank disk.");
+  browser_.set_error_banner("");
+  overwrite_warning_.open(path);
 }
 
 MacCreateMediaDialog::Controls MacCreateMediaDialog::controls(const Rect& viewport) const {
   const gui::MediaPickerMetrics metrics =
       gui::MediaFilePicker::scaled_metrics(browser_.base_metrics(), viewport);
   const Rect panel = gui::MediaFilePicker::panel_rect(metrics, viewport);
+  const Rect band = gui::MediaFilePicker::host_band_rect(panel, metrics);
   const std::int32_t gap = std::max(4, metrics.padding_x / 2);
   const std::int32_t button_width = std::max(84, metrics.row_height * 4);
-  const std::int32_t y = panel.y + panel.height - metrics.footer_height;
   Controls result;
-  result.create = Rect{panel.x + panel.width - metrics.padding_x - button_width,
-                       y + 2, button_width, std::max(1, metrics.footer_height - 4)};
-  result.filename = Rect{panel.x + metrics.padding_x, y + 2,
-                         std::max(1, result.create.x - gap - (panel.x + metrics.padding_x)),
-                         std::max(1, metrics.footer_height - 4)};
+  result.band = band;
+  result.create = Rect{band.x + band.width - metrics.padding_x - button_width,
+                       band.y + 2, button_width, std::max(1, band.height - 4)};
+  result.filename = Rect{band.x + metrics.padding_x, band.y + 2,
+                         std::max(1, result.create.x - gap - (band.x + metrics.padding_x)),
+                         std::max(1, band.height - 4)};
   return result;
 }
 
@@ -146,6 +173,19 @@ MacCreateMediaOutcome MacCreateMediaDialog::pointer(const MacPointerEvent& event
   none.media_kind = request_.kind;
   none.slot = request_.slot;
   if (!is_open() || event.phase != MacPointerPhase::Down) return none;
+
+  if (overwrite_warning_.is_open()) {
+    const std::string target = overwrite_warning_.target_path();
+    const MacOverwriteWarning::Result res = overwrite_warning_.pointer(event, viewport);
+    if (res == MacOverwriteWarning::Result::Confirmed) {
+      MacCreateMediaOutcome confirmed = none;
+      confirmed.kind = MacCreateMediaOutcomeKind::Submit;
+      confirmed.path = target;
+      confirmed.overwrite_confirmed = true;
+      return confirmed;
+    }
+    return none;
+  }
 
   browser_.layout_for_viewport(viewport);
   const Controls ctl = controls(viewport);
@@ -168,7 +208,22 @@ MacCreateMediaOutcome MacCreateMediaDialog::key(const MacHostKeyEvent& event) {
   MacCreateMediaOutcome none;
   none.media_kind = request_.kind;
   none.slot = request_.slot;
-  if (!is_open() || event.phase != KeyPhase::Down) return none;
+  if (!is_open()) return none;
+
+  if (overwrite_warning_.is_open() || overwrite_warning_.owns_key(event)) {
+    const std::string target = overwrite_warning_.target_path();
+    const MacOverwriteWarning::Result res = overwrite_warning_.key(event);
+    if (res == MacOverwriteWarning::Result::Confirmed) {
+      MacCreateMediaOutcome confirmed = none;
+      confirmed.kind = MacCreateMediaOutcomeKind::Submit;
+      confirmed.path = target;
+      confirmed.overwrite_confirmed = true;
+      return confirmed;
+    }
+    return none;
+  }
+
+  if (event.phase != KeyPhase::Down) return none;
   if (event.native_code == kDialogKeyEscape) {
     close();
     none.kind = MacCreateMediaOutcomeKind::Cancelled;
@@ -209,19 +264,80 @@ Result<DrawList> MacCreateMediaDialog::build_draw_list(
   DrawList& list = *built.value;
   const Controls ctl = controls(viewport);
   const auto& colors = browser_.colors();
+  list.commands.push_back({DrawKind::FillRect, ctl.band, {}, {}, Sampling::Nearest,
+                           colors.panel, {}});
   list.commands.push_back({DrawKind::FillRect, ctl.filename, {}, {}, Sampling::Nearest,
                            PackedRgba8{0x101722FFu}, {}});
   list.commands.push_back({DrawKind::FillRect, ctl.create, {}, {}, Sampling::Nearest,
-                           awaiting_overwrite_confirmation() ? PackedRgba8{0x8A3E38FFu}
-                                                            : colors.selected,
-                           {}});
+                           colors.selected, {}});
   if (text_fn) {
     const std::int32_t text_y = ctl.filename.y + 3;
-    text_fn("Name: " + filename_ + "_", ctl.filename.x + 6, text_y,
+    const std::string name_label = mac_ui_string("create.label.name", locale_);
+    const std::string create_label = mac_ui_string("create.button.create", locale_);
+    text_fn(name_label + " " + filename_ + "_", ctl.filename.x + 6, text_y,
             colors.text_file, browser_.glyph_scale(), &list);
-    text_fn(awaiting_overwrite_confirmation() ? "Overwrite" : "Create",
-            ctl.create.x + 8, text_y, PackedRgba8{0xFFFFFFFFu},
+    text_fn(create_label, ctl.create.x + 8, text_y, PackedRgba8{0xFFFFFFFFu},
             browser_.glyph_scale(), &list);
+  }
+
+  if (overwrite_warning_.is_open()) {
+    const MacOverwriteWarning::Layout layout = MacOverwriteWarning::layout(viewport);
+    list.commands.push_back({DrawKind::FillRect, viewport, {}, {}, Sampling::Nearest,
+                             PackedRgba8{0x000000A0u}, {}});
+    list.commands.push_back({DrawKind::FillRect, layout.panel, {}, {}, Sampling::Nearest,
+                             PackedRgba8{0x20283AFFu}, {}});
+    draw_border(list, layout.panel, PackedRgba8{0x9AA9C8FFu});
+
+    const bool cancel_selected =
+        overwrite_warning_.selected() == MacOverwriteWarning::Choice::Cancel;
+    const PackedRgba8 selected_fill{0x476A9EFFu};
+    const PackedRgba8 idle_fill{0x30384AFFu};
+    const PackedRgba8 selected_border{0xFFE082FFu};
+    const PackedRgba8 idle_border{0x77819AFFu};
+
+    list.commands.push_back({DrawKind::FillRect, layout.cancel_button, {}, {},
+                             Sampling::Nearest,
+                             cancel_selected ? selected_fill : idle_fill, {}});
+    list.commands.push_back({DrawKind::FillRect, layout.overwrite_button, {}, {},
+                             Sampling::Nearest,
+                             cancel_selected ? idle_fill : selected_fill, {}});
+    draw_border(list, layout.cancel_button,
+                cancel_selected ? selected_border : idle_border);
+    draw_border(list, layout.overwrite_button,
+                cancel_selected ? idle_border : selected_border);
+    list.commands.push_back({DrawKind::FillRect, layout.footer, {}, {},
+                             Sampling::Nearest, PackedRgba8{0x101521E8u}, {}});
+
+    if (text_fn) {
+      const std::string title = mac_ui_string("create.overwrite.title", locale_);
+      const std::string message = replace_token(
+          mac_ui_string("create.overwrite.message", locale_),
+          "{name}", file_name_of(overwrite_warning_.target_path()));
+      const std::string cancel = mac_ui_string("create.overwrite.cancel", locale_);
+      const std::string overwrite = mac_ui_string("create.overwrite.overwrite", locale_);
+      const std::string legend = mac_ui_string("create.overwrite.legend", locale_);
+
+      const std::int32_t title_y =
+          layout.title.y + std::max(0, (layout.title.height - layout.title_height) / 2);
+      const std::int32_t message_y = layout.message.y;
+      const std::int32_t btn_text_y =
+          layout.cancel_button.y +
+          std::max(0, (layout.cancel_button.height - layout.content_height) / 2);
+      const std::int32_t footer_y =
+          layout.footer.y +
+          std::max(0, (layout.footer.height - layout.content_height) / 2);
+
+      text_fn(title, layout.title.x, title_y, PackedRgba8{0xFFFFFFFFu},
+              layout.title_scale, &list);
+      text_fn(message, layout.message.x, message_y, PackedRgba8{0xC8CED8FFu},
+              layout.content_scale, &list);
+      text_fn(cancel, layout.cancel_button.x + layout.margin, btn_text_y,
+              PackedRgba8{0xFFFFFFFFu}, layout.content_scale, &list);
+      text_fn(overwrite, layout.overwrite_button.x + layout.margin, btn_text_y,
+              PackedRgba8{0xFFFFFFFFu}, layout.content_scale, &list);
+      text_fn(legend, layout.footer.x + layout.margin, footer_y,
+              PackedRgba8{0xFFFFFFFFu}, layout.content_scale, &list);
+    }
   }
   return {Status{}, std::move(list)};
 }

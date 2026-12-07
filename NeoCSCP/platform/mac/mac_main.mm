@@ -1412,6 +1412,9 @@ Status MacMainHost::initialize() {
       if (raw_shell->home_wizard_open()) {
         return raw_shell->handle_home_wizard_key(event);
       }
+      if (raw_shell->media() != nullptr && raw_shell->media()->create_dialog_open()) {
+        return raw_shell->media()->key(event, "");
+      }
       return raw_shell->handle_quit_confirmation_key(event);
     });
   }

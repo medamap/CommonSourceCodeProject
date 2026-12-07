@@ -98,6 +98,10 @@ struct MediaPickerRequest {
   bool banked = false;
   std::uint32_t initial_bank = 0;
   bool focus_recent = false;
+  // TEM-0290: when true, reserves one footer-height band directly above the
+  // picker footer for host-owned controls (e.g. the blank-media filename bar)
+  // so they never overlap the picker footer text.
+  bool reserve_host_band = false;
 };
 
 enum class MediaPickerOutcomeKind {
@@ -231,6 +235,13 @@ class MediaFilePicker {
   // Computes the centered panel rectangle inside `viewport`.
   static Rect panel_rect(const MediaPickerMetrics& metrics, const Rect& viewport);
 
+  // Computes the host-owned band directly above the footer bar (used when
+  // `request.reserve_host_band` is true).
+  static Rect host_band_rect(const Rect& panel, const MediaPickerMetrics& metrics);
+
+  // Computes the footer bar rectangle at the bottom of `panel`.
+  static Rect footer_rect(const Rect& panel, const MediaPickerMetrics& metrics);
+
   // The scale of the interface for a viewport.
   //
   // The scale is the ratio of the viewport to the reference surface
@@ -329,7 +340,8 @@ class MediaFilePicker {
 
   // The geometry of the list for the given panel rectangle and metrics.
   static ListLayout compute_list_layout(const Rect& panel, const MediaPickerMetrics& metrics,
-                                        bool has_cancel_row);
+                                        bool has_cancel_row,
+                                        std::int32_t host_band_height = 0);
 
   // The index of the cancel row in `entries_` (none when there is no cancel
   // row).

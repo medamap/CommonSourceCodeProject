@@ -1,4 +1,5 @@
 #include "mac_media.hpp"
+#include "mac_strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -668,7 +669,7 @@ Status MacMediaController::request_create_blank_floppy(std::uint32_t slot,
   MacCreateMediaRequest request;
   request.kind = media::MediaKind::Floppy;
   request.slot = slot;
-  request.title = "Create Blank Floppy Disk";
+  request.title = mac_ui_string("create.title.floppy", ui_locale_);
   request.initial_directory = initial_directory_for_kind(media::MediaKind::Floppy);
   request.default_filename = d88_type == 0x20u ? "blank-2hd.d88"
                              : d88_type == 0x10u ? "blank-2dd.d88"
@@ -699,7 +700,7 @@ Status MacMediaController::request_create_blank_hard_disk(
   MacCreateMediaRequest request;
   request.kind = media::MediaKind::HardDisk;
   request.slot = command.slot;
-  request.title = "Create Blank Hard Disk";
+  request.title = mac_ui_string("create.title.hard_disk", ui_locale_);
   request.initial_directory = initial_directory_for_kind(media::MediaKind::HardDisk);
   request.default_filename = command.default_filename;
   request.default_extension = ".hdi";
@@ -934,21 +935,18 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
     // hierarchical menu (the menu scales the same atlas with the same scale).
     picker_.layout_for_viewport(viewport);
     const double default_scale = picker_.glyph_scale();
-    const std::int32_t line_height =
-        static_cast<std::int32_t>(std::lround(font_atlas->line_height() * default_scale));
-    const std::int32_t ascent =
-        static_cast<std::int32_t>(std::lround(font_atlas->ascent() * default_scale));
-    const std::int32_t baseline =
-        picker_.metrics().row_height - (line_height - ascent);
-    text_fn = [atlas_key, font_atlas, baseline, default_scale](const std::string& text,
-                                                             std::int32_t x, std::int32_t y,
-                                                             PackedRgba8 tint, double glyph_scale,
-                                                             DrawList* out_list) {
+    text_fn = [atlas_key, font_atlas, default_scale](const std::string& text,
+                                                     std::int32_t x, std::int32_t y,
+                                                     PackedRgba8 tint, double glyph_scale,
+                                                     DrawList* out_list) {
       if (out_list == nullptr) return;
       const double scale = glyph_scale > 0.0 ? glyph_scale : default_scale;
       const auto scaled = [&](double pixels) {
         return static_cast<std::int32_t>(std::lround(pixels * scale));
       };
+      // TEM-0290: derive baseline from y + scaled(ascent) rather than a fixed
+      // row_height offset so every caller's y and glyph_scale are respected.
+      const std::int32_t ascent = scaled(font_atlas->ascent());
       DrawCommand run{DrawKind::GlyphRun, {}, {}, {}, Sampling::Nearest, tint, {}};
       std::int32_t pen = x;
       for (const std::uint32_t cp : decode_utf8(text)) {
@@ -957,7 +955,7 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
           pen += scaled(8);
           continue;
         }
-        const Rect dst{pen + scaled(glyph.offset_left), y + baseline - scaled(glyph.offset_up),
+        const Rect dst{pen + scaled(glyph.offset_left), y + ascent - scaled(glyph.offset_up),
                        std::max(1, scaled(glyph.source.width)),
                        std::max(1, scaled(glyph.source.height))};
         run.glyphs.push_back(Glyph{atlas_key, glyph.source, dst, tint});
@@ -1079,11 +1077,11 @@ bool MacMediaController::key(const MacHostKeyEvent& event,
                              const std::string& object_id) {
   (void)object_id;
   if (!picker_.is_open() && !create_dialog_.is_open()) return false;
-  if (event.phase != KeyPhase::Down) return true;
   if (create_dialog_.is_open()) {
     (void)apply_create_outcome(create_dialog_.key(event));
     return true;
   }
+  if (event.phase != KeyPhase::Down) return true;
   if (event.native_code == kMacKeyUpArrow) {
     picker_.move_selection(-1);
     follow_selection_scroll();

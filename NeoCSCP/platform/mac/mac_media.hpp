@@ -286,6 +286,12 @@ class MacMediaController final : public IMacIconActionTarget,
   MacCreateMediaDialog& create_dialog() { return create_dialog_; }
   const MacCreateMediaDialog& create_dialog() const { return create_dialog_; }
 
+  void set_ui_locale(const std::string& locale) {
+    ui_locale_ = locale;
+    create_dialog_.set_locale(locale);
+  }
+  const std::string& ui_locale() const { return ui_locale_; }
+
   // Runtime seam updates.
   void set_icons_layer(MacIconsWallpaperLayer* icons_layer);
   void set_activity_source(const IMediaActivitySource* source);
@@ -420,6 +426,7 @@ class MacMediaController final : public IMacIconActionTarget,
   MacMediaOptions::MediaMenuOpener media_menu_opener_;
   gui::MediaFilePicker picker_;
   MacCreateMediaDialog create_dialog_;
+  std::string ui_locale_ = "en";
   std::uint8_t pending_blank_floppy_type_ = 0;
   std::optional<MacBlankHardDiskGeometry> pending_blank_hard_disk_;
   std::string current_directory_;

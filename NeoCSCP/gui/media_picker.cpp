@@ -163,6 +163,17 @@ Rect MediaFilePicker::panel_rect(const MediaPickerMetrics& metrics, const Rect& 
   return Rect{x, y, w, h};
 }
 
+Rect MediaFilePicker::footer_rect(const Rect& panel, const MediaPickerMetrics& metrics) {
+  return Rect{panel.x + 1, panel.y + panel.height - metrics.footer_height - 1,
+              std::max<std::int32_t>(panel.width - 2, 1), metrics.footer_height};
+}
+
+Rect MediaFilePicker::host_band_rect(const Rect& panel, const MediaPickerMetrics& metrics) {
+  const Rect footer = footer_rect(panel, metrics);
+  return Rect{footer.x, footer.y - metrics.footer_height,
+              footer.width, metrics.footer_height};
+}
+
 double MediaFilePicker::scale_for_viewport(const Rect& viewport) {
   return kPickerScaleFactor * neo::ui_scale_for_viewport(viewport);
 }
@@ -427,13 +438,17 @@ std::optional<std::size_t> MediaFilePicker::cancel_row_index() const {
 
 MediaFilePicker::ListLayout MediaFilePicker::compute_list_layout(const Rect& panel,
                                                                  const MediaPickerMetrics& metrics,
-                                                                 bool has_cancel_row) {
+                                                                 bool has_cancel_row,
+                                                                 std::int32_t host_band_height) {
   ListLayout layout;
   layout.items = Rect{
       panel.x + 1,
       panel.y + metrics.header_height,
       std::max<std::int32_t>(panel.width - 2 - metrics.scrollbar_width, 1),
-      std::max<std::int32_t>(panel.height - metrics.header_height - metrics.footer_height, 0)};
+      std::max<std::int32_t>(
+          panel.height - metrics.header_height - metrics.footer_height -
+              std::max<std::int32_t>(host_band_height, 0),
+          0)};
   layout.has_cancel_row = has_cancel_row;
   // The cancel row is the cancel button of the Android original: it sits
   // under the list and is never part of the scrollable area.
@@ -457,8 +472,11 @@ void MediaFilePicker::layout_for_viewport(const Rect& viewport) const {
   last_panel_rect_ = panel_rect(metrics, viewport);
   if (!open_ || last_panel_rect_.width <= 0 || last_panel_rect_.height <= 0) return;
 
+  const std::int32_t host_band_height =
+      request_.reserve_host_band ? metrics.footer_height : 0;
   ListLayout layout = compute_list_layout(last_panel_rect_, metrics,
-                                         cancel_row_index().has_value());
+                                         cancel_row_index().has_value(),
+                                         host_band_height);
   list_layout_ = layout;
   if (layout.items.height <= 0 || metrics.row_height <= 0) return;
 
@@ -681,8 +699,7 @@ Result<DrawList> MediaFilePicker::build_draw_list(Generation generation,
   }
 
   // 6. Footer bar.
-  const Rect footer{inner.x, panel.y + panel.height - metrics.footer_height - 1,
-                    inner.width, metrics.footer_height};
+  const Rect footer = footer_rect(panel, metrics);
   list.commands.push_back(
       {DrawKind::FillRect, footer, {}, {}, Sampling::Nearest, colors_.footer, {}});
   if (text_fn) {
