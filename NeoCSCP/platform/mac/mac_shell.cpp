@@ -413,22 +413,9 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         break;
       }
       case gui::SystemIconKind::Mouse: {
-        // The Mouse tile is a toggle just like Sound.  Use the shell's
-        // already-initialized osd_input instance so both physical input and
-        // the system icon own one mouse-capture state.
-        MacControlController* control = shell_->control();
-        MacInput* input = control != nullptr ? control->input() : nullptr;
-        if (input != nullptr && input->toggle_mouse().ok()) {
-          if (shell_->icons_wallpaper_ != nullptr) {
-            (void)shell_->icons_wallpaper_->set_system_toggle(
-                gui::SystemIconKind::Mouse, input->mouse_enabled());
-          }
-          // TEM-0255: the core OSD keeps the mouse state in step, so the
-          // state the original reads for the icon is the state of the port.
-          if (shell_->vm_control() != nullptr) {
-            (void)shell_->vm_control()->vm_set_mouse_enabled(input->mouse_enabled());
-          }
-        }
+        // TEM-0232: toggle mouse enable state, update icon display, release
+        // capture when turning off, and persist to {machine}.ini.
+        (void)shell_->toggle_mouse();
         break;
       }
       case gui::SystemIconKind::Joystick: {
@@ -2346,6 +2333,10 @@ Status MacShell::initialize() {
     auto created_ctrl = MacControlController::create(vm_control_, vm_memory_, control_options);
     if (created_ctrl.status.ok() && created_ctrl.value.has_value()) {
       control_ = std::move(*created_ctrl.value);
+      bind_control_mouse_handlers();
+      if (menu_actions_ != nullptr && menu_actions_->config().mouse_enabled) {
+        (void)set_mouse_enabled(true, /*persist=*/false);
+      }
     }
   }
   // TEM-0255: the boundary of the connection state of the joypad.  Until
@@ -4543,10 +4534,89 @@ Status MacShell::enable_control(const MacControlOptions& options) {
                : created.status;
   }
   control_ = std::move(*created.value);
+  bind_control_mouse_handlers();
   if (step_hooks_bridge_ != nullptr) {
     step_hooks_bridge_->control = control_.get();
   }
   return Status{};
+}
+
+void MacShell::bind_control_mouse_handlers() {
+  if (control_ == nullptr) return;
+  control_->set_mouse_toggle_handler([this](bool has_value, bool enabled) -> Status {
+    return has_value ? set_mouse_enabled(enabled, /*persist=*/true) : toggle_mouse();
+  });
+  control_->set_mouse_capture_handler([this](bool has_value, bool captured) -> Status {
+    return has_value ? set_mouse_captured(captured) : toggle_mouse_capture();
+  });
+}
+
+bool MacShell::mouse_enabled() const {
+  if (control_ == nullptr || control_->input() == nullptr) return false;
+  return control_->input()->mouse_enabled();
+}
+
+bool MacShell::mouse_captured() const {
+  if (control_ == nullptr || control_->input() == nullptr) return false;
+  return control_->input()->mouse_captured();
+}
+
+Status MacShell::set_mouse_enabled(bool enabled, bool persist) {
+  if (control_ == nullptr || control_->input() == nullptr) {
+    return Status{Status::Unavailable, "MacInput layer is not initialized"};
+  }
+  MacInput* input = control_->input();
+  if (!enabled && input->mouse_captured()) {
+    (void)set_mouse_captured(false);
+  }
+  const Status st = enabled ? input->enable_mouse() : input->disable_mouse();
+  if (!st.ok()) return st;
+  const bool now_enabled = input->mouse_enabled();
+  if (icons_wallpaper_ != nullptr) {
+    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Mouse, now_enabled);
+  }
+  if (vm_control_ != nullptr) {
+    (void)vm_control_->vm_set_mouse_enabled(now_enabled);
+  }
+  if (persist && menu_actions_ != nullptr) {
+    menu_actions_->config().mouse_enabled = now_enabled;
+    (void)menu_actions_->save();
+  }
+  mark_visual_dirty();
+  return Status{};
+}
+
+Status MacShell::toggle_mouse() {
+  return set_mouse_enabled(!mouse_enabled(), /*persist=*/true);
+}
+
+Status MacShell::set_mouse_captured(bool captured) {
+  if (control_ == nullptr || control_->input() == nullptr) {
+    return Status{Status::Unavailable, "MacInput layer is not initialized"};
+  }
+  MacInput* input = control_->input();
+  const bool was_captured = input->mouse_captured();
+  const Status st = input->set_mouse_captured(captured);
+  if (!st.ok()) return st;
+  const bool now_captured = input->mouse_captured();
+  if (now_captured != was_captured && mouse_capture_callback_) {
+    mouse_capture_callback_(now_captured);
+  }
+  return Status{};
+}
+
+Status MacShell::toggle_mouse_capture() {
+  return set_mouse_captured(!mouse_captured());
+}
+
+Status MacShell::route_mouse_input(std::int32_t dx, std::int32_t dy,
+                                   std::uint32_t buttons,
+                                   std::uint64_t source_id) {
+  (void)source_id;
+  if (control_ == nullptr) {
+    return Status{Status::Unavailable, "control controller is not initialized"};
+  }
+  return control_->inject_mouse(dx, dy, buttons);
 }
 
 } // namespace neo::mac

@@ -210,6 +210,18 @@ class MacControlController final : public IMacStepHooks {
   // TEM-0233: the mouse state of the core (the state the guest reads).
   Status mouse_state(MacVmMouseState* out) const;
 
+  // TEM-0232: hooks for shell-level mouse enable toggle and capture control
+  // (so mailbox commands keep icon state, ini persistence, and host cursor
+  // hiding in sync with UI actions).
+  void set_mouse_toggle_handler(
+      std::function<Status(bool has_value, bool enabled)> handler) {
+    mouse_toggle_handler_ = std::move(handler);
+  }
+  void set_mouse_capture_handler(
+      std::function<Status(bool has_value, bool captured)> handler) {
+    mouse_capture_handler_ = std::move(handler);
+  }
+
   // TEM-0233: the state of the two I/O ports of the PSG (the direction, the
   // input value and the output value of every port).
   Status psg_port_state(std::vector<MacVmPsgPortState>* out) const;
@@ -296,6 +308,8 @@ class MacControlController final : public IMacStepHooks {
   // GUI-owned keys remain consumed through matching and automatic releases.
   std::map<std::string, HeldKeyState> ui_held_keys_;
   std::function<bool(const MacHostKeyEvent&)> ui_key_handler_;
+  std::function<Status(bool has_value, bool enabled)> mouse_toggle_handler_;
+  std::function<Status(bool has_value, bool captured)> mouse_capture_handler_;
   std::deque<MacControlMessage> pending_replies_;
   std::uint64_t handled_key_commands_ = 0;
   std::uint64_t handled_reset_commands_ = 0;

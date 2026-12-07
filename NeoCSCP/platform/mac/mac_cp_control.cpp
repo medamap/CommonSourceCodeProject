@@ -367,6 +367,7 @@ std::string format_mouse_reply_json(const std::string& command,
   os << "\"y\":" << state.y << ",";
   os << "\"buttons\":" << state.buttons << ",";
   os << "\"enabled\":" << (state.enabled ? "true" : "false") << ",";
+  os << "\"captured\":" << (state.captured ? "true" : "false") << ",";
   os << "\"packets\":" << state.packets << ",";
   os << "\"packet\":[" << static_cast<unsigned>(state.packet[0]) << ","
      << static_cast<unsigned>(state.packet[1]) << ","
@@ -773,7 +774,11 @@ Status MacControlController::mouse_state(MacVmMouseState* out) const {
   if (vm_control_ == nullptr) {
     return Status{Status::Unavailable, "the control plane has no VM control"};
   }
-  return vm_control_->vm_mouse_state(out);
+  const Status st = vm_control_->vm_mouse_state(out);
+  if (st.ok() && out != nullptr && input_ != nullptr) {
+    out->captured = input_->mouse_captured();
+  }
+  return st;
 }
 
 // TEM-0233: the state of the two I/O ports of the PSG.
@@ -1061,6 +1066,9 @@ bool MacControlController::is_control_topic(const std::string& topic) {
          // TEM-0233: the injection of a mouse event and the state queries.
          topic == "control.mouse" || topic == "mouse.inject" ||
          topic == "control.mouse.state" || topic == "mouse.state" ||
+         // TEM-0232: mouse on/off toggle and capture start/release.
+         topic == "control.mouse.toggle" || topic == "mouse.toggle" ||
+         topic == "control.mouse.capture" || topic == "mouse.capture" ||
          topic == "control.psg.port" || topic == "psg.port.state";
 }
 
@@ -1285,6 +1293,93 @@ MacControlMessage MacControlController::dispatch_message(const MacControlMessage
         "control.mouse.state.reply",
         format_mouse_reply_json("control.mouse.state", get_param("request_id", "id"),
                                 queried, state)};
+  }
+
+  if (message.topic == "control.mouse.toggle" || message.topic == "mouse.toggle") {
+    // TEM-0232: toggles or sets mouse enabled state.
+    const std::string enabled_raw = get_param("enabled", "state");
+    bool has_value = false;
+    bool enabled = false;
+    if (!enabled_raw.empty()) {
+      has_value = true;
+      if (enabled_raw == "true" || enabled_raw == "1" || enabled_raw == "on") {
+        enabled = true;
+      } else if (enabled_raw == "false" || enabled_raw == "0" || enabled_raw == "off") {
+        enabled = false;
+      } else {
+        MacVmMouseState state;
+        (void)mouse_state(&state);
+        return MacControlMessage{
+            "control.mouse.toggle.reply",
+            format_mouse_reply_json(
+                "control.mouse.toggle", get_param("request_id", "id"),
+                Status{Status::InvalidArgument, "invalid enabled parameter"},
+                state)};
+      }
+    }
+    Status result;
+    if (mouse_toggle_handler_) {
+      result = mouse_toggle_handler_(has_value, enabled);
+    } else if (input_ != nullptr && input_->initialized()) {
+      result = has_value ? (enabled ? input_->enable_mouse() : input_->disable_mouse())
+                         : input_->toggle_mouse();
+      if (result.ok() && vm_control_ != nullptr) {
+        (void)vm_control_->vm_set_mouse_enabled(input_->mouse_enabled());
+      }
+    } else {
+      result = Status{Status::Unavailable, "MacInput layer is not initialized"};
+    }
+    MacVmMouseState state;
+    const Status queried = mouse_state(&state);
+    return MacControlMessage{
+        "control.mouse.toggle.reply",
+        format_mouse_reply_json("control.mouse.toggle", get_param("request_id", "id"),
+                                result.ok() ? queried : result, state)};
+  }
+
+  if (message.topic == "control.mouse.capture" || message.topic == "mouse.capture") {
+    // TEM-0232: starts, releases, or toggles mouse capture.
+    const std::string captured_raw = get_param("captured", "action");
+    bool has_value = false;
+    bool captured = false;
+    if (!captured_raw.empty()) {
+      if (captured_raw == "true" || captured_raw == "1" || captured_raw == "start" ||
+          captured_raw == "on") {
+        has_value = true;
+        captured = true;
+      } else if (captured_raw == "false" || captured_raw == "0" ||
+                 captured_raw == "release" || captured_raw == "off" ||
+                 captured_raw == "stop") {
+        has_value = true;
+        captured = false;
+      } else if (captured_raw == "toggle") {
+        has_value = false;
+      } else {
+        MacVmMouseState state;
+        (void)mouse_state(&state);
+        return MacControlMessage{
+            "control.mouse.capture.reply",
+            format_mouse_reply_json(
+                "control.mouse.capture", get_param("request_id", "id"),
+                Status{Status::InvalidArgument, "invalid captured/action parameter"},
+                state)};
+      }
+    }
+    Status result;
+    if (mouse_capture_handler_) {
+      result = mouse_capture_handler_(has_value, captured);
+    } else if (input_ != nullptr && input_->initialized()) {
+      const bool target = has_value ? captured : !input_->mouse_captured();
+      result = input_->set_mouse_captured(target);
+    } else {
+      result = Status{Status::Unavailable, "MacInput layer is not initialized"};
+    }
+    MacVmMouseState state;
+    const Status queried = mouse_state(&state);
+    return MacControlMessage{
+        "control.mouse.capture.reply",
+        format_mouse_reply_json("control.mouse.capture", get_param("request_id", "id"),
+                                result.ok() ? queried : result, state)};
   }
 
   if (message.topic == "control.psg.port" || message.topic == "psg.port.state") {

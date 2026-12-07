@@ -217,6 +217,8 @@ struct MacVmMouseState {
   std::uint32_t buttons = 0;
   // True when the mouse of the core OSD is enabled.
   bool enabled = false;
+  // True when the host mouse is actively captured (TEM-0232).
+  bool captured = false;
   // The number of mouse packets the core handed to the guest.
   std::uint64_t packets = 0;
   // The three bytes of the last packet the core handed to the guest (the

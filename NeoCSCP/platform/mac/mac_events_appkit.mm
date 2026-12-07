@@ -130,6 +130,9 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
     case NSEventTypeMouseMoved: {
       MacPointerEvent pointer;
       pointer.pointer_id = impl->pointer_id;
+      pointer.dx = static_cast<std::int32_t>(std::llround(event.deltaX));
+      pointer.dy = static_cast<std::int32_t>(std::llround(event.deltaY));
+      pointer.has_delta = true;
       pointer.buttons = core_buttons([NSEvent pressedMouseButtons]);
       if (event.timestamp > 0.0) {
         pointer.timestamp_ms = static_cast<std::uint64_t>(event.timestamp * 1000.0);

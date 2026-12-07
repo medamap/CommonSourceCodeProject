@@ -433,7 +433,11 @@ class MacInput {
   Status enable_mouse();
   Status disable_mouse();
   Status toggle_mouse();
+  Status start_mouse_capture();
+  Status release_mouse_capture();
+  Status set_mouse_captured(bool captured);
   bool mouse_enabled() const { return mouse_enabled_; }
+  bool mouse_captured() const { return mouse_captured_; }
   const MouseStatus& mouse_status() const { return mouse_status_; }
 
   // Joystick.
@@ -516,6 +520,7 @@ class MacInput {
   std::uint64_t joy_to_key_key_events_ = 0;
   int joy_to_key_last_key_ = -1;
   bool mouse_enabled_ = false;
+  bool mouse_captured_ = false;
   bool initialized_ = false;
   bool caps_locked_ = false;
   bool caps_lock_known_ = false;

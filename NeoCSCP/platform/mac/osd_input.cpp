@@ -341,6 +341,7 @@ Status MacInput::initialize(const MacInputConfig& config) {
   joy_to_key_status_.fill(false);
   mouse_status_ = MouseStatus{};
   mouse_enabled_ = config.mouse_enabled;
+  mouse_captured_ = false;
   caps_lock_known_ = false;
   caps_locked_ = false;
   keep_frames_code_ = -1;
@@ -638,6 +639,7 @@ Status MacInput::disable_mouse() {
   const Status ready = require_ready();
   if (!ready.ok()) return ready;
   mouse_enabled_ = false;
+  mouse_captured_ = false;
   update_mouse_buttons(mouse_status_.buttons);
   mouse_status_.x = 0;
   mouse_status_.y = 0;
@@ -649,6 +651,37 @@ Status MacInput::disable_mouse() {
 Status MacInput::toggle_mouse() {
   if (!mouse_enabled_) return enable_mouse();
   return disable_mouse();
+}
+
+Status MacInput::start_mouse_capture() {
+  const Status ready = require_ready();
+  if (!ready.ok()) return ready;
+  if (!mouse_enabled_) {
+    return Status{Status::InvalidArgument, "cannot capture mouse while mouse is disabled"};
+  }
+  if (!mouse_captured_) {
+    mouse_captured_ = true;
+    mouse_status_.x = 0;
+    mouse_status_.y = 0;
+    mouse_buffer_[0] = 0;
+    mouse_buffer_[1] = 0;
+  }
+  return {};
+}
+
+Status MacInput::release_mouse_capture() {
+  const Status ready = require_ready();
+  if (!ready.ok()) return ready;
+  mouse_captured_ = false;
+  mouse_status_.x = 0;
+  mouse_status_.y = 0;
+  mouse_buffer_[0] = 0;
+  mouse_buffer_[1] = 0;
+  return {};
+}
+
+Status MacInput::set_mouse_captured(bool captured) {
+  return captured ? start_mouse_capture() : release_mouse_capture();
 }
 
 std::uint32_t MacInput::joy_status(int index) const {

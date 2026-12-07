@@ -39,6 +39,9 @@ enum class MacPointerPhase { Down, Move, Up, Cancel };
 struct MacPointerEvent {
   std::uint64_t pointer_id = 0;
   std::int32_t x = 0, y = 0;
+  // Relative host mouse delta when available from the native event (TEM-0232).
+  std::int32_t dx = 0, dy = 0;
+  bool has_delta = false;
   MacPointerPhase phase = MacPointerPhase::Move;
   // The buttons that are held, in the bit order of the core's mouse buffer
   // (bit0 left, bit1 right, bit2 middle).

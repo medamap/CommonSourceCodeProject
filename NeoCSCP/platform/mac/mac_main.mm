@@ -827,9 +827,60 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
  public:
   explicit MacVmKeyHandler(neo::mac::MacShell* shell) : shell_(shell) {}
 
+  bool pointer(const neo::mac::MacPointerEvent& event, const std::string& object_id,
+               const std::string& region) override {
+    (void)object_id;
+    (void)region;
+    if (shell_ == nullptr || !shell_->mouse_enabled()) return false;
+    if (!shell_->mouse_captured()) {
+      if (event.phase == neo::mac::MacPointerPhase::Down) {
+        if (shell_->set_mouse_captured(true).ok()) {
+          last_pointer_x_ = event.x;
+          last_pointer_y_ = event.y;
+          has_last_pointer_ = true;
+          return true;
+        }
+      }
+      return false;
+    }
+    std::int32_t raw_dx = 0;
+    std::int32_t raw_dy = 0;
+    if (event.has_delta) {
+      raw_dx = event.dx;
+      raw_dy = event.dy;
+    } else if (has_last_pointer_) {
+      raw_dx = event.x - last_pointer_x_;
+      raw_dy = event.y - last_pointer_y_;
+    }
+    last_pointer_x_ = event.x;
+    last_pointer_y_ = event.y;
+    has_last_pointer_ = true;
+
+    float sensitivity = 1.0f;
+    if (shell_->menu_actions() != nullptr) {
+      const std::int32_t level = shell_->menu_actions()->config().mouse_sensitivity;
+      if (level >= 0 && level <= 10) {
+        sensitivity = 0.1f * static_cast<float>(level + 1);
+      }
+    }
+    const auto dx = static_cast<std::int32_t>(std::lround(static_cast<float>(raw_dx) * sensitivity));
+    const auto dy = static_cast<std::int32_t>(std::lround(static_cast<float>(raw_dy) * sensitivity));
+    (void)shell_->route_mouse_input(dx, dy, event.buttons, event.pointer_id);
+    return true;
+  }
+
   bool key(const neo::mac::MacHostKeyEvent& event, const std::string& object_id) override {
     (void)object_id;
     if (shell_ == nullptr) return false;
+    if (event.phase == neo::KeyPhase::Down && !event.repeat && shell_->mouse_enabled()) {
+      if (!shell_->mouse_captured()) {
+        (void)shell_->set_mouse_captured(true);
+      } else if (event.native_code == 53u) {
+        // Escape releases active mouse capture and restores the host cursor.
+        (void)shell_->set_mouse_captured(false);
+        return true;
+      }
+    }
     IMacVmControl* ctrl = shell_->vm_control();
     if (ctrl == nullptr) return false;
     neo::KeyLocation location = neo::KeyLocation::Standard;
@@ -863,11 +914,15 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
  private:
   neo::mac::MacShell* shell_ = nullptr;
   std::set<std::pair<std::uint32_t, std::uint64_t>> held_keys_;
+  std::int32_t last_pointer_x_ = 0;
+  std::int32_t last_pointer_y_ = 0;
+  bool has_last_pointer_ = false;
 };
 
 struct MacMainHost::Impl {
   MacHostState state;
   MacSleepInhibitor sleep_inhibitor;
+  bool cursor_hidden = false;
   std::unique_ptr<MacAlertGatedFileSpoolControlTransport> mailbox_transport;
   // The software window system of the host: the object tree and the router
   // that captures and consumes the events of the machine.
@@ -884,6 +939,11 @@ MacMainHost::~MacMainHost() {
   state.alive.store(false, std::memory_order_release);
   // Explicit shutdown release; the member's destructor retries on any
   // later/exceptional teardown path.
+  if (impl_->cursor_hidden) {
+    CGAssociateMouseAndMouseCursorPosition(true);
+    [NSCursor unhide];
+    impl_->cursor_hidden = false;
+  }
   (void)impl_->sleep_inhibitor.set_enabled(false);
   if (state.window != nil && !state.exit_saved && state.on_window_exit) {
     state.on_window_exit();
@@ -1322,7 +1382,7 @@ Status MacMainHost::initialize() {
         std::array<const char*, 1>{"control.wait_vblank"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->control(),
-        std::array<const char*, 13>{"control.key", "key.send", "control.key_send",
+        std::array<const char*, 17>{"control.key", "key.send", "control.key_send",
                                     "control.reset", "vm.reset",
                                     // TEM-0291: the injection of a pad event.
                                     "control.joystick", "joystick.inject",
@@ -1331,6 +1391,8 @@ Status MacMainHost::initialize() {
                                     // the I/O ports of the PSG.
                                     "control.mouse", "mouse.inject",
                                     "control.mouse.state", "mouse.state",
+                                    "control.mouse.toggle", "mouse.toggle",
+                                    "control.mouse.capture", "mouse.capture",
                                     "control.psg.port", "psg.port.state"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->common_ops(),
@@ -1443,7 +1505,20 @@ Status MacMainHost::initialize() {
       return raw_shell->handle_quit_confirmation_key(event);
     });
   }
+  raw_shell->set_mouse_capture_callback([raw_host](bool captured) {
+    if (raw_host == nullptr || raw_host->impl_ == nullptr) return;
+    if (captured && !raw_host->impl_->cursor_hidden) {
+      CGAssociateMouseAndMouseCursorPosition(false);
+      [NSCursor hide];
+      raw_host->impl_->cursor_hidden = true;
+    } else if (!captured && raw_host->impl_->cursor_hidden) {
+      CGAssociateMouseAndMouseCursorPosition(true);
+      [NSCursor unhide];
+      raw_host->impl_->cursor_hidden = false;
+    }
+  });
   raw_shell->set_quit_dialog_started_handler([raw_host, raw_shell]() {
+    (void)raw_shell->set_mouse_captured(false);
     if (raw_host->impl_->event_root != nullptr) {
       auto* handler = dynamic_cast<MacVmKeyHandler*>(raw_host->impl_->event_root->handler());
       if (handler != nullptr) handler->release_held_keys();

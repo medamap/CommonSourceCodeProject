@@ -38,6 +38,8 @@ const FieldEntry kFields[] = {
     {"scan_line", "Control", "ScanLine", true, true, offsetof(MacMenuConfig, scan_line)},
     {"drive_vm_in_opecode", "Control", "DriveVMInOpecode", true, true,
      offsetof(MacMenuConfig, drive_vm_in_opecode)},
+    {"mouse_enabled", "Mouse", "MouseEnabled", true, false,
+     offsetof(MacMenuConfig, mouse_enabled)},
     {"mouse_sensitivity", "Mouse", "MouseSensitivity", false, false,
      offsetof(MacMenuConfig, mouse_sensitivity)},
     {"shader_type", "Screen", "ShaderType", false, false, offsetof(MacMenuConfig, shader_type)},

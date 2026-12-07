@@ -511,6 +511,20 @@ class MacShell {
   // input value and the output value of every port).
   std::vector<MacVmPsgPortState> psg_port_state() const;
 
+  // TEM-0232: mouse on/off toggle (persisted to {machine}.ini under [Mouse]
+  // MouseEnabled) and host-cursor capture control.
+  bool mouse_enabled() const;
+  bool mouse_captured() const;
+  Status set_mouse_enabled(bool enabled, bool persist = true);
+  Status toggle_mouse();
+  Status set_mouse_captured(bool captured);
+  Status toggle_mouse_capture();
+  Status route_mouse_input(std::int32_t dx, std::int32_t dy,
+                           std::uint32_t buttons, std::uint64_t source_id = 0);
+  void set_mouse_capture_callback(std::function<void(bool captured)> cb) {
+    mouse_capture_callback_ = std::move(cb);
+  }
+
   // TEM-0255: the PCG system icon.
   //
   // The toggle reverses the bit of the core dipswitch the PCG of the machine
@@ -882,6 +896,8 @@ class MacShell {
   bool initialized_ = false;
   // TEM-0256: maximized rendering inside the window (single owner: MacShell).
   bool screen_maximized_ = false;
+  void bind_control_mouse_handlers();
+  std::function<void(bool)> mouse_capture_callback_;
   // TEM-0255: the state of the joystick system icon.
   MacJoystickMode joystick_mode_ = MacJoystickMode::NotPermitted;
   bool joystick_connected_ = false;

@@ -35,6 +35,9 @@ struct MacMenuConfig {
   bool romaji_to_kana = false;
   // True when the scan lines of the machine are drawn.
   bool scan_line = false;
+  // True when the mouse emulation is enabled (TEM-0232; persisted under
+  // [Mouse] MouseEnabled in {machine}.ini because core has no mouse_enabled key).
+  bool mouse_enabled = false;
   // The sensitivity of the mouse: the index of the member of the radio
   // group of the mouse.
   std::int32_t mouse_sensitivity = 5;
