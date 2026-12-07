@@ -873,12 +873,14 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
     (void)object_id;
     if (shell_ == nullptr) return false;
     if (event.phase == neo::KeyPhase::Down && !event.repeat && shell_->mouse_enabled()) {
-      if (!shell_->mouse_captured()) {
+      if (event.native_code == 53u) {
+        if (shell_->mouse_captured()) {
+          // Escape is release-only: release active mouse capture and restore the host cursor.
+          (void)shell_->set_mouse_captured(false);
+          return true;
+        }
+      } else if (!shell_->mouse_captured()) {
         (void)shell_->set_mouse_captured(true);
-      } else if (event.native_code == 53u) {
-        // Escape releases active mouse capture and restores the host cursor.
-        (void)shell_->set_mouse_captured(false);
-        return true;
       }
     }
     IMacVmControl* ctrl = shell_->vm_control();
@@ -941,6 +943,7 @@ MacMainHost::~MacMainHost() {
   // later/exceptional teardown path.
   if (impl_->cursor_hidden) {
     CGAssociateMouseAndMouseCursorPosition(true);
+    CGDisplayShowCursor(kCGDirectMainDisplay);
     [NSCursor unhide];
     impl_->cursor_hidden = false;
   }
@@ -1508,11 +1511,13 @@ Status MacMainHost::initialize() {
   raw_shell->set_mouse_capture_callback([raw_host](bool captured) {
     if (raw_host == nullptr || raw_host->impl_ == nullptr) return;
     if (captured && !raw_host->impl_->cursor_hidden) {
-      CGAssociateMouseAndMouseCursorPosition(false);
       [NSCursor hide];
+      CGDisplayHideCursor(kCGDirectMainDisplay);
+      CGAssociateMouseAndMouseCursorPosition(false);
       raw_host->impl_->cursor_hidden = true;
     } else if (!captured && raw_host->impl_->cursor_hidden) {
       CGAssociateMouseAndMouseCursorPosition(true);
+      CGDisplayShowCursor(kCGDirectMainDisplay);
       [NSCursor unhide];
       raw_host->impl_->cursor_hidden = false;
     }
@@ -2193,6 +2198,7 @@ Status MacMainHost::sync_vm_keyboard_events() {
   auto handler = std::make_shared<MacVmKeyHandler>(state.shell.get());
   impl_->event_root->set_handler(handler.get());
   impl_->event_root->own_handler(handler);
+  impl_->event_root->set_interactive(true);
   impl_->event_root->set_key_enabled(true);
   return Status{};
 }
