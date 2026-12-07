@@ -151,12 +151,33 @@ const ParamSpec kParamSpecs[] = {
     {"paced_skipped_ticks", "shell", ParamValueType::Int, false, false, false, 0, 0,
      "Display-sync ticks skipped by VM frame pacing (read-only)"},
     // TEM-0255: the state of the joystick system icon.
-    {"joystick_mode", "shell", ParamValueType::Int, false, false, false, 0, 2,
-     "Joystick icon mode (0=not permitted, 1=permitted, 2=JoyKey, read-only)"},
+    // TEM-0233: the mode is writable, so the control plane can reach the
+    // mode in which the pad input reaches the emulator.
+    {"joystick_mode", "shell", ParamValueType::Int, true, false, true, 0, 2,
+     "Joystick icon mode (0=not permitted, 1=permitted, 2=JoyKey)"},
     {"joystick_connected", "shell", ParamValueType::Bool, false, false, false, 0, 1,
      "Connection state of the host joypad (read-only)"},
     {"joystick_status", "shell", ParamValueType::Int, false, false, false, 0, 0,
      "Joypad status word delivered to the core (read-only)"},
+    // TEM-0233: the mouse state of the core (the state the guest reads
+    // through the mouse interface of the machine).
+    {"mouse_x", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Relative X motion the core holds for the guest (read-only)"},
+    {"mouse_y", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Relative Y motion the core holds for the guest (read-only)"},
+    {"mouse_buttons", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Button state of the mouse of the core (bit0 left, bit1 right, bit2 middle, read-only)"},
+    {"mouse_packets", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Number of mouse packets the core handed to the guest (read-only)"},
+    // TEM-0233: the state of the two I/O ports of the PSG.
+    {"psg_port_a_direction", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Direction of the I/O port A of the PSG (input | output, read-only)"},
+    {"psg_port_a_value", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Effective value of the I/O port A of the PSG (the value the guest reads, read-only)"},
+    {"psg_port_b_direction", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Direction of the I/O port B of the PSG (input | output, read-only)"},
+    {"psg_port_b_value", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Effective value of the I/O port B of the PSG (the value the guest reads, read-only)"},
     {"system_icons", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Ids of the system icons of the machine, comma separated (read-only)"},
     // TEM-0256: the state of the maximized rendering (the five taps of the
@@ -578,6 +599,53 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.found = true;
       return res;
     }
+    // TEM-0233: the mouse state of the core and the state of the I/O ports
+    // of the PSG.
+    if (key == "mouse_x" || key == "mouse_y" || key == "mouse_buttons" ||
+        key == "mouse_packets") {
+      const MacVmMouseState state = shell_->mouse_state();
+      if (key == "mouse_x") {
+        res.value = std::to_string(state.x);
+      } else if (key == "mouse_y") {
+        res.value = std::to_string(state.y);
+      } else if (key == "mouse_buttons") {
+        res.value = std::to_string(state.buttons);
+      } else {
+        res.value = std::to_string(state.packets);
+      }
+      res.found = true;
+      return res;
+    }
+    if (key == "psg_port_a_direction" || key == "psg_port_a_value" ||
+        key == "psg_port_b_direction" || key == "psg_port_b_value") {
+      const std::vector<MacVmPsgPortState> ports = shell_->psg_port_state();
+      for (const MacVmPsgPortState& port : ports) {
+        const bool is_a = port.name == "a";
+        if (key == "psg_port_a_direction" && is_a) {
+          res.value = port.direction;
+          res.found = true;
+          return res;
+        }
+        if (key == "psg_port_a_value" && is_a) {
+          res.value = std::to_string(port.value);
+          res.found = true;
+          return res;
+        }
+        if (key == "psg_port_b_direction" && !is_a) {
+          res.value = port.direction;
+          res.found = true;
+          return res;
+        }
+        if (key == "psg_port_b_value" && !is_a) {
+          res.value = std::to_string(port.value);
+          res.found = true;
+          return res;
+        }
+      }
+      res.status = Status{Status::Unavailable,
+                          "the machine has no PSG ports: " + key};
+      return res;
+    }
     if (key == "system_icons") {
       std::string joined;
       for (const std::string& id : shell_->system_icon_ids()) {
@@ -720,6 +788,23 @@ class MacParameterPortAdapter final : public IParameterPort {
     if (spec->has_range && (parsed < spec->min_val || parsed > spec->max_val)) {
       res.status = Status{Status::InvalidArgument,
                           "value out of range for " + key + ": " + raw_value};
+      return res;
+    }
+
+    // TEM-0233: the mode of the joystick icon.
+    //
+    // The mode is applied to the VM, so the control plane can reach the mode
+    // in which the pad input reaches the emulator (the permitted mode).
+    if (key == "joystick_mode") {
+      const Status applied = shell_->set_joystick_mode(
+          static_cast<MacJoystickMode>(parsed));
+      if (!applied.ok()) {
+        res.status = applied;
+        return res;
+      }
+      res.applied = true;
+      res.persisted = false;
+      res.value = get_parameter(key).value;
       return res;
     }
 

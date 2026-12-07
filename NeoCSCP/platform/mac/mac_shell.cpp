@@ -3885,6 +3885,42 @@ std::uint32_t MacShell::joystick_status() const {
   return vm_control_->vm_joystick_status(0);
 }
 
+// TEM-0233: sets the mode of the joystick icon to an explicit mode.
+//
+// The mode is applied to the VM first (the JoyKey mode turns the keyboard
+// input into joypad input there), then the state of the icon follows.  The
+// mailbox uses it, so the control plane can reach the mode in which the pad
+// input reaches the emulator.
+Status MacShell::set_joystick_mode(MacJoystickMode mode) {
+  if (vm_ != nullptr && !vm_->system_icon_features().has_joystick) {
+    return {Status::Unsupported, "the machine has no joystick"};
+  }
+  if (mode == joystick_mode_) return Status{};
+  if (vm_control_ != nullptr) {
+    const Status applied = vm_control_->vm_set_joystick_mode(mode);
+    if (!applied.ok()) return applied;
+  }
+  joystick_mode_ = mode;
+  refresh_joystick_icon();
+  return Status{};
+}
+
+// TEM-0233: the mouse state of the core (the state the guest reads).
+MacVmMouseState MacShell::mouse_state() const {
+  MacVmMouseState state;
+  if (vm_control_ == nullptr) return state;
+  (void)vm_control_->vm_mouse_state(&state);
+  return state;
+}
+
+// TEM-0233: the state of the two I/O ports of the PSG.
+std::vector<MacVmPsgPortState> MacShell::psg_port_state() const {
+  std::vector<MacVmPsgPortState> ports;
+  if (vm_control_ == nullptr) return ports;
+  (void)vm_control_->vm_psg_port_state(&ports);
+  return ports;
+}
+
 // The PCG icon reverses the bit of the core dipswitch the PCG of the machine
 // uses (src/Android/android_main.cpp, switchPCG) and the displayed state
 // follows the bit.

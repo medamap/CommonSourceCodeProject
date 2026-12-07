@@ -1322,10 +1322,16 @@ Status MacMainHost::initialize() {
         std::array<const char*, 1>{"control.wait_vblank"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->control(),
-        std::array<const char*, 7>{"control.key", "key.send", "control.key_send",
-                                   "control.reset", "vm.reset",
-                                   // TEM-0291: the injection of a pad event.
-                                   "control.joystick", "joystick.inject"});
+        std::array<const char*, 13>{"control.key", "key.send", "control.key_send",
+                                    "control.reset", "vm.reset",
+                                    // TEM-0291: the injection of a pad event.
+                                    "control.joystick", "joystick.inject",
+                                    // TEM-0233: the injection of a mouse event,
+                                    // the state of the mouse and the state of
+                                    // the I/O ports of the PSG.
+                                    "control.mouse", "mouse.inject",
+                                    "control.mouse.state", "mouse.state",
+                                    "control.psg.port", "psg.port.state"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->common_ops(),
         std::array<const char*, 26>{

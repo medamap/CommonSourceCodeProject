@@ -116,6 +116,14 @@ class MacX1Vm final : public IMacVm,
   std::uint32_t vm_joystick_status(int device) const override;
   Status vm_set_mouse_enabled(bool enabled) override;
 
+  // TEM-0233: the joypad and the mouse input of the control plane, and the
+  // state of the I/O ports of the PSG.
+  Status vm_set_joystick_input(int device, std::uint32_t status) override;
+  Status vm_set_mouse_input(std::int32_t dx, std::int32_t dy,
+                            std::uint32_t buttons) override;
+  Status vm_mouse_state(MacVmMouseState* out) const override;
+  Status vm_psg_port_state(std::vector<MacVmPsgPortState>* out) const override;
+
   // DEVICE semantic declaration catalog aggregated via VM_TEMPLATE
   // without modifying protected core code (TEM-0098).
   const ISemanticProvider* semantic_provider() const override;
@@ -204,6 +212,13 @@ class MacX1Vm final : public IMacVm,
   // TEM-0255: recomputes the joypad status word of the JoyKey mode and
   // hands it to the core.
   void refresh_joystick_status();
+  // TEM-0233: the value the joystick interface of the machine drives into a
+  // port of the PSG.
+  std::uint32_t psg_port_input_value(int port) const;
+  // TEM-0233: the pad input of a device, as the core OSD holds it, and the
+  // word the core maps it onto.
+  std::uint32_t psg_port_joy_word(int port) const;
+  std::uint32_t psg_port_core_joy_word(int port) const;
 
   struct Impl;
   std::unique_ptr<Impl> impl_;

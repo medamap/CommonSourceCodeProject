@@ -14,11 +14,17 @@
 #pragma clang diagnostic ignored "-Wsign-compare"
 #include "vm/device.h"
 #include "vm/disk.h"
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
+#include "vm/ay_3_891x.h"
+#endif
 #if defined(NEO_MACHINE_DEVICE_HD46505)
 #include "vm/hd46505.h"
 #endif
 #if defined(NEO_MACHINE_DEVICE_MB8877)
 #include "vm/mb8877.h"
+#endif
+#if defined(NEO_MACHINE_DEVICE_Z80SIO)
+#include "vm/z80sio.h"
 #endif
 #pragma clang diagnostic pop
 
@@ -896,6 +902,79 @@ void detach_device_from_vm(VM_TEMPLATE* vm, DEVICE* device) {
   device->next_device = nullptr;
 }
 
+// The observer of the two I/O ports of the PSG (TEM-0233).
+//
+// The PSG of the X1 is an AY-3-891X, and its two 8 bit parallel ports carry
+// the joystick of the machine (src/vm/x1/joystick.cpp drives the port A and
+// the port B).  The PSG drives the value a guest writes into the register of
+// a port onto the output signals of that port.  The observer is registered as
+// the receiver of those signals, so the value the guest wrote is observable
+// from the host.
+//
+// The core is not modified: the observer is added as a receiver of the
+// existing output signals of the PSG (the same seam the VBlank observer uses
+// for the CRTC), and it is detached from the device chain of the VM right
+// after its creation, so the device inventory of the VM does not change.
+class PsgPortWatcherDevice final : public DEVICE {
+ public:
+  // The signal ids of the observer. They are private to the observer: the
+  // PSG writes them only to this receiver.
+  static constexpr int kPortAId = 0x5041;  // 'PA'
+  static constexpr int kPortBId = 0x5042;  // 'PB'
+
+  PsgPortWatcherDevice(VM_TEMPLATE* parent_vm, EMU* parent_emu)
+      : DEVICE(parent_vm, parent_emu) {
+    set_device_name(_T("Neo PSG Port Observer"));
+  }
+
+  // The callback of a write of the guest into a port. The port is 0 for the
+  // port A (the register 14) and 1 for the port B (the register 15).
+  std::function<void(int port, std::uint32_t value)> on_port_write;
+
+  void write_signal(int id, std::uint32_t data, std::uint32_t mask) override {
+    if (id == kPortAId) {
+      if (on_port_write) on_port_write(0, data & mask);
+    } else if (id == kPortBId) {
+      if (on_port_write) on_port_write(1, data & mask);
+    }
+  }
+};
+
+// The observer of the handshake of the mouse of the machine (TEM-0233).
+//
+// The mouse device of the core reads the mouse buffer of the OSD when the
+// serial channel of the mouse is asked for a byte (the request line of the
+// channel falls, src/vm/x1/mouse.cpp).  The observer is registered as a
+// second receiver of that line, so the host sees the packet the core hands
+// to the guest and the motion that was delivered can be cleared.
+//
+// The observer is detached from the device chain of the VM right after its
+// creation, so the device inventory of the VM does not change.
+class MouseRtsWatcherDevice final : public DEVICE {
+ public:
+  // The signal id of the observer. It is private to the observer: the serial
+  // controller writes it only to this receiver.
+  static constexpr int kSignalId = 0x4D53;  // 'MS'
+
+  MouseRtsWatcherDevice(VM_TEMPLATE* parent_vm, EMU* parent_emu)
+      : DEVICE(parent_vm, parent_emu) {
+    set_device_name(_T("Neo Mouse Observer"));
+  }
+
+  // The callback of the read of the guest. It runs inside the emulated
+  // frame, right after the mouse device of the core has read the buffer of
+  // the OSD.
+  std::function<void()> on_read;
+
+  void write_signal(int id, std::uint32_t data, std::uint32_t mask) override {
+    if (id != kSignalId) return;
+    // The request line of the mouse is active low: the request is written as
+    // 0 (the same convention the mouse device of the core uses).
+    if ((data & mask) != 0) return;
+    if (on_read) on_read();
+  }
+};
+
 struct MacX1Vm::Impl {
   std::unique_ptr<EMU> emu;
   OSD* osd = nullptr;
@@ -944,6 +1023,32 @@ struct MacX1Vm::Impl {
   MacJoystickMode joystick_mode = MacJoystickMode::NotPermitted;
   std::array<std::uint8_t, 256> key_held{};
   std::uint32_t joystick_status = 0;
+  // TEM-0233: the joypad input the control plane injected, one word per
+  // device (the shape the core reads: bit 0 up, bit 1 down, bit 2 left,
+  // bit 3 right, bit 4 and up the buttons).  The words are handed to the
+  // core through the joy buffer of the OSD, the way a host pad does.
+  std::array<std::uint32_t, 4> joystick_input{};
+  // TEM-0233: the PSG of the machine, found in the device chain at creation.
+  // The state of its two I/O ports is the state the guest reads.
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
+  AY_3_891X* psg = nullptr;
+#endif
+  PsgPortWatcherDevice* psg_port_watcher = nullptr;
+  // The value the guest wrote into the register of a port last (the observer
+  // of the ports of the PSG reports it).
+  std::array<std::uint32_t, 2> psg_port_output{{0, 0}};
+  // TEM-0233: the mouse input of the control plane.  The motion is relative
+  // and is held until the guest reads it; the buttons are absolute.
+  std::int32_t mouse_dx = 0;
+  std::int32_t mouse_dy = 0;
+  std::uint32_t mouse_buttons = 0;
+  // The packets the core handed to the guest, and the last of them.
+  std::uint64_t mouse_packets = 0;
+  std::array<std::uint8_t, 3> mouse_packet{{0, 0, 0}};
+  // The observer of the request line of the mouse of the machine.
+#if defined(NEO_MACHINE_DEVICE_Z80SIO)
+  MouseRtsWatcherDevice* mouse_watcher = nullptr;
+#endif
 };
 
 MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
@@ -1047,6 +1152,87 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
       }
     };
     detach_device_from_vm(core_vm, vm->impl_->vblank_watcher);
+  }
+#endif
+  // TEM-0233: the state of the I/O ports of the PSG and the packet of the
+  // mouse of the machine.
+  //
+  // The PSG is found in the device chain of the core; the observer of the
+  // ports is registered as the receiver of the output signals of the PSG
+  // (the value the guest writes into a port leaves the PSG on them), and it
+  // is detached from the chain right after its creation.
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
+  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+       dev = dev->next_device) {
+    if (auto* psg = dynamic_cast<AY_3_891X*>(dev)) {
+      vm->impl_->psg = psg;
+      break;
+    }
+  }
+  if (vm->impl_->psg != nullptr) {
+    VM_TEMPLATE* core_vm = vm->impl_->emu->get_vm();
+    vm->impl_->psg_port_watcher =
+        new PsgPortWatcherDevice(core_vm, vm->impl_->emu.get());
+#ifdef SUPPORT_AY_3_891X_PORT_A
+    vm->impl_->psg->set_context_port_a(vm->impl_->psg_port_watcher,
+                                       PsgPortWatcherDevice::kPortAId, 0xff, 0);
+#endif
+#ifdef SUPPORT_AY_3_891X_PORT_B
+    vm->impl_->psg->set_context_port_b(vm->impl_->psg_port_watcher,
+                                       PsgPortWatcherDevice::kPortBId, 0xff, 0);
+#endif
+    vm->impl_->psg_port_watcher->on_port_write =
+        [vm_ptr = vm.get()](int port, std::uint32_t value) {
+          Impl* impl = vm_ptr->impl_.get();
+          if (port < 0 || port > 1) return;
+          impl->psg_port_output[static_cast<std::size_t>(port)] = value & 0xff;
+        };
+    detach_device_from_vm(core_vm, vm->impl_->psg_port_watcher);
+  }
+#endif
+  // The serial controller of the mouse is found in the device chain; the
+  // observer of the request line of the mouse is registered as the second
+  // receiver of that line, so the host sees the packet the core hands to
+  // the guest.
+#if defined(NEO_MACHINE_DEVICE_Z80SIO)
+  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+       dev = dev->next_device) {
+    if (auto* sio = dynamic_cast<Z80SIO*>(dev)) {
+      VM_TEMPLATE* core_vm = vm->impl_->emu->get_vm();
+      vm->impl_->mouse_watcher =
+          new MouseRtsWatcherDevice(core_vm, vm->impl_->emu.get());
+      // The channel 1 (the channel B) is the channel of the mouse of the
+      // machine (src/vm/x1/x1.cpp).
+      sio->set_context_rts(1, vm->impl_->mouse_watcher,
+                            MouseRtsWatcherDevice::kSignalId, 1);
+      vm->impl_->mouse_watcher->on_read = [vm_ptr = vm.get()]() {
+        Impl* impl = vm_ptr->impl_.get();
+        int32_t* buffer = impl->osd != nullptr ? impl->osd->get_mouse_buffer()
+                                                : nullptr;
+        if (buffer == nullptr) return;
+        // The three bytes the mouse device of the core hands to the guest
+        // (src/vm/x1/mouse.cpp): the status byte and the two motion bytes.
+        const std::int32_t x = buffer[0];
+        const std::int32_t y = buffer[1];
+        const std::uint32_t buttons = static_cast<std::uint32_t>(buffer[2]);
+        impl->mouse_packet[0] = static_cast<std::uint8_t>(
+            (x >= 128 ? 0x10 : x < -128 ? 0x20 : 0) |
+            (y >= 128 ? 0x40 : y < -128 ? 0x80 : 0) |
+            (buttons & 1) | (buttons & 2));
+        impl->mouse_packet[1] = static_cast<std::uint8_t>(x);
+        impl->mouse_packet[2] = static_cast<std::uint8_t>(y);
+        ++impl->mouse_packets;
+        // The motion was delivered, so the buffer holds no motion until the
+        // next injection (the Win32 OSD recomputes the buffer every frame
+        // from the cursor of the host).
+        impl->mouse_dx = 0;
+        impl->mouse_dy = 0;
+        buffer[0] = 0;
+        buffer[1] = 0;
+      };
+      detach_device_from_vm(core_vm, vm->impl_->mouse_watcher);
+      break;
+    }
   }
 #endif
   (void)vm->impl_->device_catalog.collect_from_vm(
@@ -1336,6 +1522,11 @@ Status MacX1Vm::vm_set_mouse_enabled(bool enabled) {
 // every frame and maps it onto the buttons of the machine through the
 // configuration of the core.  Writing the word into the buffer of the OSD is
 // therefore the same seam a host joypad uses.
+//
+// TEM-0233: the joy buffer of the OSD carries the pad input of the guest.
+// The JoyKey mode drives the first pad from the keyboard (TEM-0255), the
+// Permitted mode drives the pads from the input the control plane injected,
+// and the NotPermitted mode keeps the pad input away from the core.
 void MacX1Vm::refresh_joystick_status() {
   std::uint32_t status = 0;
   if (impl_->joystick_mode == MacJoystickMode::JoyKey) {
@@ -1354,7 +1545,180 @@ void MacX1Vm::refresh_joystick_status() {
   if (impl_->osd == nullptr) return;
   uint32_t* buffer = impl_->osd->get_joy_buffer();
   if (buffer == nullptr) return;
-  buffer[0] = status;
+  for (int device = 0; device < 4; ++device) {
+    const std::size_t index = static_cast<std::size_t>(device);
+    std::uint32_t word = 0;
+    switch (impl_->joystick_mode) {
+      case MacJoystickMode::NotPermitted:
+        // The pad input does not reach the emulator.
+        word = 0;
+        break;
+      case MacJoystickMode::Permitted:
+        word = impl_->joystick_input[index];
+        break;
+      case MacJoystickMode::JoyKey:
+        // The first pad is driven by the keyboard in this mode; the other
+        // pads keep the input the control plane injected.
+        word = device == 0 ? status : impl_->joystick_input[index];
+        break;
+    }
+    buffer[device] = word;
+  }
+}
+
+// TEM-0233: the joypad input of the control plane.
+//
+// The word is handed to the core through the joy buffer of the OSD, the same
+// seam a host joypad uses, so the guest reads it through the PSG ports of
+// the machine.
+Status MacX1Vm::vm_set_joystick_input(int device, std::uint32_t status) {
+  if (device < 0 || device > 3) {
+    return invalid("the joypad device index is out of range (0..3)");
+  }
+  if (impl_->joystick_mode == MacJoystickMode::NotPermitted) {
+    return Status{Status::Unsupported,
+                  "the pad input does not reach the emulator in the "
+                  "not permitted joystick mode"};
+  }
+  if (impl_->joystick_mode == MacJoystickMode::JoyKey && device == 0) {
+    return Status{Status::Unsupported,
+                  "the first pad is driven by the keyboard in the JoyKey mode"};
+  }
+  impl_->joystick_input[static_cast<std::size_t>(device)] = status;
+  refresh_joystick_status();
+  return Status{};
+}
+
+// TEM-0233: the mouse input of the control plane.
+//
+// The motion is relative and is held in the mouse buffer of the OSD until
+// the guest reads it (the mouse device of the core reads the buffer when the
+// serial channel of the mouse is asked for a byte).  The buttons are
+// absolute.
+Status MacX1Vm::vm_set_mouse_input(std::int32_t dx, std::int32_t dy,
+                                    std::uint32_t buttons) {
+  if (impl_->osd == nullptr) return invalid("the core X1 VM has no OSD");
+  int32_t* buffer = impl_->osd->get_mouse_buffer();
+  if (buffer == nullptr) return invalid("the core OSD has no mouse buffer");
+  impl_->mouse_dx += dx;
+  impl_->mouse_dy += dy;
+  impl_->mouse_buttons = buttons;
+  buffer[0] = impl_->mouse_dx;
+  buffer[1] = impl_->mouse_dy;
+  buffer[2] = static_cast<std::int32_t>(buttons);
+  return Status{};
+}
+
+// TEM-0233: the mouse state of the core OSD (the state the guest reads).
+Status MacX1Vm::vm_mouse_state(MacVmMouseState* out) const {
+  if (out == nullptr) return invalid("the mouse state needs an output");
+  if (impl_->osd == nullptr) return invalid("the core X1 VM has no OSD");
+  const int32_t* buffer = impl_->osd->get_mouse_buffer();
+  if (buffer == nullptr) return invalid("the core OSD has no mouse buffer");
+  out->x = buffer[0];
+  out->y = buffer[1];
+  out->buttons = static_cast<std::uint32_t>(buffer[2]);
+  out->enabled = impl_->osd->is_mouse_enabled();
+  out->packets = impl_->mouse_packets;
+  out->packet[0] = impl_->mouse_packet[0];
+  out->packet[1] = impl_->mouse_packet[1];
+  out->packet[2] = impl_->mouse_packet[2];
+  return Status{};
+}
+
+// TEM-0233: the state of the two I/O ports of the PSG.
+//
+// The direction of a port is the D6 (the port A) and the D7 (the port B) of
+// the register 7 of the PSG: the book of the machine ("試験に出るX1",
+// L89-0054, chapter 10) describes them as the bits that decide whether a
+// port is an input or an output.  The core keeps the same rule
+// (src/vm/ay_3_891x.cpp: the register 7 is the mode of the ports, and the
+// value of a port is the written value when the port is an output and the
+// value the peripherals drive in when it is an input).
+Status MacX1Vm::vm_psg_port_state(std::vector<MacVmPsgPortState>* out) const {
+  if (out == nullptr) return invalid("the PSG port state needs an output");
+  out->clear();
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
+  if (impl_->psg == nullptr) {
+    return Status{Status::Unsupported, "the machine has no PSG"};
+  }
+  // The register 7 of the PSG (the mixer / I/O control register).
+  const std::uint32_t mode = impl_->psg->read_via_debugger_data8(7) & 0xff;
+  for (int port = 0; port < 2; ++port) {
+    MacVmPsgPortState state;
+    state.name = port == 0 ? "a" : "b";
+    state.reg = port == 0 ? 14 : 15;
+    state.mode = mode;
+    // The direction bit of the port: D6 for the port A, D7 for the port B.
+    const std::uint32_t direction_bit = port == 0 ? 0x40 : 0x80;
+    // The effective value of the port: the value the guest reads through
+    // the register of the port.
+    state.value = impl_->psg->read_via_debugger_data8(state.reg) & 0xff;
+    // The value the guest wrote into the register of the port last.  The
+    // observer of the ports reports it; the chip hides the written value
+    // while the port is an input, so the observer is the source of it.
+    state.output_value = impl_->psg_port_output[static_cast<std::size_t>(port)] & 0xff;
+    // The value the peripherals drive into the port.  The joystick
+    // interface of the machine drives it every frame
+    // (src/vm/x1/joystick.cpp), so the value is the joy word of the device
+    // of the core with the negative logic of the port.
+    state.input_value = psg_port_input_value(port) & 0xff;
+    // The pad input of the device: the word the host delivered to the joy
+    // buffer of the core, and the word the core maps it onto.
+    state.joy_word = psg_port_joy_word(port);
+    state.core_joy_word = psg_port_core_joy_word(port);
+    // The direction of the port: the bit of the register 7 selects it.
+    //
+    // The core keeps the direction of a port in its own copy of the
+    // register 7, and the value of a port is the written value when the
+    // port is an output and the driven value when it is an input.  The
+    // register itself reads 0xff after a reset while the core keeps the
+    // direction of a reset port at "input", so the written value tells the
+    // two apart when the register alone does not.
+    const bool register_output = (mode & direction_bit) != 0;
+    const bool output = register_output && (state.value == state.output_value);
+    state.direction = output ? "output" : "input";
+    out->push_back(state);
+  }
+  return Status{};
+#else
+  return Status{Status::Unsupported, "the machine has no PSG"};
+#endif
+}
+
+// TEM-0233: the value the joystick interface of the machine drives into a
+// port of the PSG.
+//
+// The joystick device of the core reads the joy buffer of the emulator every
+// frame and drives the value into the port of the PSG (src/vm/x1/joystick.cpp).
+// The input of a port is negative: a pressed direction clears its bit.
+std::uint32_t MacX1Vm::psg_port_input_value(int port) const {
+  const std::uint32_t word = psg_port_core_joy_word(port);
+  std::uint32_t value = 0xff;
+  if (word & 0x01) value &= ~0x01u;  // up
+  if (word & 0x02) value &= ~0x02u;  // down
+  if (word & 0x04) value &= ~0x04u;  // left
+  if (word & 0x08) value &= ~0x08u;  // right
+  if (word & 0x10) value &= ~0x20u;  // the trigger 1
+  if (word & 0x20) value &= ~0x40u;  // the trigger 2
+  return value;
+}
+
+// TEM-0233: the pad input of a device, as the core OSD holds it.
+std::uint32_t MacX1Vm::psg_port_joy_word(int port) const {
+  if (impl_->osd == nullptr) return 0;
+  const std::uint32_t* buffer = impl_->osd->get_joy_buffer();
+  if (buffer == nullptr) return 0;
+  return buffer[port & 3];
+}
+
+// TEM-0233: the word the core maps the pad input onto (the joy buffer of
+// the emulator, the one the joystick interface of the machine reads).
+std::uint32_t MacX1Vm::psg_port_core_joy_word(int port) const {
+  if (impl_->emu == nullptr) return 0;
+  const std::uint32_t* joy = impl_->emu->get_joy_buffer();
+  if (joy == nullptr) return 0;
+  return joy[port & 3];
 }
 
 Status MacX1Vm::vm_reset() {
@@ -1364,6 +1728,13 @@ Status MacX1Vm::vm_reset() {
   impl_->emu->reset();
   impl_->key_aggregator.reset();
   impl_->key_held.fill(0);
+  // TEM-0233: a reset drops the input the control plane injected, the way
+  // the core drops the state of the devices of the machine.
+  impl_->joystick_input.fill(0);
+  impl_->psg_port_output.fill(0);
+  impl_->mouse_dx = 0;
+  impl_->mouse_dy = 0;
+  impl_->mouse_buttons = 0;
   impl_->osd = impl_->emu->get_osd();
   refresh_joystick_status();
   if (impl_->emu->get_vm() != nullptr) {

@@ -302,6 +302,122 @@ std::string format_reset_reply_json(const MacResetCommandReply& r) {
   return os.str();
 }
 
+// TEM-0233: the axis value of a direction of a pad.
+//
+// The input layer of the port reads the axes of a pad in the raw HID range
+// (-32768 .. 32767) and applies a dead zone to them, so the value of a
+// direction is outside of the dead zone.
+constexpr std::int32_t kJoystickAxisFull = 32768;
+
+// TEM-0233: parses the direction of a pad event.
+//
+// The value is a comma separated list of the directions ("up", "down",
+// "left", "right") or "none".  The directions are folded into the axes of
+// the event, so the injection of a direction and the injection of the axes
+// are the same thing for the core.
+bool parse_joystick_direction(const std::string& raw, std::int32_t* axis_x,
+                              std::int32_t* axis_y) {
+  if (axis_x == nullptr || axis_y == nullptr) return false;
+  const std::string text = trim_ascii(to_lower_ascii(raw));
+  if (text.empty()) return false;
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  std::size_t begin = 0;
+  while (begin <= text.size()) {
+    const std::size_t end = text.find(',', begin);
+    const std::string token = trim_ascii(
+        text.substr(begin, end == std::string::npos ? std::string::npos
+                                                      : end - begin));
+    if (!token.empty()) {
+      if (token == "up") {
+        y = -kJoystickAxisFull;
+      } else if (token == "down") {
+        y = kJoystickAxisFull;
+      } else if (token == "left") {
+        x = -kJoystickAxisFull;
+      } else if (token == "right") {
+        x = kJoystickAxisFull;
+      } else if (token == "none" || token == "center" || token == "neutral") {
+        x = 0;
+        y = 0;
+      } else {
+        return false;
+      }
+    }
+    if (end == std::string::npos) break;
+    begin = end + 1;
+  }
+  *axis_x = x;
+  *axis_y = y;
+  return true;
+}
+
+// TEM-0233: the reply of the mouse commands.
+std::string format_mouse_reply_json(const std::string& command,
+                                    const std::string& request_id,
+                                    const Status& status,
+                                    const MacVmMouseState& state) {
+  std::ostringstream os;
+  os << "{";
+  os << "\"protocol_version\":1,";
+  os << "\"command\":" << json_string(command) << ",";
+  os << "\"request_id\":" << json_string(request_id) << ",";
+  os << "\"status\":" << json_string(status.ok() ? "ok" : "error") << ",";
+  os << "\"x\":" << state.x << ",";
+  os << "\"y\":" << state.y << ",";
+  os << "\"buttons\":" << state.buttons << ",";
+  os << "\"enabled\":" << (state.enabled ? "true" : "false") << ",";
+  os << "\"packets\":" << state.packets << ",";
+  os << "\"packet\":[" << static_cast<unsigned>(state.packet[0]) << ","
+     << static_cast<unsigned>(state.packet[1]) << ","
+     << static_cast<unsigned>(state.packet[2]) << "],";
+  if (!status.ok()) {
+    os << "\"error\":{\"code\":" << json_string(status_code_name(status.code))
+       << ",\"detail\":" << json_string(status.detail) << "}";
+  } else {
+    os << "\"error\":null";
+  }
+  os << "}";
+  return os.str();
+}
+
+// TEM-0233: the reply of the PSG port state command.
+std::string format_psg_port_reply_json(const std::string& command,
+                                       const std::string& request_id,
+                                       const Status& status,
+                                       const std::vector<MacVmPsgPortState>& ports) {
+  std::ostringstream os;
+  os << "{";
+  os << "\"protocol_version\":1,";
+  os << "\"command\":" << json_string(command) << ",";
+  os << "\"request_id\":" << json_string(request_id) << ",";
+  os << "\"status\":" << json_string(status.ok() ? "ok" : "error") << ",";
+  os << "\"ports\":[";
+  for (std::size_t i = 0; i < ports.size(); ++i) {
+    const MacVmPsgPortState& port = ports[i];
+    if (i != 0) os << ",";
+    os << "{\"port\":" << json_string(port.name) << ",";
+    os << "\"register\":" << port.reg << ",";
+    os << "\"direction\":" << json_string(port.direction) << ",";
+    os << "\"direction_bit\":" << json_string(port.reg == 14 ? "D6" : "D7") << ",";
+    os << "\"mode\":" << port.mode << ",";
+    os << "\"value\":" << port.value << ",";
+    os << "\"input_value\":" << port.input_value << ",";
+    os << "\"output_value\":" << port.output_value << ",";
+    os << "\"joy_word\":" << port.joy_word << ",";
+    os << "\"core_joy_word\":" << port.core_joy_word << "}";
+  }
+  os << "],";
+  if (!status.ok()) {
+    os << "\"error\":{\"code\":" << json_string(status_code_name(status.code))
+       << ",\"detail\":" << json_string(status.detail) << "}";
+  } else {
+    os << "\"error\":null";
+  }
+  os << "}";
+  return os.str();
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -601,6 +717,11 @@ Status MacControlController::set_joy_to_key(const JoyToKeyConfig& config) {
 // TEM-0257 replaces this seam), so the injection is the surface the tests
 // use.  The conversion is applied right away, so the effect of a pad event
 // is observable without waiting for a frame.
+//
+// TEM-0233: the state of the pad is handed to the core as well.  The core
+// reads the joy buffer of the OSD (EMU::update_joystick) and the joystick
+// interface of the machine drives the value into the PSG ports of the
+// machine, so the guest reads the injected state through the ports.
 Status MacControlController::inject_joystick(std::uint32_t device_index, bool connected,
                                              std::int32_t axis_x, std::int32_t axis_y,
                                              std::uint32_t buttons) {
@@ -615,7 +736,52 @@ Status MacControlController::inject_joystick(std::uint32_t device_index, bool co
   event.buttons = buttons;
   const Status routed = input_->host_joystick(event);
   if (!routed.ok()) return routed;
-  return input_->update_input();
+  const Status updated = input_->update_input();
+  if (!updated.ok()) return updated;
+  if (vm_control_ == nullptr) {
+    return Status{Status::Unavailable, "the control plane has no VM control"};
+  }
+  const std::uint32_t word = input_->joy_status(static_cast<int>(device_index));
+  return vm_control_->vm_set_joystick_input(static_cast<int>(device_index), word);
+}
+
+// TEM-0233: injects a mouse event.
+//
+// The event goes into the input layer of the port (the state of the mouse
+// icon and of the port follow it) and into the mouse buffer of the core OSD,
+// which is the buffer the mouse device of the machine reads
+// (src/vm/x1/mouse.cpp).
+Status MacControlController::inject_mouse(std::int32_t dx, std::int32_t dy,
+                                          std::uint32_t buttons) {
+  if (input_ == nullptr || !input_->initialized()) {
+    return Status{Status::Unavailable, "MacInput layer is not initialized"};
+  }
+  MacMouseEvent event;
+  event.dx = dx;
+  event.dy = dy;
+  event.buttons = buttons;
+  const Status routed = input_->host_mouse(event);
+  if (!routed.ok()) return routed;
+  if (vm_control_ == nullptr) {
+    return Status{Status::Unavailable, "the control plane has no VM control"};
+  }
+  return vm_control_->vm_set_mouse_input(dx, dy, buttons);
+}
+
+// TEM-0233: the mouse state of the core (the state the guest reads).
+Status MacControlController::mouse_state(MacVmMouseState* out) const {
+  if (vm_control_ == nullptr) {
+    return Status{Status::Unavailable, "the control plane has no VM control"};
+  }
+  return vm_control_->vm_mouse_state(out);
+}
+
+// TEM-0233: the state of the two I/O ports of the PSG.
+Status MacControlController::psg_port_state(std::vector<MacVmPsgPortState>* out) const {
+  if (vm_control_ == nullptr) {
+    return Status{Status::Unavailable, "the control plane has no VM control"};
+  }
+  return vm_control_->vm_psg_port_state(out);
 }
 
 std::uint64_t MacControlController::release_all_keys() {
@@ -891,7 +1057,11 @@ bool MacControlController::is_control_topic(const std::string& topic) {
   return topic == "control.key" || topic == "key.send" || topic == "control.key_send" ||
          topic == "control.reset" || topic == "vm.reset" ||
          // TEM-0291: the injection of a pad event.
-         topic == "control.joystick" || topic == "joystick.inject";
+         topic == "control.joystick" || topic == "joystick.inject" ||
+         // TEM-0233: the injection of a mouse event and the state queries.
+         topic == "control.mouse" || topic == "mouse.inject" ||
+         topic == "control.mouse.state" || topic == "mouse.state" ||
+         topic == "control.psg.port" || topic == "psg.port.state";
 }
 
 MacControlMessage MacControlController::dispatch_message(const MacControlMessage& message,
@@ -996,6 +1166,10 @@ MacControlMessage MacControlController::dispatch_message(const MacControlMessage
     // The parameters mirror the normalized joypad event of the input layer
     // (src/../platform/mac/osd_input.hpp, MacJoystickEvent): the device
     // index, the connection state, the two axes and the buttons.
+    //
+    // TEM-0233: the "direction" parameter names the directions of the pad
+    // ("up", "down", "left", "right", "none") instead of the axes, so the
+    // injection of a direction is explicit.
     std::uint32_t device = 0;
     bool connected = true;
     std::int32_t axis_x = 0;
@@ -1025,6 +1199,17 @@ MacControlMessage MacControlController::dispatch_message(const MacControlMessage
     if (ok && !connected_raw.empty() && !parse_bool_flag(connected_raw, &connected)) {
       ok = false;
     }
+    const std::string direction_raw = get_param("direction");
+    if (ok && !direction_raw.empty()) {
+      std::int32_t direction_x = 0;
+      std::int32_t direction_y = 0;
+      if (!parse_joystick_direction(direction_raw, &direction_x, &direction_y)) {
+        ok = false;
+      } else {
+        axis_x = direction_x;
+        axis_y = direction_y;
+      }
+    }
     if (!ok) {
       return MacControlMessage{
           "control.joystick.reply",
@@ -1034,13 +1219,83 @@ MacControlMessage MacControlController::dispatch_message(const MacControlMessage
     if (!injected.ok()) {
       return MacControlMessage{
           "control.joystick.reply",
-          "{\"status\":\"error\",\"detail\":\"" + injected.detail + "\"}"};
+          "{\"status\":\"error\",\"detail\":" + json_string(injected.detail) + "}"};
     }
     const std::uint32_t status = input_ != nullptr ? input_->joy_status(static_cast<int>(device)) : 0u;
     std::string payload = "{\"status\":\"ok\",\"device\":" + std::to_string(device) +
                           ",\"buttons\":" + std::to_string(buttons) +
-                          ",\"joy_status\":" + std::to_string(status) + "}";
+                          ",\"joy_status\":" + std::to_string(status) +
+                          ",\"joy_word\":" + std::to_string(status) + "}";
     return MacControlMessage{"control.joystick.reply", payload};
+  }
+
+  if (message.topic == "control.mouse" || message.topic == "mouse.inject") {
+    // TEM-0233: the injection of a mouse event.
+    //
+    // The motion is relative (dx, dy) and the buttons are absolute (bit0
+    // left, bit1 right, bit2 middle), the convention of the host mouse path
+    // of the port.
+    std::int32_t dx = 0;
+    std::int32_t dy = 0;
+    std::uint32_t buttons = 0;
+    auto read_u32 = [&](const char* name, std::uint32_t* out) -> bool {
+      const std::string raw = get_param(name);
+      if (raw.empty()) return true;
+      std::uint64_t value = 0;
+      if (!parse_u64(raw, &value)) return false;
+      *out = static_cast<std::uint32_t>(value);
+      return true;
+    };
+    auto read_i32 = [&](const char* name, std::int32_t* out) -> bool {
+      const std::string raw = get_param(name);
+      if (raw.empty()) return true;
+      char* end = nullptr;
+      const long long value = std::strtoll(raw.c_str(), &end, 10);
+      if (end == nullptr || *end != '\0') return false;
+      *out = static_cast<std::int32_t>(value);
+      return true;
+    };
+    if (!parsed.ok() || !read_u32("buttons", &buttons) ||
+        !read_i32("dx", &dx) || !read_i32("dy", &dy)) {
+      return MacControlMessage{
+          "control.mouse.reply",
+          "{\"status\":\"error\",\"detail\":\"invalid mouse injection parameters\"}"};
+    }
+    const Status injected = inject_mouse(dx, dy, buttons);
+    MacVmMouseState state;
+    const Status queried = mouse_state(&state);
+    if (!injected.ok()) {
+      return MacControlMessage{
+          "control.mouse.reply",
+          format_mouse_reply_json("control.mouse", get_param("request_id", "id"),
+                                  injected, state)};
+    }
+    return MacControlMessage{
+        "control.mouse.reply",
+        format_mouse_reply_json("control.mouse", get_param("request_id", "id"),
+                                queried.ok() ? queried : injected, state)};
+  }
+
+  if (message.topic == "control.mouse.state" || message.topic == "mouse.state") {
+    // TEM-0233: the state of the mouse of the core (the state the guest
+    // reads through the mouse interface of the machine).
+    MacVmMouseState state;
+    const Status queried = mouse_state(&state);
+    return MacControlMessage{
+        "control.mouse.state.reply",
+        format_mouse_reply_json("control.mouse.state", get_param("request_id", "id"),
+                                queried, state)};
+  }
+
+  if (message.topic == "control.psg.port" || message.topic == "psg.port.state") {
+    // TEM-0233: the state of the two I/O ports of the PSG (the direction,
+    // the input value and the output value of every port).
+    std::vector<MacVmPsgPortState> ports;
+    const Status queried = psg_port_state(&ports);
+    return MacControlMessage{
+        "control.psg.port.reply",
+        format_psg_port_reply_json("control.psg.port", get_param("request_id", "id"),
+                                    queried, ports)};
   }
 
   if (message.topic == "control.reset" || message.topic == "vm.reset") {

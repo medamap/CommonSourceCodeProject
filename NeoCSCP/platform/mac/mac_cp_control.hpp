@@ -192,9 +192,27 @@ class MacControlController final : public IMacStepHooks {
   // reading layer yet; the pad reading layer of TEM-0257 replaces it).  The
   // injection applies the joystick to key conversion immediately, so the
   // conversion can be measured without a physical pad.
+  //
+  // TEM-0233: the state of the pad is handed to the core as well, so the
+  // guest reads it through the PSG ports of the machine.
   Status inject_joystick(std::uint32_t device_index, bool connected,
                          std::int32_t axis_x, std::int32_t axis_y,
                          std::uint32_t buttons);
+
+  // TEM-0233: injects a mouse event into the input layer and hands the
+  // motion and the button state to the core, so the guest reads them
+  // through the mouse interface of the machine.
+  //
+  // The motion is relative (the convention of the host mouse path of the
+  // port) and the buttons are absolute (bit0 left, bit1 right, bit2 middle).
+  Status inject_mouse(std::int32_t dx, std::int32_t dy, std::uint32_t buttons);
+
+  // TEM-0233: the mouse state of the core (the state the guest reads).
+  Status mouse_state(MacVmMouseState* out) const;
+
+  // TEM-0233: the state of the two I/O ports of the PSG (the direction, the
+  // input value and the output value of every port).
+  Status psg_port_state(std::vector<MacVmPsgPortState>* out) const;
   // Events are offered only after native-code resolution and generation checks.
   // Returning true consumes the event instead of routing it to the VM.
   void set_ui_key_handler(std::function<bool(const MacHostKeyEvent&)> handler) {
@@ -203,7 +221,11 @@ class MacControlController final : public IMacStepHooks {
 
   // Returns true if `topic` belongs to the control command family:
   //   "control.key", "key.send", "control.key_send",
-  //   "control.reset", "vm.reset"
+  //   "control.reset", "vm.reset",
+  //   "control.joystick", "joystick.inject",
+  //   "control.mouse", "mouse.inject",
+  //   "control.mouse.state", "mouse.state",
+  //   "control.psg.port", "psg.port.state"
   static bool is_control_topic(const std::string& topic);
 
   // Dispatches a single control-plane message synchronously and returns the

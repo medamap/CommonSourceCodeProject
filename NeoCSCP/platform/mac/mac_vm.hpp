@@ -200,6 +200,61 @@ class IMacVmMemory {
                                              std::uint64_t length_bytes) const = 0;
 };
 
+// The mouse state of the core OSD (TEM-0233).
+//
+// The core reads the mouse through the OSD buffer of the machine
+// (`EMU::get_mouse_buffer()` -> `OSD::get_mouse_buffer()`), and the mouse
+// device of the machine turns that buffer into the serial protocol of the
+// mouse (src/vm/x1/mouse.cpp).  The state below is therefore the state the
+// guest sees: the relative motion that is still to be delivered and the
+// button state.
+struct MacVmMouseState {
+  // The relative motion the core holds for the guest (the values of the
+  // first two entries of the mouse buffer of the OSD).
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  // The button state (bit0 left, bit1 right, bit2 middle).
+  std::uint32_t buttons = 0;
+  // True when the mouse of the core OSD is enabled.
+  bool enabled = false;
+  // The number of mouse packets the core handed to the guest.
+  std::uint64_t packets = 0;
+  // The three bytes of the last packet the core handed to the guest (the
+  // status byte and the two motion bytes).
+  std::uint8_t packet[3] = {0, 0, 0};
+};
+
+// The state of one I/O port of the PSG (TEM-0233).
+//
+// The PSG of the X1 is an AY-3-891X whose two 8 bit parallel ports carry the
+// joystick of the machine.  The register 7 (the mixer / I/O control register)
+// decides per port whether the port is an input or an output, and the
+// registers 14 and 15 carry the data of the ports.
+struct MacVmPsgPortState {
+  // The name of the port ("a" for R14, "b" for R15).
+  std::string name;
+  // The register the guest reads the port through (14 or 15).
+  std::uint32_t reg = 0;
+  // The direction of the port ("input" or "output").
+  std::string direction;
+  // The raw value of the register 7 (the direction bits are D6 and D7).
+  std::uint32_t mode = 0;
+  // The effective value of the port: the value the guest reads through the
+  // register of the port.
+  std::uint32_t value = 0;
+  // The value the peripherals drive into the port (the joystick interface of
+  // the machine drives it every frame).
+  std::uint32_t input_value = 0;
+  // The value the guest wrote into the register of the port last.
+  std::uint32_t output_value = 0;
+  // The pad input of the device of the port (the word the host delivered to
+  // the joy buffer of the core).
+  std::uint32_t joy_word = 0;
+  // The word the core maps the pad input onto (the word the joystick
+  // interface of the machine drives the port from).
+  std::uint32_t core_joy_word = 0;
+};
+
 // Optional operation (control) capability of a Mac VM backend (TEM-0097).
 //
 // Backends that wrap the core EMU (such as MacX1Vm) implement this interface
@@ -253,6 +308,45 @@ class IMacVmControl {
   virtual Status vm_set_mouse_enabled(bool enabled) {
     (void)enabled;
     return Status{Status::Unsupported, "the VM backend has no mouse state"};
+  }
+
+  // TEM-0233: the joypad input of a device, in the shape the core reads it
+  // (bit 0 up, bit 1 down, bit 2 left, bit 3 right, bit 4 and up the
+  // buttons).  The backend hands the word to the core the way a host pad
+  // does, so the guest sees it through the PSG ports of the machine.
+  //
+  // The backend refuses the input when the mode of the joystick system icon
+  // does not permit the pad input to reach the emulator.
+  virtual Status vm_set_joystick_input(int device, std::uint32_t status) {
+    (void)device;
+    (void)status;
+    return Status{Status::Unsupported, "the VM backend has no joypad input"};
+  }
+
+  // TEM-0233: the mouse motion and the button state for the guest.
+  //
+  // The motion is relative (the same convention the host mouse path of the
+  // port uses) and the buttons are absolute (bit0 left, bit1 right, bit2
+  // middle).  The backend accumulates the motion until the guest reads it.
+  virtual Status vm_set_mouse_input(std::int32_t dx, std::int32_t dy,
+                                    std::uint32_t buttons) {
+    (void)dx;
+    (void)dy;
+    (void)buttons;
+    return Status{Status::Unsupported, "the VM backend has no mouse input"};
+  }
+
+  // TEM-0233: the mouse state of the core OSD (the state the guest reads).
+  virtual Status vm_mouse_state(MacVmMouseState* out) const {
+    (void)out;
+    return Status{Status::Unsupported, "the VM backend has no mouse state"};
+  }
+
+  // TEM-0233: the state of the two I/O ports of the PSG (the direction, the
+  // input value and the output value of every port).
+  virtual Status vm_psg_port_state(std::vector<MacVmPsgPortState>* out) const {
+    (void)out;
+    return Status{Status::Unsupported, "the VM backend has no PSG ports"};
   }
 };
 

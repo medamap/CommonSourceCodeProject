@@ -497,6 +497,20 @@ class MacShell {
   // The status word of the joypad the VM delivers to the core.
   std::uint32_t joystick_status() const;
 
+  // TEM-0233: sets the mode of the joystick icon to an explicit mode.
+  //
+  // The mode is applied to the VM first (the JoyKey mode turns the keyboard
+  // input into joypad input there), then the state of the icon follows.
+  Status set_joystick_mode(MacJoystickMode mode);
+
+  // TEM-0233: the mouse state of the core (the state the guest reads
+  // through the mouse interface of the machine).
+  MacVmMouseState mouse_state() const;
+
+  // TEM-0233: the state of the two I/O ports of the PSG (the direction, the
+  // input value and the output value of every port).
+  std::vector<MacVmPsgPortState> psg_port_state() const;
+
   // TEM-0255: the PCG system icon.
   //
   // The toggle reverses the bit of the core dipswitch the PCG of the machine
