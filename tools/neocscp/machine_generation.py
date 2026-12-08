@@ -54,6 +54,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     __package__ = "tools.neocscp"
 
+from .canonical import Refusal
 from .machine_plan import (
     GENERATED_CONFIG_DIR,
     PlanError,
@@ -62,6 +63,7 @@ from .machine_plan import (
     vcxproj_resources,
     vcxproj_sources,
 )
+from .menu.reassembly import ensure_menu_draft
 
 
 # The platform environment of the generated config.  It is the environment of
@@ -636,11 +638,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.run_dir:
         run_dir = Path(args.run_dir)
         if not run_dir.is_absolute():
-            run_dir = root / run_dir
+            run_dir = root / args.run_dir
     else:
         run_dir = root / "MewMew" / "Staging" / "TEM-0238" / "evidence" / "pass1"
 
+    # The menu dataset is a build INPUT (TEM-0302): the single file of the
+    # dataset is over the blob limit of the forge, so a checkout that was
+    # made from the forge has the split parts and no dataset.  The dataset
+    # is resolved HERE, before any generator reads it.
+    try:
+        dataset = ensure_menu_draft(root)
+    except Refusal as refusal:
+        print(json.dumps({"code": refusal.code, "note": refusal.detail}))
+        return 2
+    if dataset["action"] == "reassembled":
+        print(f"menu dataset: reassembled from the split parts "
+              f"({dataset['size']} bytes, sha256 {dataset['sha256']})")
+
     machines = list(args.machine) or target_set(root)
+
     run_dir.mkdir(parents=True, exist_ok=True)
     ledger = Ledger(run_dir)
 
