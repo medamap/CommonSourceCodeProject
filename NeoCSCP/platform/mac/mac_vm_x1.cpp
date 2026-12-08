@@ -1715,10 +1715,18 @@ std::uint32_t MacX1Vm::psg_port_joy_word(int port) const {
 // TEM-0233: the word the core maps the pad input onto (the joy buffer of
 // the emulator, the one the joystick interface of the machine reads).
 std::uint32_t MacX1Vm::psg_port_core_joy_word(int port) const {
+#ifdef USE_JOYSTICK
   if (impl_->emu == nullptr) return 0;
   const std::uint32_t* joy = impl_->emu->get_joy_buffer();
   if (joy == nullptr) return 0;
   return joy[port & 3];
+#else
+  // TEM-0294: the core has no joy buffer on a machine the core was built
+  // without a joystick, so there is no word the core maps the pad input
+  // onto (the guard of the core is src/emu.h:314).
+  (void)port;
+  return 0;
+#endif
 }
 
 Status MacX1Vm::vm_reset() {
@@ -2243,8 +2251,10 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
 
   [[maybe_unused]] int idx = 0;
   // TEM-0291: the pad and the button of the assignment of the buttons.
-  int joy_pad = 0;
-  int joy_button = 0;
+  // TEM-0294: the two are read only under USE_JOYSTICK, so the machines
+  // without a joystick do not use them.
+  [[maybe_unused]] int joy_pad = 0;
+  [[maybe_unused]] int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     *value = config.correct_disk_timing[idx] ? 1 : 0;
@@ -2362,8 +2372,10 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
 
   [[maybe_unused]] int idx = 0;
   // TEM-0291: the pad and the button of the assignment of the buttons.
-  int joy_pad = 0;
-  int joy_button = 0;
+  // TEM-0294: the two are read only under USE_JOYSTICK, so the machines
+  // without a joystick do not use them.
+  [[maybe_unused]] int joy_pad = 0;
+  [[maybe_unused]] int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     config.correct_disk_timing[idx] = (value != 0);
