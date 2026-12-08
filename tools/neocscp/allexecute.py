@@ -67,6 +67,7 @@ from .batch_build import (
     summarize as summarize_build,
     write_artifact_checksums,
 )
+from .canonical import Refusal
 from .frontend_precheck import run_precheck
 from .machine_generation import generate_machine, summarize as summarize_generation, target_set
 from .machine_plan import GENERATED_CONFIG_DIR
@@ -281,6 +282,26 @@ def run_freshness(root: Path, machines: Sequence[str], works_dir: Path) -> Dict[
     return report
 
 
+def restore_menu_dataset(root: Path) -> Dict[str, object]:
+    """The menu dataset of the checkout, restored from its split parts.
+
+    The dataset is a build INPUT, not a product of the build: the single
+    file of the dataset is over the blob limit of the forge, so a checkout
+    that was made from the forge has the split parts and no dataset.  The
+    rule is make-like: the dataset is produced from the parts when it is
+    missing, and it is left alone when it is there.
+
+    The rule runs BEFORE the freshness stage and before any generator reads
+    the dataset, so the chain is judged on the dataset that is really
+    there.  A dataset that cannot be restored (no parts, no manifest, or a
+    part that does not match the manifest) is a refusal: the run stops and
+    the difference is reported, so the auditor decides.
+    """
+    from tools.neocscp.menu import reassembly
+
+    return reassembly.ensure_menu_draft(root)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=str(ROOT))
@@ -334,6 +355,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps({"code": "UNSUPPORTED_PLATFORM", "platform": args.platform,
                           "buildable_platforms": list(BUILDABLE_PLATFORMS)}))
         return 2
+
+    # The menu dataset is a build INPUT (TEM-0302): the single file of the
+    # dataset is over the blob limit of the forge, so a checkout that was
+    # made from the forge has the split parts and no dataset.  The dataset
+    # is resolved HERE, before the freshness stage judges the chain and
+    # before any generator reads it.
+    try:
+        dataset = restore_menu_dataset(root)
+    except Refusal as refusal:
+        print(json.dumps({"code": refusal.code, "note": refusal.detail}))
+        return 2
+    if dataset["action"] == "reassembled":
+        print(f"menu dataset: reassembled from the split parts "
+              f"({dataset['size']} bytes, sha256 {dataset['sha256']})")
 
     machines = select_machines(args, root)
     stamp = run_stamp(args.platform)
