@@ -97,6 +97,16 @@ struct MacIconBandMetrics {
   std::uint32_t band_px = 0;
   std::int32_t icon_size_px = 0;
   std::int32_t icon_pitch_px = 0;
+  // TEM-0284: the number of icons in the band and the vertical (landscape) or
+  // horizontal (portrait) extent the band needs: the icon sizes plus the
+  // margins between them.  The extent is compared with the size of the
+  // emulator screen to decide whether the band fits.
+  std::uint32_t icon_count = 0;
+  std::uint32_t required_extent_px = 0;
+  // TEM-0284: the number of icon size steps (the TEM-0033 index table) the
+  // effective band of this layout was stepped DOWN for this computation only.
+  // 0 means the configured band was used as it is.
+  std::uint32_t step_down = 0;
 };
 
 struct MacIconPlacement {
@@ -151,6 +161,23 @@ struct MacLayoutState {
   MacIconBandMetrics file_band{};
   MacIconBandMetrics system_band{};
   std::vector<MacIconPlacement> icons;
+
+  // TEM-0284: the forced portrait switch and the icon step-down.  They apply
+  // to THIS layout computation only; the configured policy (state.policy) is
+  // never rewritten, so the difference between the configured band and the
+  // effective band (system_band.band_px / file_band.band_px) is observable.
+  bool forced_portrait = false;
+  // A vertical icon column of the landscape layout did not fit into the
+  // height of the emulator screen (the reason of the forced switch).
+  bool landscape_column_overflow = false;
+  // A horizontal icon row of the portrait layout does not fit into the width
+  // of the emulator screen at the effective step.
+  bool portrait_row_overflow = false;
+  bool portrait_row_overflow_system = false;
+  bool portrait_row_overflow_file = false;
+  // Even the smallest step of the icon size table does not fit: the situation
+  // is reported (and not resolved by any invented behaviour).
+  bool icon_step_down_minimum_reached = false;
 
   // Policy & unified M4 snapshot (single source of truth for draw + hit-test, §8.4).
   LayoutPolicy policy{};

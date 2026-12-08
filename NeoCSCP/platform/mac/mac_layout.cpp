@@ -250,13 +250,33 @@ void transform_rgb_premultiplied(std::uint8_t r, std::uint8_t g, std::uint8_t b,
   *out_b = apply_row(m.br, m.bg, m.bb);
 }
 
-Result<MacLayoutState> compute_layout_core(
+// TEM-0284: the icon size steps of the TEM-0033 table (12, 19, 26, ... 61).
+// The step down of a band never leaves the table and never goes below the
+// smallest step (the index 0).
+std::uint32_t icon_band_px_stepped_down(std::uint32_t band_px, std::uint32_t steps) {
+  if (band_px < kIconBandBasePx) return band_px;
+  const std::uint32_t index = (band_px - kIconBandBasePx) / kIconBandStepPx;
+  const std::uint32_t stepped = (index > steps) ? (index - steps) : 0u;
+  return stepped * kIconBandStepPx + kIconBandBasePx;
+}
+
+// The number of steps that are available for a band (down to the index 0).
+std::uint32_t icon_band_max_steps(std::uint32_t band_px) {
+  if (band_px < kIconBandBasePx) return 0u;
+  return (band_px - kIconBandBasePx) / kIconBandStepPx;
+}
+
+// The layout of ONE attempt: the orientation, the bands and the icons of that
+// attempt.  The forced portrait switch and the icon step-down are applied
+// through the parameters of this function, never through the policy.
+Result<MacLayoutState> compute_layout_core_stepped(
     std::uint32_t window_width_pt, std::uint32_t window_height_pt,
     std::uint32_t surface_width_px, std::uint32_t surface_height_px,
     std::uint32_t vm_width, std::uint32_t vm_height,
     const LayoutPolicy& policy, const MacSurfacePolicy& surface_policy,
     std::uint32_t file_icon_count, std::uint32_t system_icon_count,
-    Generation generation) {
+    Generation generation, bool force_portrait,
+    std::uint32_t system_step_down, std::uint32_t file_step_down) {
   if (generation == 0) {
     return {status(Status::InvalidArgument, "layout generation must be positive"), std::nullopt};
   }
@@ -327,6 +347,14 @@ Result<MacLayoutState> compute_layout_core(
       orientation = Orientation::PortraitInverted;
       break;
   }
+  // TEM-0284: the forced portrait switch.  It applies to this layout
+  // computation only (the policy and the ini are never rewritten).
+  bool forced_portrait = false;
+  if (force_portrait && is_landscape) {
+    is_landscape = false;
+    orientation = Orientation::Portrait;
+    forced_portrait = true;
+  }
 
   // §5.3 band assignment (Android/TEM-0130 parity):
   //   Landscape: Left = Media (file), Right = System.
@@ -342,8 +370,10 @@ Result<MacLayoutState> compute_layout_core(
       bl = policy.horizontal_media_icon;
       br = policy.horizontal_system_icon;
     } else {
-      bt = policy.vertical_system_icon;
-      bb = policy.vertical_media_icon;
+      // TEM-0284: the effective band of the portrait layout is the configured
+      // band stepped down for this computation only.
+      bt = icon_band_px_stepped_down(policy.vertical_system_icon, system_step_down);
+      bb = icon_band_px_stepped_down(policy.vertical_media_icon, file_step_down);
     }
   }
 
@@ -479,6 +509,10 @@ Result<MacLayoutState> compute_layout_core(
   MacIconBandMetrics file_band{};
   MacIconBandMetrics system_band{};
   std::vector<MacIconPlacement> icons;
+  // TEM-0284: the fit results of this attempt.
+  bool landscape_column_overflow = false;
+  bool portrait_row_overflow_system = false;
+  bool portrait_row_overflow_file = false;
   if (!maximized) {
     icons.reserve(static_cast<std::size_t>(file_icon_count) + system_icon_count);
   }
@@ -487,6 +521,7 @@ Result<MacLayoutState> compute_layout_core(
     // No media icons and no system icons in maximized mode.
   } else if (is_landscape) {
     // Left = file (media) icons, Right = system icons; stacked top-to-bottom.
+    bool column_overflow = false;
     const auto compute_hband = [&](MacIconBandKind kind, MacIconBandSide side,
                                    std::uint32_t band, std::uint32_t count,
                                    MacIconBandMetrics* out_band) -> Status {
@@ -502,6 +537,21 @@ Result<MacLayoutState> compute_layout_core(
       out_band->band_px = band;
       out_band->icon_size_px = static_cast<std::int32_t>(size_u);
       out_band->icon_pitch_px = static_cast<std::int32_t>(pitch_u);
+      out_band->icon_count = count;
+      // TEM-0284: the vertical extent the column needs: the icon sizes plus
+      // the margins between them (pitch * (count - 1) + size).  It is
+      // compared with the height of the emulator screen (real_h).
+      U64 required_u = 0;
+      if (count > 0) {
+        required_u = pitch_u * static_cast<U64>(count - 1u) + size_u;
+      }
+      if (!fits_u32_and_i32(required_u)) {
+        return status(Status::InvalidArgument, "landscape icon column extent overflow");
+      }
+      out_band->required_extent_px = static_cast<std::uint32_t>(required_u);
+      if (count > 0 && required_u > static_cast<U64>(real_h)) {
+        column_overflow = true;
+      }
       if (band == 0 || count == 0) return Status{};
       for (std::uint32_t i = 0; i < count; ++i) {
         const I64 ix = (side == MacIconBandSide::Left)
@@ -532,6 +582,7 @@ Result<MacLayoutState> compute_layout_core(
     const Status right_ok = compute_hband(MacIconBandKind::System, MacIconBandSide::Right,
                                           br, system_icon_count, &system_band);
     if (!right_ok.ok()) return {right_ok, std::nullopt};
+    landscape_column_overflow = column_overflow;
   } else {
     // Portrait: Top = system icons (right-to-left), Bottom = file/media icons (left-to-right above progress bar).
     {
@@ -546,6 +597,23 @@ Result<MacLayoutState> compute_layout_core(
       }
       system_band = {MacIconBandKind::System, MacIconBandSide::Top, bt,
                      static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
+      system_band.icon_count = system_icon_count;
+      system_band.step_down = system_step_down;
+      // TEM-0284: the horizontal extent the row needs: the icons are placed
+      // from the right edge to the left, so the row needs pitch * count.  It
+      // is compared with the width of the emulator screen (real_w).
+      U64 required_u = 0;
+      if (system_icon_count > 0) {
+        required_u = pitch_u * static_cast<U64>(system_icon_count);
+      }
+      if (!fits_u32_and_i32(required_u)) {
+        return {status(Status::InvalidArgument, "portrait top icon row extent overflow"),
+                std::nullopt};
+      }
+      system_band.required_extent_px = static_cast<std::uint32_t>(required_u);
+      if (system_icon_count > 0 && required_u > static_cast<U64>(real_w)) {
+        portrait_row_overflow_system = true;
+      }
       if (bt > 0) {
         const I64 iy = vp_y;
         for (std::uint32_t i = 0; i < system_icon_count; ++i) {
@@ -576,6 +644,24 @@ Result<MacLayoutState> compute_layout_core(
       }
       file_band = {MacIconBandKind::File, MacIconBandSide::Bottom, bb,
                    static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
+      file_band.icon_count = file_icon_count;
+      file_band.step_down = file_step_down;
+      // TEM-0284: the horizontal extent the row needs: the icons are placed
+      // from the left edge to the right, so the row needs pitch * (count - 1)
+      // + size.  It is compared with the width of the emulator screen
+      // (real_w).
+      U64 required_u = 0;
+      if (file_icon_count > 0) {
+        required_u = pitch_u * static_cast<U64>(file_icon_count - 1u) + size_u;
+      }
+      if (!fits_u32_and_i32(required_u)) {
+        return {status(Status::InvalidArgument, "portrait bottom icon row extent overflow"),
+                std::nullopt};
+      }
+      file_band.required_extent_px = static_cast<std::uint32_t>(required_u);
+      if (file_icon_count > 0 && required_u > static_cast<U64>(real_w)) {
+        portrait_row_overflow_file = true;
+      }
       if (bb > 0) {
         const I64 iy = vp_y + static_cast<I64>(real_h) - static_cast<I64>(pb_h) -
                        static_cast<I64>(size_u);
@@ -631,6 +717,13 @@ Result<MacLayoutState> compute_layout_core(
   state.file_band = file_band;
   state.system_band = system_band;
   state.icons = std::move(icons);
+  // TEM-0284: the fit results of this attempt are part of the result, so the
+  // effective step of the layout is observable.
+  state.forced_portrait = forced_portrait;
+  state.landscape_column_overflow = landscape_column_overflow;
+  state.portrait_row_overflow_system = portrait_row_overflow_system;
+  state.portrait_row_overflow_file = portrait_row_overflow_file;
+  state.portrait_row_overflow = portrait_row_overflow_system || portrait_row_overflow_file;
   state.policy = policy;
   if (state.policy.digest.empty()) {
     state.policy.digest = layout_policy_digest(state.policy);
@@ -693,6 +786,84 @@ Result<MacLayoutState> compute_layout_core(
                    [](const Placement& a, const Placement& b) { return a.z < b.z; });
 
   return {Status{}, std::move(state)};
+}
+
+// TEM-0284: the layout of one computation.
+//
+//  1. the landscape layout is computed; when a vertical icon column (the
+//     system column or the media column) needs more vertical space than the
+//     emulator screen has, the computation is redone in the portrait layout
+//     (the forced portrait switch of the boss's specification);
+//  2. in the portrait layout a horizontal icon row (the top system row or the
+//     bottom media row) that needs more width than the emulator screen has
+//     is stepped DOWN on the icon size table of the TEM-0033 specification
+//     (12, 19, 26, ... 61 px), one step at a time, until it fits.
+//
+// Neither the forced switch nor the step-down rewrites the policy of the
+// caller: the configured bands stay in the result (state.policy) and the
+// effective bands are visible in state.system_band / state.file_band.
+Result<MacLayoutState> compute_layout_core(
+    std::uint32_t window_width_pt, std::uint32_t window_height_pt,
+    std::uint32_t surface_width_px, std::uint32_t surface_height_px,
+    std::uint32_t vm_width, std::uint32_t vm_height,
+    const LayoutPolicy& policy, const MacSurfacePolicy& surface_policy,
+    std::uint32_t file_icon_count, std::uint32_t system_icon_count,
+    Generation generation) {
+  const auto attempt = [&](bool force_portrait, std::uint32_t system_step_down,
+                           std::uint32_t file_step_down) {
+    return compute_layout_core_stepped(
+        window_width_pt, window_height_pt, surface_width_px, surface_height_px,
+        vm_width, vm_height, policy, surface_policy, file_icon_count,
+        system_icon_count, generation, force_portrait, system_step_down,
+        file_step_down);
+  };
+
+  auto current = attempt(false, 0u, 0u);
+  if (!current.status.ok() || !current.value.has_value()) return current;
+
+  // (1) the forced portrait switch.
+  bool forced_portrait = false;
+  if (current.value->is_landscape && current.value->landscape_column_overflow) {
+    forced_portrait = true;
+    current = attempt(true, 0u, 0u);
+    if (!current.status.ok() || !current.value.has_value()) return current;
+  }
+
+  // (2) the step-down of the portrait rows.
+  const std::uint32_t max_system_steps = icon_band_max_steps(policy.vertical_system_icon);
+  const std::uint32_t max_file_steps = icon_band_max_steps(policy.vertical_media_icon);
+  std::uint32_t system_step_down = 0u;
+  std::uint32_t file_step_down = 0u;
+  bool minimum_reached = false;
+  while (!current.value->is_landscape &&
+         (current.value->portrait_row_overflow_system ||
+          current.value->portrait_row_overflow_file)) {
+    bool stepped = false;
+    if (current.value->portrait_row_overflow_system && system_step_down < max_system_steps) {
+      ++system_step_down;
+      stepped = true;
+    } else if (current.value->portrait_row_overflow_file && file_step_down < max_file_steps) {
+      ++file_step_down;
+      stepped = true;
+    }
+    if (!stepped) {
+      // Even the smallest step of the table does not fit.  Nothing is
+      // invented here: the situation is reported in the result and in the
+      // report of the ticket.
+      minimum_reached = true;
+      break;
+    }
+    current = attempt(forced_portrait, system_step_down, file_step_down);
+    if (!current.status.ok() || !current.value.has_value()) return current;
+  }
+
+  current.value->forced_portrait = forced_portrait;
+  current.value->icon_step_down_minimum_reached = minimum_reached;
+  if (forced_portrait) {
+    // The reason of the forced switch stays observable.
+    current.value->landscape_column_overflow = true;
+  }
+  return current;
 }
 
 } // namespace
