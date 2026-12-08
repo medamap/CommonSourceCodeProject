@@ -251,6 +251,36 @@ def run_generation(
     return summary
 
 
+def run_freshness(root: Path, machines: Sequence[str], works_dir: Path) -> Dict[str, object]:
+    """Stage 0: the freshness of the menu chains.
+
+    The freshness is judged by the CONTENT of the files, never by the time
+    of the files (a git checkout or a copy rolls the times back).
+
+    A purely mechanical derivative (the generated menu code of the Mac
+    version) is regenerated when it is stale.  The registered data carries
+    an AI interpretation and is NEVER overwritten here: when its originals
+    drift, the chain is stopped and the difference is reported, so the
+    auditor decides.
+    """
+    from tools.neocscp.menu import freshness as menu_freshness
+
+    report = {
+        "menu": menu_freshness.menu_chain_freshness(root, machines),
+        "i18n": menu_freshness.i18n_chain_freshness(root),
+    }
+    stale = report["menu"]["menu-code"]["state"] == "stale"
+    if stale:
+        regenerated = menu_freshness.regenerate_derivatives(root)
+        report["regenerated"] = regenerated
+        report["menu"] = menu_freshness.menu_chain_freshness(root, machines)
+    report["stopped"] = bool(report["menu"]["stopped"])
+    report["work_dir"] = works_dir.as_posix()
+    (works_dir / "freshness.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=str(ROOT))
@@ -289,6 +319,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--no-launcher", action="store_true",
                         help="do not install the resident-app launcher")
     parser.add_argument("--reuse-objects", action="store_true")
+    parser.add_argument("--skip-freshness", action="store_true",
+                        help="do not run the freshness stage of the menu chains")
     parser.add_argument("--skip-generation", action="store_true",
                         help="do not run the generation stage (the artifacts have to exist)")
     parser.add_argument("--skip-precheck", action="store_true",
@@ -342,28 +374,52 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     stages: Dict[str, object] = {}
 
+    # stage 0: the freshness of the menu chains (the content hashes)
+    if args.skip_freshness:
+        print("[stage 0/5] freshness: skipped")
+        stages["freshness"] = {"skipped": True}
+    else:
+        print("[stage 0/5] freshness ...")
+        freshness = run_freshness(root, machines, works_dir)
+        stages["freshness"] = freshness
+        print(f"    menu sources: {freshness['menu']['sources']['state']}, "
+              f"menu code: {freshness['menu']['menu-code']['state']}, "
+              f"i18n actions: {freshness['i18n']['actions']['state']}")
+        if freshness["stopped"]:
+            # The registered data does not match its originals: the chain is
+            # stopped and the difference is reported to the auditor.  The
+            # registered data is NOT overwritten.
+            for entry in freshness["menu"]["sources"]["drift"]:
+                for difference in entry["differences"]:
+                    print(f"    DRIFT {entry['machine']}: {difference}")
+            print(json.dumps({"code": "MENU_DATA_DRIFT",
+                              "note": ("the registered menu data does not match its "
+                                       "originals; the chain is stopped and the "
+                                       "difference is reported to the auditor")}))
+            return 2
+
     # stage 1: the generation
     if args.skip_generation:
-        print("[stage 1/4] generation: skipped")
+        print("[stage 1/5] generation: skipped")
         stages["generation"] = {"skipped": True}
     else:
-        print("[stage 1/4] generation ...")
+        print("[stage 1/5] generation ...")
         stages["generation"] = run_generation(root, machines, works_dir, works_dir=works_dir)
 
     # stage 2: the frontend precheck
     if args.skip_precheck:
-        print("[stage 2/4] precheck: skipped")
+        print("[stage 2/5] precheck: skipped")
         stages["precheck"] = {"skipped": True}
     else:
-        print("[stage 2/4] precheck ...")
+        print("[stage 2/5] precheck ...")
         stages["precheck"] = run_precheck(root, machines, works_dir / "precheck")
 
     # stage 3: the build
     build_summary: Dict[str, object] = {"skipped": True}
     if args.skip_build:
-        print("[stage 3/4] build: skipped")
+        print("[stage 3/5] build: skipped")
     else:
-        print("[stage 3/4] build ...")
+        print("[stage 3/5] build ...")
         # TEM-0283: the signing identity of the run.  It is resolved ONCE,
         # before the first machine, so every bundle of the run is signed the
         # same way and the ledger of the run can say which identity it was.

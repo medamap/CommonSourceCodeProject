@@ -43,6 +43,12 @@ import json
 import pathlib
 import sys
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+    __package__ = "tools.neocscp.menu"
+
+from .product_local import PRODUCT_LOCAL_NODES
+
 REPO = pathlib.Path(__file__).resolve().parents[3]
 PROPOSAL = pathlib.Path("persistent/menu/draft-v7/wasm-gui-x1turbo-proposal.json")
 DRAFT = pathlib.Path("persistent/menu/draft-v7/menu-draft.json")
@@ -158,10 +164,33 @@ def build_rows(proposal: dict, draft: dict) -> tuple[list[dict], list[int]]:
                 "parent": parent,
                 "ordinal": int(node.get("ordinal", 0)),
                 "enabled": bool(node.get("enabled", True)),
+                "comment": None,
             }
         )
         if parent == -1:
             root_indices.append(index)
+
+    # The product-local items of the Mac version (TEM-0194, TEM-0195).  They
+    # are not in the shared dataset (the dataset was frozen before them),
+    # and the product form of the menu carries them.
+    for node in PRODUCT_LOCAL_NODES:
+        parent_id = node["parent_id"]
+        if parent_id not in index_of:
+            raise ValueError(f"the product-local node has an unknown parent: {parent_id}")
+        index = len(rows)
+        index_of[node["id"]] = index
+        rows.append(
+            {
+                "id": node["id"],
+                "label": node["label"],
+                "kind": node["kind"],
+                "command": node["command"],
+                "parent": index_of[parent_id],
+                "ordinal": int(node["ordinal"]),
+                "enabled": True,
+                "comment": node["comment"],
+            }
+        )
     return rows, root_indices
 
 
@@ -192,6 +221,8 @@ def render(rows: list[dict], root_indices: list[int], proposal_hash: str, draft_
     for row in rows:
         kind = {"popup": "Popup", "command": "Command", "separator": "Separator"}[row["kind"]]
         enabled = "true" if row["enabled"] else "false"
+        if row.get("comment"):
+            lines.append("    // " + row["comment"])
         lines.append(
             "    {"
             + ", ".join(

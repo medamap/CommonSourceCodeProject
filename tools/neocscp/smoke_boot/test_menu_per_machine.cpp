@@ -1,18 +1,21 @@
-// The checks of the per-machine menus of the Mac version (TEM-0248).
+// The checks of the per-machine menus of the Mac version (TEM-0248,
+// TEM-0299).
 //
 // The test reads the tables of the product (the generated translation units
-// of the menu data) and checks the contract of the ticket:
+// of the menu data) and checks the contract of the tickets:
 //
 //   * the machine pc8801ma shows the menu of its own registered data:
 //     Device>Sound carries the OPNA/OPN family and carries neither PSG nor
 //     CZ-8BS1 (the items of the X1);
 //   * the machine mz700 shows the menu of its own registered data: its own
 //     items (QD, the CMT transport) and no item of the X1;
-//   * every other machine (the x1turbo included) keeps the shared dataset:
-//     the table of the shared menu and the table of the per-machine
-//     dispatcher are the same for the x1turbo;
+//   * every machine of the target set (the x1turbo included) has its own
+//     registered menu (TEM-0299: the wiring covers every target);
+//   * a machine that has no registered menu keeps the shared dataset;
 //   * the platform layer (the {platform} popup) is shown once, and it is
-//     the same layer in the three menus.
+//     the same layer in the three menus;
+//   * the provisional markers of the registered data travel with the table
+//     of the machine (TEM-0299: the wiring never hides them).
 
 #include "mac_menu_data.hpp"
 #include "mac_menu_data_per_machine.hpp"
@@ -130,8 +133,11 @@ std::vector<std::string> platform_layer(const std::vector<Node>& rows) {
 
 int main() {
   using neo::mac::mac_menu_has_per_machine_dataset;
+  using neo::mac::mac_menu_machine_provisional_per_machine;
   using neo::mac::mac_menu_nodes;
   using neo::mac::mac_menu_nodes_per_machine;
+  using neo::mac::mac_menu_provisional_items_per_machine;
+  using neo::mac::mac_menu_provisional_of_row_per_machine;
   using neo::mac::mac_menu_root_indices_per_machine;
 
   // --- the machines that have their own registered menu ---
@@ -139,8 +145,10 @@ int main() {
         "the machine pc8801ma has its own registered menu");
   check(mac_menu_has_per_machine_dataset("mz700"),
         "the machine mz700 has its own registered menu");
-  check(!mac_menu_has_per_machine_dataset("x1turbo"),
-        "the machine x1turbo has no registered menu of its own");
+  check(mac_menu_has_per_machine_dataset("x1turbo"),
+        "the machine x1turbo has its own registered menu (TEM-0299)");
+  check(!mac_menu_has_per_machine_dataset("a_machine_without_registered_menu"),
+        "a machine without registered data has no registered menu");
 
   // --- (1) the menu of the pc8801ma ---
   const std::vector<Node> pc88 = rows_of(mac_menu_nodes_per_machine("pc8801ma"));
@@ -190,9 +198,13 @@ int main() {
   check(!has_label(mz, "NMI"), "the mz700 has no NMI (an item of the X1)");
   check(has_label(mz, "CMU-800"), "the mz700 has its own sound device");
 
-  // --- (3) the x1turbo keeps the shared dataset ---
+  // --- (3) the x1turbo shows the menu of its own registered data ---
+  // The x1turbo has its own registered menu (TEM-0299), and its menu is
+  // the one of the registered data: it carries the PSG and the CZ-8BS1 x1
+  // (the items of the X1), and the shared dataset is not its menu any more.
   const std::vector<neo::mac::MacMenuNodeData>& shared = mac_menu_nodes();
-  const std::vector<neo::mac::MacMenuNodeData>& x1 = mac_menu_nodes_per_machine("x1turbo");
+  const std::vector<neo::mac::MacMenuNodeData>& x1 =
+      mac_menu_nodes_per_machine("x1turbo");
   bool same = shared.size() == x1.size();
   if (same) {
     for (std::size_t index = 0; index < shared.size(); ++index) {
@@ -203,10 +215,47 @@ int main() {
       }
     }
   }
-  check(same, "the menu of the x1turbo is the shared dataset");
+  check(!same, "the menu of the x1turbo is not the shared dataset");
   const std::vector<Node> shared_rows = rows_of(shared);
+  const std::vector<Node> x1_rows = rows_of(x1);
   check(has_label(shared_rows, "PSG"), "the shared dataset still carries the PSG");
   check(has_label(shared_rows, "CZ-8BS1 x1"), "the shared dataset still carries the CZ-8BS1");
+  check(has_label(x1_rows, "PSG"), "the menu of the x1turbo carries its own PSG");
+  check(has_label(x1_rows, "CZ-8BS1 x1"),
+        "the menu of the x1turbo carries its own CZ-8BS1 x1");
+
+  // --- (4) a machine without registered data keeps the shared dataset ---
+  const std::vector<neo::mac::MacMenuNodeData>& unknown =
+      mac_menu_nodes_per_machine("a_machine_without_registered_menu");
+  bool unknown_same = shared.size() == unknown.size();
+  if (unknown_same) {
+    for (std::size_t index = 0; index < shared.size(); ++index) {
+      if (shared[index].id != unknown[index].id ||
+          shared[index].label != unknown[index].label ||
+          shared[index].command != unknown[index].command) {
+        unknown_same = false;
+        break;
+      }
+    }
+  }
+  check(unknown_same, "the menu of a machine without registered data is the shared dataset");
+
+  // --- the provisional markers travel with the table (TEM-0299) ---
+  const std::vector<std::string>& pc88_markers =
+      mac_menu_provisional_items_per_machine("pc8801");
+  check(!pc88_markers.empty(),
+        "the provisional markers of the pc8801 travel with its table");
+  const std::vector<int>& pc88_of_row =
+      mac_menu_provisional_of_row_per_machine("pc8801");
+  bool row_marked = false;
+  for (const int index : pc88_of_row) {
+    if (index >= 0) row_marked = true;
+  }
+  check(row_marked, "a row of the pc8801 carries its provisional marker");
+  const std::vector<std::string>& mz_markers =
+      mac_menu_machine_provisional_per_machine("mz700");
+  check(mz_markers.empty(),
+        "the mz700 carries no machine-level provisional marker");
 
   // --- the platform layer is shown once, and it is the same layer ---
   const std::vector<std::string> shared_platform = platform_layer(shared_rows);

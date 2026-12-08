@@ -51,6 +51,12 @@ import json
 import pathlib
 import sys
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+    __package__ = "tools.neocscp.menu"
+
+from .product_local import PRODUCT_LOCAL_NODES
+
 REPO = pathlib.Path(__file__).resolve().parents[3]
 DATA_DIR = pathlib.Path("persistent/menu-data")
 DRAFT = pathlib.Path("persistent/menu/draft-v7/menu-draft.json")
@@ -97,6 +103,12 @@ def platform_rows(draft: dict, proposal: dict) -> tuple[list[dict], list[int]]:
     Host).  Their parent is a node of the proposal of the shared tree,
     so the row carries the name of the top level it belongs to; the
     machine tree provides the top level of the same name.
+
+    The product-local items of the Mac version (TEM-0194, TEM-0195) are
+    appended to the layer: they are not in the shared dataset (the
+    dataset was frozen before them), and the product form of the menu
+    carries them.  The shared table carries the same items, so the
+    platform layer of the product is the same layer in every table.
     """
     product = draft.get("mac_product_menu", {})
     nodes = product.get("nodes", [])
@@ -129,19 +141,46 @@ def platform_rows(draft: dict, proposal: dict) -> tuple[list[dict], list[int]]:
                 "parent_label": parent_label,
                 "ordinal": int(node.get("ordinal", 0)),
                 "enabled": bool(node.get("enabled", True)),
+                "origin": "mac",
+                "comment": None,
             }
         )
         if parent == -1 and not parent_label:
             roots.append(index)
+
+    # The product-local items (TEM-0194, TEM-0195).  Their parent is a
+    # node of the layer itself, so the parent is the index of that node.
+    for node in PRODUCT_LOCAL_NODES:
+        parent_id = node["parent_id"]
+        if parent_id not in index_of:
+            raise ValueError(f"the product-local node has an unknown parent: {parent_id}")
+        index = len(rows)
+        index_of[node["id"]] = index
+        rows.append(
+            {
+                "id": node["id"],
+                "label": node["label"],
+                "kind": node["kind"],
+                "command": node["command"],
+                "parent": index_of[parent_id],
+                "parent_label": "",
+                "ordinal": int(node["ordinal"]),
+                "enabled": True,
+                "origin": "mac",
+                "comment": node["comment"],
+            }
+        )
     return rows, roots
 
 
-def machine_rows(machine: str, data: dict, known: set[str]) -> tuple[list[dict], list[int]]:
+def machine_rows(
+    machine: str, data: dict, known: set[str], markers: dict[tuple[int, ...], str]
+) -> tuple[list[dict], list[int]]:
     """The rows of the registered tree of one machine."""
     rows: list[dict] = []
     roots: list[int] = []
 
-    def emit(node: dict, parent: int, path: str, ordinal: int) -> None:
+    def emit(node: dict, parent: int, path: tuple[int, ...], ordinal: int) -> None:
         if node.get("origin") == "mac":
             # The registered data carries a copy of the Mac platform layer.
             # The platform layer of the product is generated from the
@@ -164,23 +203,110 @@ def machine_rows(machine: str, data: dict, known: set[str]) -> tuple[list[dict],
         index = len(rows)
         rows.append(
             {
-                "id": f"{machine}-menu-node:{path}",
+                "id": f"{machine}-menu-node:{'.'.join(str(part) for part in path)}",
                 "label": label,
                 "kind": kind,
                 "command": command,
                 "parent": parent,
                 "ordinal": ordinal,
                 "enabled": enabled,
+                "origin": node.get("origin", ""),
+                "provisional": markers.get(path, ""),
             }
         )
         if parent == -1:
             roots.append(index)
         for child_ordinal, child in enumerate(node.get("children", [])):
-            emit(child, index, f"{path}.{child_ordinal}", child_ordinal)
+            emit(child, index, path + (child_ordinal,), child_ordinal)
 
     for root_ordinal, root in enumerate(data.get("tree", [])):
-        emit(root, -1, str(root_ordinal), root_ordinal)
+        emit(root, -1, (root_ordinal,), root_ordinal)
     return rows, roots
+
+
+def provisional_markers(data: dict) -> list[str]:
+    """The provisional markers of the registered data of one machine.
+
+    A marker is a data-side judgment the extractor could not settle
+    without an auditor.  The rules are `no-android-source` (the Android
+    side has no menu for the target, so the NeoCSCP additions of the
+    target cannot be derived from the sources) and `ambiguous-rc-label`
+    (the caption of the .rc cannot tell two popups apart, so the caption
+    of the Android menu is used).
+
+    The markers are NOT erased by the wiring: they travel with the table
+    of the machine, so a reader of the product form sees which judgments
+    of which machine the auditor has not ruled on yet.  The markers of the
+    rule `ambiguous-rc-label` belong to one row of the tree (the popup
+    whose caption was taken from the Android menu); the marker of the rule
+    `no-android-source` belongs to the machine as a whole.
+    """
+    markers: list[str] = []
+    for item in data.get("provisional_items", []):
+        rule = item.get("rule", "")
+        text = item.get("item", "")
+        reason = item.get("reason", "")
+        markers.append(f"{rule}: {text} ({reason})")
+    return markers
+
+
+def machine_level_markers(data: dict, markers: List[str]) -> List[str]:
+    """The markers of the machine that belong to no row of its tree.
+
+    The marker of the rule `no-android-source` is such a marker: the
+    Android side has no menu for the target at all, so the NeoCSCP
+    additions of the target cannot be derived from the sources.  The
+    marker stays a marker of the machine, so the wiring never hides it.
+    """
+    out: List[str] = []
+    for item in data.get("provisional_items", []):
+        if item.get("rule") == "ambiguous-rc-label":
+            # The marker of this rule belongs to one row of the tree; it
+            # travels with that row.
+            continue
+        prefix = f"{item.get('rule', '')}: {item.get('item', '')} ("
+        for marker in markers:
+            if marker.startswith(prefix):
+                out.append(marker)
+                break
+    return out
+
+
+def provisional_row_markers(data: dict) -> dict[tuple[int, ...], str]:
+    """The provisional markers of the ROWS of the tree of one machine.
+
+    The item of a marker of the rule `ambiguous-rc-label` is
+    `<rc caption> -> <caption of the Android menu>`, and the row of that
+    marker is the row of the popup whose label is the second part of the
+    item (the caption the Android menu uses).  The row is identified by
+    its PATH in the tree (the path the generator gives to the id of the
+    row), so the marker follows the row and not a caption that another
+    popup may share.
+    """
+    wanted: dict[str, str] = {}
+    for item in data.get("provisional_items", []):
+        if item.get("rule") != "ambiguous-rc-label":
+            continue
+        text = item.get("item", "")
+        if " -> " not in text:
+            continue
+        rc_caption, android_caption = text.split(" -> ", 1)
+        wanted[android_caption] = text
+
+    markers: dict[tuple[int, ...], str] = {}
+
+    def walk(node: dict, path: tuple[int, ...]) -> None:
+        label = node.get("label", "")
+        note = node.get("note", "")
+        marker = wanted.get(label)
+        if marker is not None and f".rc popup label is '{marker.split(' -> ', 1)[0]}'" in note:
+            markers[path] = marker
+        for index, child in enumerate(node.get("children", [])):
+            walk(child, path + (index,))
+
+    for index, root in enumerate(data.get("tree", [])):
+        walk(root, (index,))
+    return markers
 
 
 def render(machines: list[dict], draft_hash: str) -> str:
@@ -218,6 +344,8 @@ def render(machines: list[dict], draft_hash: str) -> str:
         for row in machine["rows"]:
             kind = {"popup": "Popup", "command": "Command", "separator": "Separator"}[row["kind"]]
             enabled = "true" if row["enabled"] else "false"
+            if row.get("comment"):
+                lines.append("    // " + row["comment"])
             lines.append(
                 "    {"
                 + ", ".join(
@@ -239,6 +367,35 @@ def render(machines: list[dict], draft_hash: str) -> str:
         lines.append("    " + ", ".join(str(index) for index in machine["roots"]))
         lines.append("};")
         lines.append("")
+        lines.append("// The origin of every row of the table:")
+        lines.append("//   rc      the row comes from src/res/{machine}.rc")
+        lines.append("//   android the row comes from src/Android/menu/{machine}.cpp")
+        lines.append("//   mac     the row is part of the Mac platform layer")
+        lines.append(f"const char* const k{ident}MenuOrigins[] = {{")
+        lines.append("    " + ", ".join(cpp_string(row["origin"]) for row in machine["rows"]))
+        lines.append("};")
+        lines.append("")
+        if machine["markers"]:
+            lines.append("// The provisional markers of the registered data of the machine:")
+            lines.append("// the data-side judgments the auditor has not ruled on yet.")
+            lines.append("// They are carried with the table; the wiring never hides them.")
+            lines.append(f"const char* const k{ident}MenuProvisionalItems[] = {{")
+            for marker in machine["markers"]:
+                lines.append("    " + cpp_string(marker) + ",")
+            lines.append("};")
+            lines.append("")
+            lines.append("// The marker of every row of the table (-1 when the row has none).")
+            lines.append(f"const int k{ident}MenuProvisionalOfRow[] = {{")
+            lines.append("    " + ", ".join(str(value) for value in machine["marker_of_row"]))
+            lines.append("};")
+            lines.append("")
+            if machine["machine_markers"]:
+                lines.append("// The markers of the machine that belong to no row of the table.")
+                lines.append(f"const char* const k{ident}MenuMachineProvisional[] = {{")
+                for marker in machine["machine_markers"]:
+                    lines.append("    " + cpp_string(marker) + ",")
+                lines.append("};")
+                lines.append("")
 
     lines.append("// The rows of one table, with the name of the platform resolved.")
     lines.append("std::vector<MacMenuNodeData> make_rows(const MacMenuNodeData* nodes,")
@@ -267,7 +424,45 @@ def render(machines: list[dict], draft_hash: str) -> str:
         lines.append("  return roots;")
         lines.append("}")
         lines.append("")
+        lines.append(f"const std::vector<std::string>& {ident}_menu_origins() {{")
+        lines.append(f"  static const std::vector<std::string> origins(")
+        lines.append(f"      std::begin(k{ident}MenuOrigins), std::end(k{ident}MenuOrigins));")
+        lines.append("  return origins;")
+        lines.append("}")
+        lines.append("")
+        if machine["markers"]:
+            lines.append(f"const std::vector<std::string>& {ident}_menu_provisional_items() {{")
+            lines.append("  static const std::vector<std::string> items(")
+            lines.append(f"      std::begin(k{ident}MenuProvisionalItems),")
+            lines.append(f"      std::end(k{ident}MenuProvisionalItems));")
+            lines.append("  return items;")
+            lines.append("}")
+            lines.append("")
+            if machine["machine_markers"]:
+                lines.append(f"const std::vector<std::string>& {ident}_menu_machine_provisional() {{")
+                lines.append("  static const std::vector<std::string> markers(")
+                lines.append(f"      std::begin(k{ident}MenuMachineProvisional),")
+                lines.append(f"      std::end(k{ident}MenuMachineProvisional));")
+                lines.append("  return markers;")
+                lines.append("}")
+                lines.append("")
+            lines.append(f"const std::vector<int>& {ident}_menu_provisional_of_row() {{")
+            lines.append("  static const std::vector<int> of_row(")
+            lines.append(f"      std::begin(k{ident}MenuProvisionalOfRow),")
+            lines.append(f"      std::end(k{ident}MenuProvisionalOfRow));")
+            lines.append("  return of_row;")
+            lines.append("}")
+            lines.append("")
     lines.append("} // namespace")
+    lines.append("")
+    lines.append("// The machines that have their own registered menu.")
+    lines.append("const std::vector<std::string>& mac_menu_per_machine_machines() {")
+    lines.append("  static const std::vector<std::string> machines = {")
+    for machine in machines:
+        lines.append(f"      {cpp_string(machine['machine'])},")
+    lines.append("  };")
+    lines.append("  return machines;")
+    lines.append("}")
     lines.append("")
     lines.append("bool mac_menu_has_per_machine_dataset(const std::string& machine) {")
     for machine in machines:
@@ -294,6 +489,52 @@ def render(machines: list[dict], draft_hash: str) -> str:
     lines.append("  return mac_menu_root_indices();")
     lines.append("}")
     lines.append("")
+    lines.append("const std::vector<std::string>& mac_menu_origins_per_machine(")
+    lines.append("    const std::string& machine) {")
+    for machine in machines:
+        ident = cpp_ident(machine["machine"])
+        lines.append(f'  if (machine == "{machine["machine"]}") return {ident}_menu_origins();')
+    lines.append("  // Every other machine keeps the shared dataset.")
+    lines.append("  static const std::vector<std::string> none;")
+    lines.append("  return none;")
+    lines.append("}")
+    lines.append("")
+    lines.append("const std::vector<std::string>& mac_menu_provisional_items_per_machine(")
+    lines.append("    const std::string& machine) {")
+    for machine in machines:
+        ident = cpp_ident(machine["machine"])
+        if not machine["markers"]:
+            continue
+        lines.append(
+            f'  if (machine == "{machine["machine"]}") return {ident}_menu_provisional_items();')
+    lines.append("  static const std::vector<std::string> none;")
+    lines.append("  return none;")
+    lines.append("}")
+    lines.append("")
+    lines.append("const std::vector<std::string>& mac_menu_machine_provisional_per_machine(")
+    lines.append("    const std::string& machine) {")
+    for machine in machines:
+        ident = cpp_ident(machine["machine"])
+        if not machine["machine_markers"]:
+            continue
+        lines.append(
+            f'  if (machine == "{machine["machine"]}") return {ident}_menu_machine_provisional();')
+    lines.append("  static const std::vector<std::string> none;")
+    lines.append("  return none;")
+    lines.append("}")
+    lines.append("")
+    lines.append("const std::vector<int>& mac_menu_provisional_of_row_per_machine(")
+    lines.append("    const std::string& machine) {")
+    for machine in machines:
+        ident = cpp_ident(machine["machine"])
+        if not machine["markers"]:
+            continue
+        lines.append(
+            f'  if (machine == "{machine["machine"]}") return {ident}_menu_provisional_of_row();')
+    lines.append("  static const std::vector<int> none;")
+    lines.append("  return none;")
+    lines.append("}")
+    lines.append("")
     lines.append("} // namespace neo::mac")
     lines.append("")
     return "\n".join(lines)
@@ -310,7 +551,8 @@ def build() -> tuple[str, list[dict]]:
         machine = data.get("machine") or path.stem
         if machine != path.stem:
             raise ValueError(f"the machine of {path} is not the name of the file: {machine}")
-        rows, roots = machine_rows(machine, data, known)
+        row_markers = provisional_row_markers(data)
+        rows, roots = machine_rows(machine, data, known, row_markers)
         # The platform layer is appended after the rows of the machine, as
         # the shared table does: the node indices of the machine stay
         # stable and the platform layer is the last top level of the menu.
@@ -340,6 +582,21 @@ def build() -> tuple[str, list[dict]]:
             rows.append(item)
         for index in platform_roots:
             roots.append(index + offset)
+        # The markers of the machine: the data-side judgments the auditor
+        # has not ruled on yet.  They travel with the table of the machine.
+        markers = provisional_markers(data)
+        machine_markers = machine_level_markers(data, markers)
+        marker_of_row: list[int] = []
+        for row in rows:
+            text = row.get("provisional", "")
+            index = -1
+            if text:
+                prefix = f"ambiguous-rc-label: {text} ("
+                for candidate, marker in enumerate(markers):
+                    if marker.startswith(prefix):
+                        index = candidate
+                        break
+            marker_of_row.append(index)
         machines.append(
             {
                 "machine": machine,
@@ -347,6 +604,9 @@ def build() -> tuple[str, list[dict]]:
                 "sha256": sha256(REPO / path),
                 "rows": rows,
                 "roots": roots,
+                "markers": markers,
+                "machine_markers": machine_markers,
+                "marker_of_row": marker_of_row,
             }
         )
     text = render(machines, sha256(REPO / DRAFT))

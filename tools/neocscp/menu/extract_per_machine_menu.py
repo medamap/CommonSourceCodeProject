@@ -1116,6 +1116,46 @@ def diff(generated: dict, registered: dict) -> list[tuple[str, str]]:
 # --------------------------------------------------------------------------
 
 
+def verify_sources(
+    target: str,
+    baseline_dir: pathlib.Path = DATA_DIR,
+    root: pathlib.Path = None,
+) -> list[str]:
+    """The drift of the originals of one target against the registered data.
+
+    The registered data of the target carries the SHA-256 of every original
+    it was extracted from (`src/res/{target}.rc` and
+    `src/Android/menu/{target}.cpp`).  This function compares the recorded
+    digests with the digests of the files on disk and returns one line per
+    difference.  An empty list means the originals are unchanged.
+
+    The comparison is by CONTENT, never by the time of the file: a git
+    checkout or a copy rolls the times back, so a time comparison would
+    report a drift that is not there.
+
+    The `root` is the tree the sources are read from; the default is the
+    tree of the checkout.  A caller that judges a copy of the tree (the
+    BuildBatch freshness stage, or a reproducer that works on a scratch
+    copy) passes its own root.
+    """
+    base = pathlib.Path(root) if root is not None else REPO
+    drift: list[str] = []
+    registered_path = base / baseline_dir / f"{target}.json"
+    if not registered_path.exists():
+        return [f"no registered data: {baseline_dir}/{target}.json"]
+    registered = json.loads(registered_path.read_text(encoding="utf-8"))
+    for name, entry in registered.get("sources", {}).items():
+        if name == "mac_platform_layer":
+            continue
+        path = entry.get("path")
+        if not path or not (base / path).exists():
+            drift.append(f"{name}: the original is gone")
+            continue
+        if sha256(base / path) != entry.get("sha256"):
+            drift.append(f"{name}: {path} changed")
+    return drift
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--machine", action="append", default=[], help="a target to extract")
@@ -1187,16 +1227,7 @@ def main() -> int:
             if registered is None:
                 print(f"{target}: no registered data, nothing to verify")
                 continue
-            drift = []
-            for name, entry in registered.get("sources", {}).items():
-                if name == "mac_platform_layer":
-                    continue
-                path = entry.get("path")
-                if not path or not (REPO / path).exists():
-                    drift.append(f"{name}: the original is gone")
-                    continue
-                if sha256(REPO / path) != entry.get("sha256"):
-                    drift.append(f"{name}: {path} changed")
+            drift = verify_sources(target, pathlib.Path(baseline_dir))
             if drift:
                 failures += 1
                 for line in drift:
