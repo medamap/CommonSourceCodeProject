@@ -1,0 +1,92 @@
+{
+  "build_options": {
+    "device_macros": {
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hc20/hc20": "NEO_MACHINE_DEVICE_HC20_HC20",
+      "hc20/memory": "NEO_MACHINE_DEVICE_HC20_MEMORY",
+      "hd146818p": "NEO_MACHINE_DEVICE_HD146818P",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "mc6800": "NEO_MACHINE_DEVICE_MC6800",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "tf20": "NEO_MACHINE_DEVICE_TF20",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80sio": "NEO_MACHINE_DEVICE_Z80SIO"
+    },
+    "device_set": [
+      "beep",
+      "disk",
+      "event",
+      "hc20/hc20",
+      "hc20/memory",
+      "hd146818p",
+      "i8255",
+      "mc6800",
+      "noise",
+      "tf20",
+      "upd765a",
+      "z80",
+      "z80sio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 25,
+    "defines": [
+      "-D_HC20=1"
+    ],
+    "resource_scripts": [
+      "src/res/hc20.rc"
+    ],
+    "vm_sources": [
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hc20/hc20.cpp",
+      "src/vm/hc20/memory.cpp",
+      "src/vm/hd146818p.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/mc6800.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/tf20.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80sio.cpp"
+    ]
+  },
+  "config_name": "\"hc20\"",
+  "device_name": "\"EPSON HC-20\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "hc20",
+  "output_sha256": {
+    "src/config.cpp": "b4dcc061f77c25fd33dd73165e2d30e4a36b25ac83f1922795e70d4f01df4758",
+    "src/config.h": "76f14fad77d5ad3f2ab971e1aa86786494fa3c6e9fcd89fb5fade4ecaa84471c",
+    "src/machine_devices.h": "3ddd93304d853404546fe3b76227a08ed9378b8a51fdba440100b53b8354b56c"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 108,
+      "kept_lines": 96
+    },
+    "config_source": {
+      "dropped_lines": 280,
+      "kept_lines": 228
+    },
+    "macro_count": 4828
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/hc20.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

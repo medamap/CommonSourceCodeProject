@@ -1,0 +1,77 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "pv1000/joystick": "NEO_MACHINE_DEVICE_PV1000_JOYSTICK",
+      "pv1000/psg": "NEO_MACHINE_DEVICE_PV1000_PSG",
+      "pv1000/pv1000": "NEO_MACHINE_DEVICE_PV1000_PV1000",
+      "pv1000/vdp": "NEO_MACHINE_DEVICE_PV1000_VDP",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "event",
+      "io",
+      "memory",
+      "pv1000/joystick",
+      "pv1000/psg",
+      "pv1000/pv1000",
+      "pv1000/vdp",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 20,
+    "defines": [
+      "-D_PV1000=1"
+    ],
+    "resource_scripts": [
+      "src/res/pv1000.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/pv1000/joystick.cpp",
+      "src/vm/pv1000/psg.cpp",
+      "src/vm/pv1000/pv1000.cpp",
+      "src/vm/pv1000/vdp.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"pv1000\"",
+  "device_name": "\"CASIO PV-1000\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "pv1000",
+  "output_sha256": {
+    "src/config.cpp": "817e6a8db788441c5e60612868c65017a241d2cda6c7c397d17cd34bc767137b",
+    "src/config.h": "385a5d86c40a776587ba70165696e2506be20953fcf7bad345e2e54ea4f7cbd7",
+    "src/machine_devices.h": "ad9457d66a780e76639ae5f329f98b7453d34dd3d439971328687d5ebace0d8a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 116,
+      "kept_lines": 88
+    },
+    "config_source": {
+      "dropped_lines": 307,
+      "kept_lines": 205
+    },
+    "macro_count": 4819
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pv1000.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

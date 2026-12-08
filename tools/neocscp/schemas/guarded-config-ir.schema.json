@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1.0-guarded-config-ir"
+    },
+    "path_bytes_base64": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "source_byte_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "tokens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "directive",
+              "space",
+              "comment",
+              "string",
+              "identifier",
+              "number",
+              "punct"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value_bytes_base64": {
+            "type": "string"
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "path_bytes_base64": {
+                "type": "string"
+              },
+              "blob_oid": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "occurrence": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "raw_bytes_base64": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path_bytes_base64",
+              "blob_oid",
+              "sha256",
+              "byte_start",
+              "byte_end",
+              "line_start",
+              "line_end",
+              "occurrence",
+              "raw_bytes_base64"
+            ],
+            "additionalProperties": false
+          },
+          "prior_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "value_bytes_base64",
+          "condition_ids",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "structural_nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "block",
+              "function",
+              "control",
+              "struct",
+              "statement"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "byte_start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "byte_end": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "byte_start",
+          "byte_end",
+          "parent_id",
+          "condition_ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "condition_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "path_bytes_base64",
+    "source_sha256",
+    "source_byte_count",
+    "tokens",
+    "structural_nodes",
+    "condition_ids"
+  ],
+  "additionalProperties": false
+}

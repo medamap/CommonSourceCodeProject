@@ -1,0 +1,31 @@
+#!/bin/sh
+# The single entry point of the build pipeline of the NeoCSCP macOS apps
+# (TEM-0244; the driver itself is TEM-0234).
+#
+#   NeoCSCP/BuildBatch/build
+#       the whole pipeline, unattended: the generation of every target, the
+#       frontend precheck of every machine, the build of every machine and
+#       the ledgers of the run.
+#
+#   NeoCSCP/BuildBatch/build --platform mac --machine x1turbo
+#   NeoCSCP/BuildBatch/build --platform mac --all
+#   NeoCSCP/BuildBatch/build --platform mac --all --release
+#
+# The repository root is resolved from the location of this script
+# (NeoCSCP/BuildBatch/build -> the checkout three levels up).
+
+set -eu
+
+script_path=$0
+while [ -L "$script_path" ]; do
+    link=$(readlink "$script_path")
+    case $link in
+        /*) script_path=$link ;;
+        *) script_path=$(dirname "$script_path")/$link ;;
+    esac
+done
+script_dir=$(cd "$(dirname "$script_path")" && pwd)
+repo_root=$(cd "$script_dir/../../.." && pwd)
+
+exec "${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); from tools.neocscp.allexecute import main; sys.exit(main(sys.argv[2:]))' \
+    "$repo_root" "$@"

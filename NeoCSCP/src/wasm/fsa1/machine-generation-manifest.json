@@ -1,0 +1,132 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "msx/joystick": "NEO_MACHINE_DEVICE_MSX_JOYSTICK",
+      "msx/kanjirom": "NEO_MACHINE_DEVICE_MSX_KANJIROM",
+      "msx/keyboard": "NEO_MACHINE_DEVICE_MSX_KEYBOARD",
+      "msx/memory_ex": "NEO_MACHINE_DEVICE_MSX_MEMORY_EX",
+      "msx/msx_ex": "NEO_MACHINE_DEVICE_MSX_MSX_EX",
+      "msx/printer": "NEO_MACHINE_DEVICE_MSX_PRINTER",
+      "msx/rtcif": "NEO_MACHINE_DEVICE_MSX_RTCIF",
+      "msx/scc": "NEO_MACHINE_DEVICE_MSX_SCC",
+      "msx/sound_cart": "NEO_MACHINE_DEVICE_MSX_SOUND_CART",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "rp5c01": "NEO_MACHINE_DEVICE_RP5C01",
+      "v9938": "NEO_MACHINE_DEVICE_V9938",
+      "ym2413": "NEO_MACHINE_DEVICE_YM2413",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "datarec",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8255",
+      "io",
+      "msx/joystick",
+      "msx/kanjirom",
+      "msx/keyboard",
+      "msx/memory_ex",
+      "msx/msx_ex",
+      "msx/printer",
+      "msx/rtcif",
+      "msx/scc",
+      "msx/sound_cart",
+      "noise",
+      "not",
+      "pcm1bit",
+      "prnfile",
+      "rp5c01",
+      "v9938",
+      "ym2413",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 38,
+    "defines": [
+      "-D_FSA1=1",
+      "-D_MSX_VDP_MESS=1"
+    ],
+    "resource_scripts": [
+      "src/res/fsa1.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/msx/joystick.cpp",
+      "src/vm/msx/kanjirom.cpp",
+      "src/vm/msx/keyboard.cpp",
+      "src/vm/msx/memory_ex.cpp",
+      "src/vm/msx/msx_ex.cpp",
+      "src/vm/msx/printer.cpp",
+      "src/vm/msx/rtcif.cpp",
+      "src/vm/msx/scc.cpp",
+      "src/vm/msx/sound_cart.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/rp5c01.cpp",
+      "src/vm/v9938.cpp",
+      "src/vm/ym2413.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"fsa1\"",
+  "device_name": "\"Panasonic FS-A1\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "fsa1",
+  "output_sha256": {
+    "src/config.cpp": "a224c053f06c84f744abf111e95f0076cb70f0a7554a8c005959c7415ad9f8a3",
+    "src/config.h": "a221c0cb3a97d8135bc9e6c5f123bbc7e94a0c9ba6025a6b746d472b067c4e16",
+    "src/machine_devices.h": "da193ceae70afc2f2ef98fba94fd21fdf885eca8a474ab7bedcea0e82c337223"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 105,
+      "kept_lines": 99
+    },
+    "config_source": {
+      "dropped_lines": 266,
+      "kept_lines": 245
+    },
+    "macro_count": 4839
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/fsa1.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

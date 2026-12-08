@@ -2,3 +2,6 @@
 	path = oboe
 	url = https://github.com/google/oboe.git
 	branch = tag: 1.8.1
+[submodule "MeOwVERsE"]
+	path = MeOwVERsE
+	url = git@gitlab.com:poppo-farm/MeOwVERsE.git

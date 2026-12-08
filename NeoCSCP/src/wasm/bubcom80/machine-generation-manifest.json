@@ -1,0 +1,113 @@
+{
+  "build_options": {
+    "device_macros": {
+      "bubcom80/bubblecasette": "NEO_MACHINE_DEVICE_BUBCOM80_BUBBLECASETTE",
+      "bubcom80/bubcom80": "NEO_MACHINE_DEVICE_BUBCOM80_BUBCOM80",
+      "bubcom80/cmt": "NEO_MACHINE_DEVICE_BUBCOM80_CMT",
+      "bubcom80/display": "NEO_MACHINE_DEVICE_BUBCOM80_DISPLAY",
+      "bubcom80/floppy": "NEO_MACHINE_DEVICE_BUBCOM80_FLOPPY",
+      "bubcom80/keyboard": "NEO_MACHINE_DEVICE_BUBCOM80_KEYBOARD",
+      "bubcom80/membus": "NEO_MACHINE_DEVICE_BUBCOM80_MEMBUS",
+      "bubcom80/rtc": "NEO_MACHINE_DEVICE_BUBCOM80_RTC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "ls393": "NEO_MACHINE_DEVICE_LS393",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "mc6850": "NEO_MACHINE_DEVICE_MC6850",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC"
+    },
+    "device_set": [
+      "bubcom80/bubblecasette",
+      "bubcom80/bubcom80",
+      "bubcom80/cmt",
+      "bubcom80/display",
+      "bubcom80/floppy",
+      "bubcom80/keyboard",
+      "bubcom80/membus",
+      "bubcom80/rtc",
+      "disk",
+      "event",
+      "io",
+      "ls393",
+      "mb8877",
+      "mc6850",
+      "memory",
+      "noise",
+      "pcm1bit",
+      "prnfile",
+      "z80",
+      "z80ctc"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 32,
+    "defines": [
+      "-D_BUBCOM80=1"
+    ],
+    "resource_scripts": [
+      "src/res/bubcom80.rc"
+    ],
+    "vm_sources": [
+      "src/vm/bubcom80/bubblecasette.cpp",
+      "src/vm/bubcom80/bubcom80.cpp",
+      "src/vm/bubcom80/cmt.cpp",
+      "src/vm/bubcom80/display.cpp",
+      "src/vm/bubcom80/floppy.cpp",
+      "src/vm/bubcom80/keyboard.cpp",
+      "src/vm/bubcom80/membus.cpp",
+      "src/vm/bubcom80/rtc.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ls393.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/mc6850.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp"
+    ]
+  },
+  "config_name": "\"bubcom80\"",
+  "device_name": "\"Systems Formulate BUBCOM80\"",
+  "generated_at": "2026-12-04T23:31:08",
+  "machine": "bubcom80",
+  "output_sha256": {
+    "src/config.cpp": "09607f7ca9274075240fe75ebf16fcfa4548a459b86759acb3fd5227dca60b10",
+    "src/config.h": "da0b629f7fda108d65d6d657aa88a802b8762838842e4187df454ae0c16695bf",
+    "src/machine_devices.h": "940c9a15db9bb14cfc70ca2a31335cbb3f430218a1f949ad7aa907af91588827"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 97,
+      "kept_lines": 107
+    },
+    "config_source": {
+      "dropped_lines": 226,
+      "kept_lines": 282
+    },
+    "macro_count": 4829
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/bubcom80.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -9,6 +9,27 @@
 
 #include "z80ctc.h"
 
+void Z80CTC::initialize()
+{
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata,"registers","Z80 CTC Registers","Z80 CTC","registers","ctc",
+		"canonical_fields/z80ctc-v1",40,1,40,false,RAW_ATOMICITY_READ_ONLY,RAW_WRITE_NONE,"constructed X1 CTC instance");
+	const char* fields[]={"control","slope","count","constant","vector","start","req_intr","in_service"};
+	const int widths[]={1,1,2,2,1,1,1,1};
+	for(int ch=0;ch<4;ch++){int pos=ch*10; for(int i=0;i<8;i++){char name[32]; snprintf(name,sizeof(name),"ch%d.%s",ch,fields[i]); add_raw_field(&metadata,name,(uint16_t)pos,(uint8_t)widths[i],false,widths[i]==1?0xff:0xffff); pos+=widths[i];}}
+	register_raw_region("registers",metadata,0,raw_read);
+}
+
+raw_transfer_status_t Z80CTC::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	Z80CTC* self=(Z80CTC*)owner; uint8_t bytes[40];
+	for(int ch=0;ch<4;ch++){int p=ch*10; bytes[p++]=self->counter[ch].control; bytes[p++]=self->counter[ch].slope?1:0;
+		uint16_t count=(uint16_t)self->counter[ch].count; bytes[p++]=(uint8_t)count; bytes[p++]=(uint8_t)(count>>8);
+		bytes[p++]=(uint8_t)self->counter[ch].constant; bytes[p++]=(uint8_t)(self->counter[ch].constant>>8); bytes[p++]=self->counter[ch].vector;
+		bytes[p++]=self->counter[ch].start?1:0; bytes[p++]=self->counter[ch].req_intr?1:0; bytes[p++]=self->counter[ch].in_service?1:0;}
+	if(size!=0) memcpy(dst,bytes+(size_t)offset,size); return RAW_TRANSFER_OK;
+}
+
 #define EVENT_COUNTER	0
 #define EVENT_TIMER	4
 

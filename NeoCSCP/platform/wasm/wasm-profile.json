@@ -1,0 +1,97 @@
+{
+  "schema": "neocscp-wasm-compile-profile/1",
+  "identity": {
+    "platform": "wasm",
+    "frontend": "gui",
+    "machine": "x1turbo"
+  },
+  "target": {
+    "triple": "wasm32-unknown-unknown",
+    "compiler": "clang",
+    "language": "c++17",
+    "verified_scope": "preprocessing only; no compile/link/wasm ABI/encoding/runtime claim"
+  },
+  "defines": [
+    "-D_X1TURBO=1"
+  ],
+  "undefines": [
+    "-U_USE_AGAR",
+    "-U_USE_QT",
+    "-UUSE_SHARED_DLL",
+    "-U__ANDROID__",
+    "-U_WIN32"
+  ],
+  "include_paths": [
+    "NeoCSCP/platform/wasm/include"
+  ],
+  "product_compile_set": {
+    "note": "the generated config IS a member of the product compile set. There is no exclusion option: the generated config.cpp/config.h are the only place where the initialization, the loading and the saving of the settings exist.",
+    "translation_units": [
+      "NeoCSCP/src/wasm/x1turbo/src/config.cpp"
+    ],
+    "headers": [
+      "NeoCSCP/src/wasm/x1turbo/src/config.h"
+    ],
+    "core_dependencies": [
+      "src/common.h",
+      "src/vm/vm.h",
+      "src/vm/x1/x1.h",
+      "src/vm/vm_template.h",
+      "src/fileio.h"
+    ],
+    "core_dependencies_note": "these are the core headers the generated config reaches through relative includes; they are read only, never modified"
+  },
+  "include_closure": {
+    "closed_profile": "tools/neocscp/closed_profile.py (wasm/gui/x1turbo)",
+    "core_files": 7,
+    "external_macro_providers_of_the_closed_profile": 29,
+    "external_headers_reached_on_the_wasm_path": [
+      "assert.h",
+      "cmath",
+      "errno.h",
+      "math.h",
+      "stdarg.h",
+      "stdint.h",
+      "stdio.h",
+      "stdlib.h",
+      "string.h",
+      "typeinfo",
+      "unistd.h",
+      "sys/stat.h"
+    ],
+    "wasm32_missing_headers_on_the_wasm_path": [
+      "io.h"
+    ]
+  },
+  "wasm_compatibility_headers": {
+    "NeoCSCP/platform/wasm/include/io.h": {
+      "resolves": "src/common.h:113 #include <io.h>",
+      "reason": "<io.h> is a Microsoft CRT header. wasm32 (wasi-libc / emscripten) does not have it, and the core includes it unconditionally except on Android.",
+      "usage_in_the_core": "none of the symbols of <io.h> is used anywhere in the core; the header is included but nothing of it is referenced",
+      "scope": "this directory is on the include path of the wasm build only, so it never shadows a real <io.h> of another platform"
+    }
+  },
+  "pending_core_changes": [
+    {
+      "classification": "(b)",
+      "applied": false,
+      "file": "src/common.h",
+      "line": 112,
+      "proposal": "#if !defined(__ANDROID__) && !defined(__wasm__)",
+      "diff": "datastore/m5/TEM-0099/worker/b-diff-proposal.patch",
+      "decision": "auditor and boss; not applied by this ticket"
+    }
+  ],
+  "evidence": {
+    "audit_table": "datastore/m5/TEM-0099/worker/audit-includes.md",
+    "classification_table": "datastore/m5/TEM-0099/worker/classification.md",
+    "common_h_branch_analysis": "datastore/m5/TEM-0099/worker/common-h-branches.md",
+    "verification_log": "datastore/m5/TEM-0099/worker/verification-log.md",
+    "reproduce": "datastore/m5/TEM-0099/worker/reproduce.sh"
+  },
+  "limits": [
+    "preprocessing only: the real wasm build needs an emscripten/wasi sysroot, and this ticket does not certify compile, link, wasm ABI, character encoding or runtime",
+    "the closed profile replaces every external include with a preprocessing-neutral stub; it cannot prove that a host header exists, only that the include graph is the expected one",
+    "the generated config is verified to be the ordered-expanded-token-exact derivative of src/config.cpp and src/config.h of the core (token digests of the recorded closed profile)"
+  ]
+}

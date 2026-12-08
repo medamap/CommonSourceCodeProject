@@ -1,0 +1,8 @@
+{"request_id":"boot-ipl","command":"observe.memory","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":"device=z80_0 target=ipl.page0 offset=0 length=64 stem=boot_ipl64"}
+{"request_id":"boot-reset","command":"control.reset","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":""}
+{"request_id":"shot-0","command":"observe.screenshot","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":"scale=1.0 stem=boot_0"}
+{"request_id":"shot-1","command":"observe.screenshot","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":"scale=1.0 stem=boot_1"}
+{"request_id":"shot-2","command":"observe.screenshot","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":"scale=1.0 stem=boot_2"}
+{"request_id":"shot-3","command":"observe.screenshot","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":"scale=1.0 stem=boot_3"}
+{"request_id":"shot-4","command":"observe.screenshot","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":"scale=1.0 stem=boot_4"}
+{"request_id":"shot-5","command":"observe.screenshot","sequence":0,"frame_index":0,"virtual_time_us":0,"generation":0,"is_reply":false,"status":"ok","status_detail":"","payload":"scale=1.0 stem=boot_5"}

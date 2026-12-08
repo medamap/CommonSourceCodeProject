@@ -1,0 +1,11 @@
+{
+  "machine": "x1turbo",
+  "frames_stepped": 98,
+  "screenshot_polls": 6,
+  "screenshot_sha256": ["11d00c7396c72df05ef358001c347519702327047690f179c92602bf809da04b", "11d00c7396c72df05ef358001c347519702327047690f179c92602bf809da04b", "11d00c7396c72df05ef358001c347519702327047690f179c92602bf809da04b", "11d00c7396c72df05ef358001c347519702327047690f179c92602bf809da04b", "4a96b2c0bd257ee47e7ab99a8bd212c3adea036b9e5a9a3426317e8185e952b0", "4a96b2c0bd257ee47e7ab99a8bd212c3adea036b9e5a9a3426317e8185e952b0"],
+  "memory_generation_after_reset": 2,
+  "screen_came_alive": true,
+  "boot_screen_settled": true,
+  "checks_passed": 15,
+  "checks_failed": 0
+}

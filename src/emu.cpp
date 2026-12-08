@@ -4,10 +4,6 @@
 	Author : Takeda.Toshiya
 	Date   : 2006.08.18 -
 
- 	[for Android]
-	Modify : @shikarunochi
-	Date   : 2020.06.01-
-
 	[ win32 emulation i/f ]
 */
 
@@ -78,11 +74,12 @@ EMU::EMU()
 #if defined(__ANDROID__)
 	LOGI("sound Frequency %d: rate %d: samples %d ",config.sound_frequency,sound_rate,sound_samples);
 #endif
+	
 #ifdef USE_CPU_TYPE
 	cpu_type = config.cpu_type;
 #endif
-#ifdef USE_DIPSWITCH
-	dipswitch = config.dipswitch;
+#ifdef USE_OPTION_SWITCH
+	option_switch = config.option_switch;
 #endif
 #ifdef USE_SOUND_TYPE
 	sound_type = config.sound_type;
@@ -187,6 +184,11 @@ int EMU::get_host_cpus()
 // drive machine
 // ----------------------------------------------------------------------------
 
+const _TCHAR *EMU::device_name()
+{
+	return vm->device_name();
+}
+
 double EMU::get_frame_rate()
 {
 	return vm->get_frame_rate();
@@ -289,9 +291,9 @@ void EMU::reset()
 	reinitialize |= (cpu_type != config.cpu_type);
 	cpu_type = config.cpu_type;
 #endif
-#ifdef USE_DIPSWITCH
-	reinitialize |= (dipswitch != config.dipswitch);
-	dipswitch = config.dipswitch;
+#ifdef USE_OPTION_SWITCH
+	reinitialize |= (option_switch != config.option_switch);
+	option_switch = config.option_switch;
 #endif
 #ifdef USE_SOUND_TYPE
 	reinitialize |= (sound_type != config.sound_type);
@@ -402,6 +404,63 @@ void EMU::force_unlock_vm()
 bool EMU::is_vm_locked()
 {
 	return osd->is_vm_locked();
+}
+
+uint64_t EMU::raw_catalog_generation() const
+{
+	return vm != NULL ? vm->get_raw_catalog_generation() : 0;
+}
+
+raw_transfer_status_t EMU::raw_catalog_slot_count(uint64_t generation, uint32_t* count) const
+{
+	return vm != NULL ? vm->get_raw_slot_count(generation, count) : RAW_TRANSFER_INTERNAL_ERROR;
+}
+
+raw_transfer_status_t EMU::raw_catalog_metadata(uint64_t generation, uint32_t slot_index, raw_region_metadata_t* out) const
+{
+	return vm != NULL ? vm->get_raw_header(generation, slot_index, out) : RAW_TRANSFER_INTERNAL_ERROR;
+}
+
+raw_transfer_result_t EMU::raw_catalog_copy_out(uint64_t generation, const char* slot_id, uint64_t offset, uint8_t* destination, size_t requested, size_t capacity)
+{
+	return vm != NULL ? vm->copy_raw_out(generation, slot_id, offset, destination, requested, capacity) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+}
+
+raw_transfer_result_t EMU::raw_catalog_copy_in(uint64_t generation, const char* slot_id, uint64_t offset, const uint8_t* source, size_t requested, const raw_write_options_t& options)
+{
+	return vm != NULL ? vm->copy_raw_in(generation, slot_id, offset, source, requested, options) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+}
+
+// TEM-0224 direct access mode. Unsupported / no guarantee. The mode is
+// disabled by default and is reachable only through an explicit opt-in.
+void EMU::raw_catalog_set_direct_access(bool enabled)
+{
+	if(vm != NULL) vm->set_raw_direct_access(enabled);
+}
+
+bool EMU::raw_catalog_direct_access_enabled() const
+{
+	return vm != NULL ? vm->get_raw_direct_access() : false;
+}
+
+raw_transfer_status_t EMU::raw_catalog_direct_acquire(uint64_t generation, const char* slot_id, raw_direct_handle_t* out) const
+{
+	return vm != NULL ? vm->acquire_raw_direct_view(generation, slot_id, out) : RAW_TRANSFER_INTERNAL_ERROR;
+}
+
+bool EMU::raw_catalog_direct_valid(const raw_direct_handle_t& handle) const
+{
+	return vm != NULL ? vm->raw_direct_view_valid(handle) : false;
+}
+
+raw_transfer_result_t EMU::raw_catalog_direct_read(const raw_direct_handle_t& handle, uint64_t offset, uint8_t* destination, size_t requested) const
+{
+	return vm != NULL ? vm->raw_direct_read(handle, offset, destination, requested) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
+}
+
+raw_transfer_result_t EMU::raw_catalog_direct_write(const raw_direct_handle_t& handle, uint64_t offset, const uint8_t* source, size_t requested) const
+{
+	return vm != NULL ? vm->raw_direct_write(handle, offset, source, requested) : raw_transfer_result_t(RAW_TRANSFER_INTERNAL_ERROR);
 }
 
 // ----------------------------------------------------------------------------
@@ -1944,7 +2003,7 @@ void EMU::out_debug_log(const _TCHAR* format, ...)
 #else
 	if(debug_log) {
 		_ftprintf(debug_log, _T("%s"), buffer);
-		static int size = 0;
+		static size_t size = 0;
 		if((size += _tcslen(buffer)) > 0x8000000) { // 128MB
 			fclose(debug_log);
 			debug_log = _tfopen(create_date_file_path(_T("log")), _T("w"));
@@ -1971,7 +2030,7 @@ void EMU::force_out_debug_log(const _TCHAR* format, ...)
 #else
 	if(debug_log) {
 		_ftprintf(debug_log, _T("%s"), buffer);
-		static int size = 0;
+		static size_t size = 0;
 		if((size += _tcslen(buffer)) > 0x8000000) { // 128MB
 			fclose(debug_log);
 			debug_log = _tfopen(create_date_file_path(_T("log")), _T("w"));
@@ -2273,7 +2332,7 @@ void EMU::open_cart(int drv, const _TCHAR* file_path)
 		bool v = osd->now_record_video;
 		stop_record_sound();
 		stop_record_video();
-#if !defined(___ANDROID__)
+#if !defined(__ANDROID__)
 		if(s) osd->start_record_sound();
 		if(v) osd->start_record_video(-1);
 #endif
@@ -2648,6 +2707,15 @@ void EMU::close_hard_disk(int drv)
 	}
 }
 
+bool EMU::is_hard_disk_connected(int drv)
+{
+	if(drv < USE_HARD_DISK) {
+		return vm->is_hard_disk_connected(drv);
+	} else {
+		return false;
+	}
+}
+
 bool EMU::is_hard_disk_inserted(int drv)
 {
 	if(drv < USE_HARD_DISK) {
@@ -2853,6 +2921,15 @@ void EMU::close_compact_disc(int drv)
 	}
 }
 
+bool EMU::is_compact_disc_connected(int drv)
+{
+	if(drv < USE_COMPACT_DISC) {
+		return vm->is_compact_disc_connected(drv);
+	} else {
+		return false;
+	}
+}
+
 bool EMU::is_compact_disc_inserted(int drv)
 {
 	if(drv < USE_COMPACT_DISC) {
@@ -3055,7 +3132,7 @@ void EMU::free_sound_file(int id, int16_t **data)
 // ----------------------------------------------------------------------------
 
 #ifdef USE_STATE
-#define STATE_VERSION	2
+#define STATE_VERSION	3
 
 void EMU::save_state(const _TCHAR* file_path)
 {
@@ -3180,9 +3257,9 @@ bool EMU::load_state_tmp(const _TCHAR* file_path)
 				reinitialize |= (cpu_type != config.cpu_type);
 				cpu_type = config.cpu_type;
 #endif
-#ifdef USE_DIPSWITCH
-				reinitialize |= (dipswitch != config.dipswitch);
-				dipswitch = config.dipswitch;
+#ifdef USE_OPTION_SWITCH
+				reinitialize |= (option_switch != config.option_switch);
+				option_switch = config.option_switch;
 #endif
 #ifdef USE_SOUND_TYPE
 				reinitialize |= (sound_type != config.sound_type);

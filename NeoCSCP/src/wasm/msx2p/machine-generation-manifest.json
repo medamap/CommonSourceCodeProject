@@ -1,0 +1,135 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "msx/joystick": "NEO_MACHINE_DEVICE_MSX_JOYSTICK",
+      "msx/kanjirom": "NEO_MACHINE_DEVICE_MSX_KANJIROM",
+      "msx/keyboard": "NEO_MACHINE_DEVICE_MSX_KEYBOARD",
+      "msx/memory_ex": "NEO_MACHINE_DEVICE_MSX_MEMORY_EX",
+      "msx/msx_ex": "NEO_MACHINE_DEVICE_MSX_MSX_EX",
+      "msx/printer": "NEO_MACHINE_DEVICE_MSX_PRINTER",
+      "msx/rtcif": "NEO_MACHINE_DEVICE_MSX_RTCIF",
+      "msx/scc": "NEO_MACHINE_DEVICE_MSX_SCC",
+      "msx/sound_cart": "NEO_MACHINE_DEVICE_MSX_SOUND_CART",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "rp5c01": "NEO_MACHINE_DEVICE_RP5C01",
+      "v9938": "NEO_MACHINE_DEVICE_V9938",
+      "ym2413": "NEO_MACHINE_DEVICE_YM2413",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "datarec",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8255",
+      "io",
+      "msx/joystick",
+      "msx/kanjirom",
+      "msx/keyboard",
+      "msx/memory_ex",
+      "msx/msx_ex",
+      "msx/printer",
+      "msx/rtcif",
+      "msx/scc",
+      "msx/sound_cart",
+      "noise",
+      "not",
+      "pcm1bit",
+      "prnfile",
+      "rp5c01",
+      "v9938",
+      "ym2413",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 39,
+    "defines": [
+      "-D_MSX2P=1",
+      "-D_MSX_VDP_MESS=1"
+    ],
+    "resource_scripts": [
+      "src/res/msx2p.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/msx/joystick.cpp",
+      "src/vm/msx/kanjirom.cpp",
+      "src/vm/msx/keyboard.cpp",
+      "src/vm/msx/memory_ex.cpp",
+      "src/vm/msx/msx_ex.cpp",
+      "src/vm/msx/printer.cpp",
+      "src/vm/msx/rtcif.cpp",
+      "src/vm/msx/scc.cpp",
+      "src/vm/msx/sound_cart.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/rp5c01.cpp",
+      "src/vm/v9938.cpp",
+      "src/vm/ym2413.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"msx2p\"",
+  "device_name": "\"ASCII MSX2+\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "msx2p",
+  "output_sha256": {
+    "src/config.cpp": "f150f85d407dce698d8448280f1434c1e837c4fdbbb208e032cad6109b1c7fea",
+    "src/config.h": "df553d4a30db7045d6c5b4f24d48022be0bcc038722f80766ab98a6f9e1b343d",
+    "src/machine_devices.h": "c2a0d5c6dfd153a4390c26598563d39015bb5a54a108078271a0371390e59830"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 100,
+      "kept_lines": 104
+    },
+    "config_source": {
+      "dropped_lines": 233,
+      "kept_lines": 275
+    },
+    "macro_count": 4845
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/msx2p.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

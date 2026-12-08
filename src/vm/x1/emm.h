@@ -17,13 +17,23 @@
 #include "../../emu.h"
 #include "../device.h"
 
+#if 0
+// 320KB
 #define EMM_BUFFER_SIZE	0x50000
+#else
+// 16MB
+#define EMM_BUFFER_SIZE	0x1000000
+#endif
 
 class EMM : public DEVICE
 {
 private:
-	uint8_t data_buffer[EMM_BUFFER_SIZE];
+	uint8_t *data_buffer;
 	uint32_t data_addr;
+	bool modified;
+	static raw_transfer_status_t raw_read(void* owner, uint32_t cookie, uint64_t offset, uint8_t* dst, size_t size);
+	static raw_transfer_status_t raw_validate(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size);
+	static raw_transfer_status_t raw_write(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed);
 	
 public:
 	EMM(VM_TEMPLATE* parent_vm, EMU* parent_emu) : DEVICE(parent_vm, parent_emu)
@@ -34,6 +44,7 @@ public:
 	
 	// common functions
 	void initialize();
+	void release();
 	void reset();
 	void write_io8(uint32_t addr, uint32_t data);
 	uint32_t read_io8(uint32_t addr);

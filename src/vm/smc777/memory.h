@@ -173,9 +173,6 @@ private:
 	void initialize_key();
 	void update_key();
 	
-	// joystick
-	uint8_t js2_out;
-
 	// display
 	uint8_t gcw;
 	bool vsup;

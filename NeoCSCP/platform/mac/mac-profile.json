@@ -1,0 +1,72 @@
+{
+  "schema": "neocscp-mac-compile-profile/1",
+  "identity": {
+    "platform": "mac",
+    "frontend": "gui",
+    "machine": "x1turbo"
+  },
+  "target": {
+    "compiler": "clang++",
+    "language": "c++17",
+    "verified_scope": "full compile, link, symbol hygiene, and runtime {machine}.ini round-trip on macOS"
+  },
+  "defines": [
+    "-D_X1TURBO=1",
+    "-D_ftprintf=fprintf",
+    "-DNEO_MAC_GENERATED_CONFIG=1"
+  ],
+  "undefines": [
+    "-U_USE_AGAR",
+    "-U_USE_QT",
+    "-UUSE_SHARED_DLL",
+    "-U__ANDROID__",
+    "-U_WIN32"
+  ],
+  "include_paths": [
+    "NeoCSCP/src/wasm/x1turbo/src",
+    "src",
+    "NeoCSCP/platform/mac/compat/include"
+  ],
+  "force_includes": [
+    "NeoCSCP/platform/mac/compat/include/neo_mac_core_osd.h",
+    "NeoCSCP/platform/mac/compat/include/neo_mac_core_config.h"
+  ],
+  "product_compile_set": {
+    "note": "The M4 persistent-pipeline generated config IS the sole config translation unit and header in the Mac x1turbo build. src/config.cpp is excluded from compilation and linking, and src/config.h is bypassed via _CONFIG_H_ defined by NeoCSCP/src/wasm/x1turbo/src/config.h.",
+    "translation_units": [
+      "NeoCSCP/src/wasm/x1turbo/src/config.cpp"
+    ],
+    "headers": [
+      "NeoCSCP/src/wasm/x1turbo/src/config.h"
+    ],
+    "excluded_legacy_core_config": [
+      "src/config.cpp",
+      "src/config.h"
+    ],
+    "m4_generated_sha256": {
+      "NeoCSCP/src/wasm/x1turbo/src/config.cpp": "eb07e7993c2e4d04484a9d66a6786e6c3cde2ea84e01b4072851061b5e52d563",
+      "NeoCSCP/src/wasm/x1turbo/src/config.h": "2adf9d2b2e3457f92dcf4d5616c633373c735017a50f342c92e3dd5580f1659c"
+    },
+    "generated_manifest": "NeoCSCP/src/wasm/x1turbo/generation-manifest.json"
+  },
+  "mac_compatibility_headers": {
+    "NeoCSCP/platform/mac/compat/include/neo_mac_core_config.h": {
+      "includes": "NeoCSCP/src/wasm/x1turbo/src/config.h",
+      "defines": [
+        "_CONFIG_H_",
+        "NEO_MAC_USING_GENERATED_CONFIG"
+      ],
+      "reason": "Defines _CONFIG_H_ and config_t from the M4 generated header before src/emu.h reaches #include \"config.h\", avoiding any modification to protected core src/."
+    }
+  },
+  "config_ownership": {
+    "core_machine_config": "NeoCSCP/src/wasm/x1turbo/src/config.cpp (load_config / save_config / initialize_config / process_config_state via src/common.cpp MyGetPrivateProfile*/MyWritePrivateProfile*)",
+    "mac_frontend_gui_extension": "NeoCSCP/platform/mac/mac_menu_config.cpp (11 frontend-only GUI keys merged into {machine}.ini without touching core keys or requiring core fields)",
+    "mac_shell_config": "NeoCSCP/platform/mac/mac_config.cpp ([mac] section only)"
+  },
+  "core_modification_verdict": {
+    "core_edits_required": false,
+    "preprocessor_branches_required": false,
+    "basis": "Core (src/*.cpp|h, src/vm/**) reads only fields already present in NeoCSCP/src/wasm/x1turbo/src/config.h; zero frontend-only fields are referenced by protected core."
+  }
+}

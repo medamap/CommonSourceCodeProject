@@ -326,6 +326,7 @@ void emuwrap::emuSendAudio(float data[], int sz, int ch)
 	{
 		if (size < sz) break;
 		data[i] = m_wavtbl[buf[i]];
+
 	}
 }
 

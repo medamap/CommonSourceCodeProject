@@ -1,0 +1,125 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "multi8/cmt": "NEO_MACHINE_DEVICE_MULTI8_CMT",
+      "multi8/display": "NEO_MACHINE_DEVICE_MULTI8_DISPLAY",
+      "multi8/floppy": "NEO_MACHINE_DEVICE_MULTI8_FLOPPY",
+      "multi8/kanji": "NEO_MACHINE_DEVICE_MULTI8_KANJI",
+      "multi8/keyboard": "NEO_MACHINE_DEVICE_MULTI8_KEYBOARD",
+      "multi8/memory": "NEO_MACHINE_DEVICE_MULTI8_MEMORY",
+      "multi8/multi8": "NEO_MACHINE_DEVICE_MULTI8_MULTI8",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "beep",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "hd46505",
+      "i8251",
+      "i8253",
+      "i8255",
+      "i8259",
+      "io",
+      "multi8/cmt",
+      "multi8/display",
+      "multi8/floppy",
+      "multi8/kanji",
+      "multi8/keyboard",
+      "multi8/memory",
+      "multi8/multi8",
+      "noise",
+      "upd765a",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 36,
+    "defines": [
+      "-D_MULTI8=1"
+    ],
+    "resource_scripts": [
+      "src/res/multi8.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/multi8/cmt.cpp",
+      "src/vm/multi8/display.cpp",
+      "src/vm/multi8/floppy.cpp",
+      "src/vm/multi8/kanji.cpp",
+      "src/vm/multi8/keyboard.cpp",
+      "src/vm/multi8/memory.cpp",
+      "src/vm/multi8/multi8.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"multi8\"",
+  "device_name": "\"MITSUBISHI Electric MULTI 8\"",
+  "generated_at": "2026-12-04T23:31:12",
+  "machine": "multi8",
+  "output_sha256": {
+    "src/config.cpp": "f50d4cadf29583b9d7cb76f26c4685f8611a87cd65c74fc9c07197e4a0e0be6e",
+    "src/config.h": "b1b1452bd250c825f48d4b3e72bedd64a61d5d24e17ca28b0ff91fbb892162b9",
+    "src/machine_devices.h": "77f76c0fb2e1c83ba3d710cd13d141d2c2ebc8a75128487489bb7f88b8689d29"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 106,
+      "kept_lines": 98
+    },
+    "config_source": {
+      "dropped_lines": 277,
+      "kept_lines": 231
+    },
+    "macro_count": 4830
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/multi8.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

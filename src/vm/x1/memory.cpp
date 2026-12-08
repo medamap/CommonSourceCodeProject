@@ -47,6 +47,47 @@ void MEMORY::initialize()
 		memcpy(rom + ofs, rom, 0x1000);
 	}
 #endif
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata, "main_ram", "Main RAM", "Memory Bus", "ram", "main_memory",
+		"raw_bytes", sizeof(ram), 1, sizeof(ram), true, RAW_ATOMICITY_RANGE, RAW_WRITE_STORAGE, "always for X1 family");
+	register_raw_region("main_ram", metadata, 0, raw_read, raw_validate, raw_write, ram);
+	init_raw_region_metadata(&metadata, "ipl_rom", "IPL ROM", "Memory Bus", "rom", "firmware",
+		"raw_bytes", sizeof(rom), 1, sizeof(rom), false, RAW_ATOMICITY_READ_ONLY, RAW_WRITE_NONE, "always for X1 family");
+	register_raw_region("ipl_rom", metadata, 1, raw_read, NULL, NULL, rom);
+#ifdef _X1TURBO_FEATURE
+	init_raw_region_metadata(&metadata, "extra_ram", "Extra RAM", "Memory Bus", "ram", "bank_memory",
+		"raw_bytes", 0x80000, 1, 0x80000, true, RAW_ATOMICITY_RANGE, RAW_WRITE_STORAGE, "X1turbo and X1turboZ only; reachable 16 banks");
+	register_raw_region("extra_ram", metadata, 2, raw_read, raw_validate, raw_write, extram);
+#endif
+}
+
+raw_transfer_status_t MEMORY::raw_read(void* owner, uint32_t cookie, uint64_t offset, uint8_t* dst, size_t size)
+{
+	MEMORY* self = (MEMORY*)owner;
+	const uint8_t* source = cookie == 0 ? self->ram : self->rom;
+#ifdef _X1TURBO_FEATURE
+	if(cookie == 2) source = self->extram;
+#endif
+	if(size != 0) memcpy(dst, source + (size_t)offset, size);
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t MEMORY::raw_validate(void*, uint32_t, uint64_t, const uint8_t*, size_t)
+{
+	return RAW_TRANSFER_OK;
+}
+
+raw_transfer_status_t MEMORY::raw_write(void* owner, uint32_t cookie, uint64_t offset, const uint8_t* src, size_t size, uint64_t* changed)
+{
+	MEMORY* self = (MEMORY*)owner;
+	uint8_t* target = self->ram;
+#ifdef _X1TURBO_FEATURE
+	if(cookie == 2) target = self->extram;
+#endif
+	*changed = 0;
+	for(size_t i = 0; i < size; i++) if(target[(size_t)offset + i] != src[i]) (*changed)++;
+	if(size != 0) memcpy(target + (size_t)offset, src, size);
+	return RAW_TRANSFER_OK;
 }
 
 void MEMORY::reset()

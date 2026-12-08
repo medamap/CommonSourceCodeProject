@@ -1,0 +1,86 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "smc777/memory": "NEO_MACHINE_DEVICE_SMC777_MEMORY",
+      "smc777/smc777": "NEO_MACHINE_DEVICE_SMC777_SMC777",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "datarec",
+      "disk",
+      "event",
+      "hd46505",
+      "mb8877",
+      "noise",
+      "pcm1bit",
+      "smc777/memory",
+      "smc777/smc777",
+      "sn76489an",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 23,
+    "defines": [
+      "-D_SMC777=1"
+    ],
+    "resource_scripts": [
+      "src/res/smc777.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/smc777/memory.cpp",
+      "src/vm/smc777/smc777.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"smc777\"",
+  "device_name": "\"SONY SMC-777\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "smc777",
+  "output_sha256": {
+    "src/config.cpp": "0a3918028724c46bed8a64195ddd90253c596bc965e9006e29604fc708f437fb",
+    "src/config.h": "807d9c0ff117e988ded37571227ccf234c052ae127920294c3b4eb3651afb23d",
+    "src/machine_devices.h": "c2cd72aa9342f9f7d22c4882df52febeb0088703c3f642d3cf3869f5aa3a5e10"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 101,
+      "kept_lines": 103
+    },
+    "config_source": {
+      "dropped_lines": 242,
+      "kept_lines": 266
+    },
+    "macro_count": 4834
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/smc777.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

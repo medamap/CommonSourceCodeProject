@@ -1,0 +1,71 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "mc6800": "NEO_MACHINE_DEVICE_MC6800",
+      "mc6847": "NEO_MACHINE_DEVICE_MC6847",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "tvboy/memory": "NEO_MACHINE_DEVICE_TVBOY_MEMORY",
+      "tvboy/tvboy": "NEO_MACHINE_DEVICE_TVBOY_TVBOY"
+    },
+    "device_set": [
+      "event",
+      "mc6800",
+      "mc6847",
+      "pcm1bit",
+      "tvboy/memory",
+      "tvboy/tvboy"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 18,
+    "defines": [
+      "-D_TVBOY=1"
+    ],
+    "resource_scripts": [
+      "src/res/tvboy.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/mc6800.cpp",
+      "src/vm/mc6847.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/tvboy/memory.cpp",
+      "src/vm/tvboy/tvboy.cpp"
+    ]
+  },
+  "config_name": "\"tvboy\"",
+  "device_name": "\"GAKKEN TV BOY\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "tvboy",
+  "output_sha256": {
+    "src/config.cpp": "81ca41b3cbc53369f5b9cf3e9180bb661567a2c2dcc57afb9169ef4fba774c66",
+    "src/config.h": "785b1e829185be7fb43a03b7a21dc72b93949de8967a1a8a4219010c7a48fdba",
+    "src/machine_devices.h": "d97fb9ca27627a861eca7373f7d30b8aa74422a8b1ba897b38a89d7b892f392e"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 121,
+      "kept_lines": 83
+    },
+    "config_source": {
+      "dropped_lines": 342,
+      "kept_lines": 170
+    },
+    "macro_count": 4817
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/tvboy.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

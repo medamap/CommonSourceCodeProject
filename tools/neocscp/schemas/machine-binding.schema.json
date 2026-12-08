@@ -1,0 +1,139 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.1.0-machine-binding"
+    },
+    "identity": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string"
+        },
+        "frontend": {
+          "enum": [
+            "gui",
+            "headless"
+          ]
+        },
+        "machine": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "frontend",
+        "machine"
+      ],
+      "additionalProperties": false
+    },
+    "identity_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_manifest_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "literal_build_anchors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "declaration_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dispatch_id": {
+            "type": "string"
+          },
+          "header_path_bytes_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolution": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "declaration_ids",
+          "dispatch_id",
+          "header_path_bytes_base64",
+          "resolution"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "name_definitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "enum": [
+              "DEVICE_NAME",
+              "CONFIG_NAME"
+            ]
+          },
+          "record_id": {
+            "type": "string"
+          },
+          "expression_bytes_base64": {
+            "type": "string"
+          },
+          "condition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "symbol",
+          "record_id",
+          "expression_bytes_base64",
+          "condition_ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "resolution_status": {
+      "const": "dispatch-observed-profile-unresolved"
+    },
+    "effective_platform_flags_adopted": {
+      "const": []
+    }
+  },
+  "required": [
+    "schema_version",
+    "identity",
+    "identity_digest",
+    "source_manifest_digest",
+    "literal_build_anchors",
+    "bindings",
+    "name_definitions",
+    "resolution_status",
+    "effective_platform_flags_adopted"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:neocscp:machine-binding:0.1.0"
+}

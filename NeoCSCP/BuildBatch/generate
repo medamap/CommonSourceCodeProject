@@ -1,0 +1,29 @@
+#!/bin/sh
+# Generation driver of the NeoCSCP macOS artifacts (TEM-0238, pass 1).
+#
+#   NeoCSCP/BuildBatch/generate
+#   NeoCSCP/BuildBatch/generate --machine msx1 --machine x1turbo
+#
+# The generation writes the artifacts of every machine into
+# NeoCSCP/src/wasm/{machine}/ and the incremental ledger of the run into
+# MewMew/Staging/TEM-0238/evidence/ (pass1-ledger.jsonl, pass1-ledger.txt,
+# pass1-summary.json).
+#
+# The repository root is resolved from the location of this script
+# (NeoCSCP/BuildBatch/generate -> the checkout two levels up).
+
+set -eu
+
+script_path=$0
+while [ -L "$script_path" ]; do
+    link=$(readlink "$script_path")
+    case $link in
+        /*) script_path=$link ;;
+        *) script_path=$(dirname "$script_path")/$link ;;
+    esac
+done
+script_dir=$(cd "$(dirname "$script_path")" && pwd)
+repo_root=$(cd "$script_dir/../.." && pwd)
+
+exec "${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); from tools.neocscp.machine_generation import main; sys.exit(main(sys.argv[2:]))' \
+    "$repo_root" --root "$repo_root" "$@"

@@ -1,0 +1,138 @@
+{
+  "build_options": {
+    "device_macros": {
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmr30/cmos": "NEO_MACHINE_DEVICE_FMR30_CMOS",
+      "fmr30/floppy": "NEO_MACHINE_DEVICE_FMR30_FLOPPY",
+      "fmr30/fmr30": "NEO_MACHINE_DEVICE_FMR30_FMR30",
+      "fmr30/keyboard": "NEO_MACHINE_DEVICE_FMR30_KEYBOARD",
+      "fmr30/membus": "NEO_MACHINE_DEVICE_FMR30_MEMBUS",
+      "fmr30/rtc": "NEO_MACHINE_DEVICE_FMR30_RTC",
+      "fmr30/scsi": "NEO_MACHINE_DEVICE_FMR30_SCSI",
+      "fmr30/serial": "NEO_MACHINE_DEVICE_FMR30_SERIAL",
+      "fmr30/system": "NEO_MACHINE_DEVICE_FMR30_SYSTEM",
+      "fmr30/timer": "NEO_MACHINE_DEVICE_FMR30_TIMER",
+      "fmr50/bios": "NEO_MACHINE_DEVICE_FMR50_BIOS",
+      "harddisk": "NEO_MACHINE_DEVICE_HARDDISK",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8237": "NEO_MACHINE_DEVICE_I8237",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "scsi_dev": "NEO_MACHINE_DEVICE_SCSI_DEV",
+      "scsi_hdd": "NEO_MACHINE_DEVICE_SCSI_HDD",
+      "scsi_host": "NEO_MACHINE_DEVICE_SCSI_HOST",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN"
+    },
+    "device_set": [
+      "disk",
+      "event",
+      "fmr30/cmos",
+      "fmr30/floppy",
+      "fmr30/fmr30",
+      "fmr30/keyboard",
+      "fmr30/membus",
+      "fmr30/rtc",
+      "fmr30/scsi",
+      "fmr30/serial",
+      "fmr30/system",
+      "fmr30/timer",
+      "fmr50/bios",
+      "harddisk",
+      "i386_dasm",
+      "i8237",
+      "i8251",
+      "i8253",
+      "i8259",
+      "i86",
+      "io",
+      "mb8877",
+      "memory",
+      "noise",
+      "scsi_dev",
+      "scsi_hdd",
+      "scsi_host",
+      "sn76489an"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 40,
+    "defines": [
+      "-D_FMR30=1",
+      "-DHAS_I86=1"
+    ],
+    "resource_scripts": [
+      "src/res/fmr30.rc"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmr30/cmos.cpp",
+      "src/vm/fmr30/floppy.cpp",
+      "src/vm/fmr30/fmr30.cpp",
+      "src/vm/fmr30/keyboard.cpp",
+      "src/vm/fmr30/membus.cpp",
+      "src/vm/fmr30/rtc.cpp",
+      "src/vm/fmr30/scsi.cpp",
+      "src/vm/fmr30/serial.cpp",
+      "src/vm/fmr30/system.cpp",
+      "src/vm/fmr30/timer.cpp",
+      "src/vm/fmr50/bios.cpp",
+      "src/vm/harddisk.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/scsi_dev.cpp",
+      "src/vm/scsi_hdd.cpp",
+      "src/vm/scsi_host.cpp",
+      "src/vm/sn76489an.cpp"
+    ]
+  },
+  "config_name": "\"fmr30_i86\"",
+  "device_name": "\"FUJITSU FMR-30 (i86)\"",
+  "generated_at": "2026-12-04T23:31:09",
+  "machine": "fmr30_i86",
+  "output_sha256": {
+    "src/config.cpp": "933049d0e3ef0303dfc160ae21304e439c1abff93a3615a933b87750b6539758",
+    "src/config.h": "b0fe3bc60ef604e830016bc1f592f6f5ee7245618be535fb19f7305eea4f786b",
+    "src/machine_devices.h": "fa6575a098a2b8eb4303db8aa584531cfd0c979e3e233937404661f0ea7715a6"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 307,
+      "kept_lines": 202
+    },
+    "macro_count": 4828
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/fmr30_i86.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

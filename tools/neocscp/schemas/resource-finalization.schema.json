@@ -1,0 +1,145 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.2.0-resource-finalization"
+    },
+    "scope": {
+      "const": "production"
+    },
+    "base_labelset_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_sha256": {
+      "const": "5ed9cc659e0e4e87fc8d21c23648af25875825184fa00b753b4e03e9e982eeed"
+    },
+    "authorization": {
+      "const": {
+        "path": "datastore/m4/TEM-0049/adjudication-mint-20261122.md",
+        "sha256": "0dfb3f28a83218617ac7ad8868d1fb196d7a408dbd2a5fe53137b120f355e4bc",
+        "section": "Q1-Q4+RF"
+      }
+    },
+    "target_axes": {
+      "const": {
+        "platform": "all-neo-platforms",
+        "frontend": [
+          "gui",
+          "headless"
+        ],
+        "machine": "all-machines"
+      }
+    },
+    "headless_generation_authorized": {
+      "const": false
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "definition_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "source_expression": {
+            "type": "string"
+          },
+          "rendered_expression": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "include",
+              "exclude"
+            ]
+          },
+          "origin": {
+            "type": "string"
+          },
+          "semantic_owner": {
+            "enum": [
+              "neo",
+              "legacy"
+            ]
+          },
+          "authorization": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "section": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "sha256",
+              "section"
+            ],
+            "additionalProperties": false
+          },
+          "finalization": {
+            "const": "adjudicated"
+          }
+        },
+        "required": [
+          "definition_id",
+          "symbol",
+          "source_expression",
+          "rendered_expression",
+          "action",
+          "origin",
+          "semantic_owner",
+          "authorization",
+          "finalization"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "limited_numeric_changes": {
+      "const": [
+        {
+          "symbol": "ID_FILTER_RF",
+          "original": "41402",
+          "rendered": "41405",
+          "authorization": {
+            "path": "datastore/m4/TEM-0049/adjudication-mint-20261122.md",
+            "sha256": "0dfb3f28a83218617ac7ad8868d1fb196d7a408dbd2a5fe53137b120f355e4bc",
+            "section": "Q1/RF"
+          }
+        }
+      ]
+    },
+    "usage_alignment_safety_certified": {
+      "const": false
+    },
+    "usage_alignment_followup": {
+      "const": "TEM-0053"
+    }
+  },
+  "required": [
+    "schema_version",
+    "scope",
+    "base_labelset_sha256",
+    "source_sha256",
+    "authorization",
+    "target_axes",
+    "headless_generation_authorized",
+    "decisions",
+    "limited_numeric_changes",
+    "usage_alignment_safety_certified",
+    "usage_alignment_followup"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:neocscp:resource-finalization:0.2.0"
+}

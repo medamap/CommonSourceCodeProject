@@ -1,0 +1,101 @@
+{
+  "build_options": {
+    "device_macros": {
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "i8080": "NEO_MACHINE_DEVICE_I8080",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8257": "NEO_MACHINE_DEVICE_I8257",
+      "i8279": "NEO_MACHINE_DEVICE_I8279",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "t250/membus": "NEO_MACHINE_DEVICE_T250_MEMBUS",
+      "t250/t250": "NEO_MACHINE_DEVICE_T250_T250",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A"
+    },
+    "device_set": [
+      "beep",
+      "disk",
+      "event",
+      "hd46505",
+      "i8080",
+      "i8251",
+      "i8253",
+      "i8257",
+      "i8279",
+      "io",
+      "memory",
+      "noise",
+      "prnfile",
+      "t250/membus",
+      "t250/t250",
+      "upd765a"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 28,
+    "defines": [
+      "-D_T250=1"
+    ],
+    "resource_scripts": [
+      "src/res/t250.rc"
+    ],
+    "vm_sources": [
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i8080.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8257.cpp",
+      "src/vm/i8279.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/t250/membus.cpp",
+      "src/vm/t250/t250.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/upd765a.cpp"
+    ]
+  },
+  "config_name": "\"t250\"",
+  "device_name": "\"TOSHIBA T-250\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "t250",
+  "output_sha256": {
+    "src/config.cpp": "c0ae8e77655cd2ed1cc93a5704ca8159b26e90b406cbe8e0a36e92194a9ece03",
+    "src/config.h": "a480f91d6e77e22c8011dee764a3d9c5d9790328e097d16e9a64a722bd659f34",
+    "src/machine_devices.h": "aae2b6445f01118263a085c7b90bacc0d973e9ee0f2eea5f10fef994180e762e"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 111,
+      "kept_lines": 93
+    },
+    "config_source": {
+      "dropped_lines": 306,
+      "kept_lines": 203
+    },
+    "macro_count": 4829
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/t250.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

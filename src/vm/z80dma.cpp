@@ -119,6 +119,30 @@ void Z80DMA::initialize()
 		d_debugger->set_context_io(this);
 	}
 #endif
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata,"registers","Z80 DMA Registers","Z80 DMA","registers","dma",
+		"canonical_fields/z80dma-v1",26,1,26,false,RAW_ATOMICITY_READ_ONLY,RAW_WRITE_NONE,"X1turbo and X1turboZ only");
+	for(int i=0;i<7;i++){char name[8]; snprintf(name,sizeof(name),"wr%d",i); add_raw_field(&metadata,name,(uint16_t)i,1,false,0xff);}
+	add_raw_field(&metadata,"status",7,1,false,0xff); add_raw_field(&metadata,"port_a_address",8,2,false,0xffff);
+	add_raw_field(&metadata,"port_b_address",10,2,false,0xffff); add_raw_field(&metadata,"block_length",12,2,false,0xffff);
+	add_raw_field(&metadata,"current_addr_a",14,2,false,0xffff); add_raw_field(&metadata,"current_addr_b",16,2,false,0xffff);
+	const char* flags[]={"enabled","ready","force_ready","dma_stop","bus_master","req_intr","in_service","vector"};
+	for(int i=0;i<8;i++) add_raw_field(&metadata,flags[i],(uint16_t)(18+i),1,false,0xff);
+	register_raw_region("registers",metadata,0,raw_read);
+}
+
+raw_transfer_status_t Z80DMA::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	Z80DMA* self=(Z80DMA*)owner; uint8_t bytes[26];
+	for(int i=0;i<7;i++) bytes[i]=(uint8_t)self->regs.m[i][0]; bytes[7]=self->status;
+	uint16_t port_a=(uint16_t)((self->regs.m[0][2]<<8)|self->regs.m[0][1]);
+	uint16_t port_b=(uint16_t)((self->regs.m[4][2]<<8)|self->regs.m[4][1]);
+	uint16_t length=(uint16_t)((self->regs.m[0][4]<<8)|self->regs.m[0][3]);
+	bytes[8]=(uint8_t)port_a; bytes[9]=(uint8_t)(port_a>>8); bytes[10]=(uint8_t)port_b; bytes[11]=(uint8_t)(port_b>>8);
+	bytes[12]=(uint8_t)length; bytes[13]=(uint8_t)(length>>8); bytes[14]=(uint8_t)self->addr_a; bytes[15]=(uint8_t)(self->addr_a>>8);
+	bytes[16]=(uint8_t)self->addr_b; bytes[17]=(uint8_t)(self->addr_b>>8); bytes[18]=self->enabled?1:0; bytes[19]=(uint8_t)self->ready;
+	bytes[20]=self->force_ready?1:0; bytes[21]=self->dma_stop?1:0; bytes[22]=self->bus_master?1:0; bytes[23]=self->req_intr?1:0; bytes[24]=self->in_service?1:0; bytes[25]=self->vector;
+	if(size!=0) memcpy(dst,bytes+(size_t)offset,size); return RAW_TRANSFER_OK;
 }
 
 void Z80DMA::reset()

@@ -1,0 +1,86 @@
+{
+  "build_options": {
+    "device_macros": {
+      "315-5124": "NEO_MACHINE_DEVICE_315_5124",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "gamegear/keyboard": "NEO_MACHINE_DEVICE_GAMEGEAR_KEYBOARD",
+      "gamegear/mastersystem": "NEO_MACHINE_DEVICE_GAMEGEAR_MASTERSYSTEM",
+      "gamegear/memory": "NEO_MACHINE_DEVICE_GAMEGEAR_MEMORY",
+      "gamegear/system": "NEO_MACHINE_DEVICE_GAMEGEAR_SYSTEM",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "ym2413": "NEO_MACHINE_DEVICE_YM2413",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "315-5124",
+      "event",
+      "gamegear/keyboard",
+      "gamegear/mastersystem",
+      "gamegear/memory",
+      "gamegear/system",
+      "i8255",
+      "io",
+      "sn76489an",
+      "ym2413",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 23,
+    "defines": [
+      "-D_MASTERSYSTEM=1"
+    ],
+    "resource_scripts": [
+      "src/res/mastersystem.rc"
+    ],
+    "vm_sources": [
+      "src/vm/315-5124.cpp",
+      "src/vm/event.cpp",
+      "src/vm/gamegear/keyboard.cpp",
+      "src/vm/gamegear/mastersystem.cpp",
+      "src/vm/gamegear/memory.cpp",
+      "src/vm/gamegear/system.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/ym2413.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"mastersystem\"",
+  "device_name": "\"SEGA MASTER SYSTEM\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "mastersystem",
+  "output_sha256": {
+    "src/config.cpp": "817e6a8db788441c5e60612868c65017a241d2cda6c7c397d17cd34bc767137b",
+    "src/config.h": "7dc437fa9df506d727c6a536c4045f22b8035989fcfd5d4baa1ece0ed4ad16b5",
+    "src/machine_devices.h": "9540949298cffc1a8ccaa451bbc5212d4c731182cf5d48efa21c331535ec3be6"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 115,
+      "kept_lines": 89
+    },
+    "config_source": {
+      "dropped_lines": 307,
+      "kept_lines": 205
+    },
+    "macro_count": 4820
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/mastersystem.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

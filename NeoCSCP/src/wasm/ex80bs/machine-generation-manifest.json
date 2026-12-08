@@ -1,0 +1,83 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "ex80bs/cmt": "NEO_MACHINE_DEVICE_EX80BS_CMT",
+      "ex80bs/display": "NEO_MACHINE_DEVICE_EX80BS_DISPLAY",
+      "ex80bs/ex80bs": "NEO_MACHINE_DEVICE_EX80BS_EX80BS",
+      "ex80bs/memory": "NEO_MACHINE_DEVICE_EX80BS_MEMORY",
+      "i8080": "NEO_MACHINE_DEVICE_I8080",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT"
+    },
+    "device_set": [
+      "event",
+      "ex80bs/cmt",
+      "ex80bs/display",
+      "ex80bs/ex80bs",
+      "ex80bs/memory",
+      "i8080",
+      "i8251",
+      "i8255",
+      "io",
+      "pcm1bit"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 22,
+    "defines": [
+      "-D_EX80BS=1"
+    ],
+    "resource_scripts": [
+      "src/res/ex80bs.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/ex80bs/cmt.cpp",
+      "src/vm/ex80bs/display.cpp",
+      "src/vm/ex80bs/ex80bs.cpp",
+      "src/vm/ex80bs/memory.cpp",
+      "src/vm/i8080.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/pcm1bit.cpp"
+    ]
+  },
+  "config_name": "\"ex80bs\"",
+  "device_name": "\"TOSHIBA EX-80BS\"",
+  "generated_at": "2026-12-04T23:31:08",
+  "machine": "ex80bs",
+  "output_sha256": {
+    "src/config.cpp": "06f25fa4eb2d7d4e06eca7afad0eb02dc485a64bd86b628137be1f8ec2cf1518",
+    "src/config.h": "b5fdef55dc3fb66fbf5d81eabe0acbd8bd239dfcc39fe8ee5a485cd21a19f1c1",
+    "src/machine_devices.h": "a3b88410f550d8cfd14eb58315561ab608e4e674075de2794e3cccaa9f720759"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 109,
+      "kept_lines": 95
+    },
+    "config_source": {
+      "dropped_lines": 308,
+      "kept_lines": 203
+    },
+    "macro_count": 4832
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/ex80bs.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

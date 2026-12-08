@@ -1,0 +1,74 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "mc6847": "NEO_MACHINE_DEVICE_MC6847",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "phc20/memory": "NEO_MACHINE_DEVICE_PHC20_MEMORY",
+      "phc20/phc20": "NEO_MACHINE_DEVICE_PHC20_PHC20",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "mc6847",
+      "noise",
+      "phc20/memory",
+      "phc20/phc20",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 19,
+    "defines": [
+      "-D_PHC20=1"
+    ],
+    "resource_scripts": [
+      "src/res/phc20.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/mc6847.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/phc20/memory.cpp",
+      "src/vm/phc20/phc20.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"phc20\"",
+  "device_name": "\"SANYO PHC-20\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "phc20",
+  "output_sha256": {
+    "src/config.cpp": "eba2a5123e67357cfc185bae1c9bb9b19b197ece9727154df2c9286542d1e682",
+    "src/config.h": "534f89aba51765b91684cc6821b97266168f34587cb1c2bf6663293bcab4ec9e",
+    "src/machine_devices.h": "42a1839203801af0c360e097650f4028ad9359a132f5f1449dc67f8395f2900e"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 317,
+      "kept_lines": 194
+    },
+    "macro_count": 4819
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/phc20.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

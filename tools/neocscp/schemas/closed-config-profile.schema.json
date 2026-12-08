@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "0.2.0-closed-config-profile"
+    },
+    "scope": {
+      "const": "production"
+    },
+    "platform": {
+      "const": "wasm"
+    },
+    "frontend": {
+      "const": "gui"
+    },
+    "machine": {
+      "const": "x1turbo"
+    },
+    "macro_states": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "defined": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "defined",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "macro_evidence": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "consumed_at": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "path",
+                "byte_start",
+                "byte_end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "definition_candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "byte_start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "byte_end": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "source_sha256": {
+                  "type": "string"
+                },
+                "raw_bytes_base64": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "byte_start",
+                "byte_end",
+                "source_sha256",
+                "raw_bytes_base64"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "compiler_predefined": {
+            "type": "boolean"
+          },
+          "optional_provider_excluded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "basis",
+          "consumed_at",
+          "definition_candidates",
+          "compiler_predefined",
+          "optional_provider_excluded"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "provider_closure": {
+      "type": "object",
+      "properties": {
+        "closed": {
+          "const": true
+        },
+        "kind": {
+          "type": "string"
+        },
+        "local_files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "blob_oid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "sha256",
+              "blob_oid"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "external_macro_providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "include": {
+                "type": "string"
+              },
+              "contract": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "include",
+              "contract"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "excluded_vm_includes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "target": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "basis": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "byte_start",
+              "target",
+              "basis"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "excluded_legacy_components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "compile_arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "provider_conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "byte_start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "byte_end": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expression_bytes_base64": {
+                "type": "string"
+              },
+              "config_consumer": {
+                "type": "boolean"
+              },
+              "scope": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "byte_start",
+              "byte_end",
+              "expression_bytes_base64",
+              "config_consumer",
+              "scope"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unknown_generic_profiles_closed": {
+          "const": false
+        }
+      },
+      "required": [
+        "closed",
+        "kind",
+        "local_files",
+        "external_macro_providers",
+        "excluded_vm_includes",
+        "excluded_legacy_components",
+        "compile_arguments",
+        "basis",
+        "provider_conditions",
+        "unknown_generic_profiles_closed"
+      ],
+      "additionalProperties": false
+    },
+    "compiler_evidence": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "binary_sha256": {
+          "type": "string"
+        },
+        "predefines_sha256": {
+          "type": "string"
+        },
+        "final_macro_dump_sha256": {
+          "type": "string"
+        },
+        "predefine_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "predefines_bytes_base64": {
+          "type": "string"
+        },
+        "final_macro_dump_bytes_base64": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "diagnostic_bytes_base64": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "binary_sha256",
+        "predefines_sha256",
+        "final_macro_dump_sha256",
+        "predefine_count",
+        "predefines_bytes_base64",
+        "final_macro_dump_bytes_base64",
+        "phase",
+        "diagnostic_bytes_base64"
+      ],
+      "additionalProperties": false
+    },
+    "source_manifest_digest": {
+      "type": "string"
+    },
+    "old_14_profiles_modified": {
+      "const": false
+    },
+    "config_owner_range_migration_policy_adopted": {
+      "const": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "scope",
+    "platform",
+    "frontend",
+    "machine",
+    "macro_states",
+    "macro_evidence",
+    "provider_closure",
+    "compiler_evidence",
+    "source_manifest_digest",
+    "old_14_profiles_modified",
+    "config_owner_range_migration_policy_adopted"
+  ],
+  "additionalProperties": false
+}

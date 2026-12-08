@@ -382,6 +382,7 @@ MigrationBackup/
 FodyWeavers.xsd
 
 # VS Code files for those working on multiple tools
+/.vscode/
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
@@ -412,3 +413,39 @@ androidstudio/local.properties
 
 !/tool/**/*
 !/tool/**/*/
+
+# kk project data
+/datastore/
+/MewMew/
+/ContextFiles/
+
+# CSCP generated-output isolation zones (boss decision 2026-11-25: regenerable outputs are not committed; manifest in persistent/generated-manifest-20261125.tsv)
+.context-generations/
+.meowverse/
+/snapshot-outbox.json
+/persistent_datas/
+/persistent/menu/draft-v1/
+/persistent/menu/draft-v2/
+/persistent/menu/draft-v3/
+/persistent/menu/draft-v4/
+/persistent/menu/draft-v5/
+/persistent/menu/draft-v6/
+scratch/
+.DS_Store
+NeoCSCP/.DS_Store
+NeoCSCP/x1turbo.app/
+NeoCSCP/home/
+.mewmew/
+ContextFiles
+tools/neocscp/smoke_boot/.build/
+NeoCSCP/src/wasm/x1turbo/generation-manifest.json
+NeoCSCP/src/wasm/x1turbo/resource-generation-manifest.json
+tools/neocscp/smoke_boot/evidence_draw/
+tools/neocscp/smoke_boot/evidence_filter/
+tools/neocscp/smoke_boot/evidence_i18n/
+persistent/menu/
+persistent/resource-labels/
+tools/neocscp/**/__pycache__/
+
+# Runtime emulator INI files written to the repository root when launched from root
+/*.ini

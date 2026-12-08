@@ -1,0 +1,120 @@
+{
+  "build_options": {
+    "device_macros": {
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fm16beta/cmos": "NEO_MACHINE_DEVICE_FM16BETA_CMOS",
+      "fm16beta/fm16beta": "NEO_MACHINE_DEVICE_FM16BETA_FM16BETA",
+      "fm16beta/keyboard": "NEO_MACHINE_DEVICE_FM16BETA_KEYBOARD",
+      "fm16beta/main": "NEO_MACHINE_DEVICE_FM16BETA_MAIN",
+      "fm16beta/sub": "NEO_MACHINE_DEVICE_FM16BETA_SUB",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8237": "NEO_MACHINE_DEVICE_I8237",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "mc6809": "NEO_MACHINE_DEVICE_MC6809",
+      "mc6809_base": "NEO_MACHINE_DEVICE_MC6809_BASE",
+      "mc6840": "NEO_MACHINE_DEVICE_MC6840",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "msm58321": "NEO_MACHINE_DEVICE_MSM58321",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT"
+    },
+    "device_set": [
+      "disk",
+      "event",
+      "fm16beta/cmos",
+      "fm16beta/fm16beta",
+      "fm16beta/keyboard",
+      "fm16beta/main",
+      "fm16beta/sub",
+      "hd46505",
+      "i386_dasm",
+      "i8237",
+      "i8251",
+      "i8259",
+      "i86",
+      "io",
+      "mb8877",
+      "mc6809",
+      "mc6809_base",
+      "mc6840",
+      "memory",
+      "msm58321",
+      "noise",
+      "pcm1bit"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 34,
+    "defines": [
+      "-D_FM16BETA=1",
+      "-DHAS_I186=1"
+    ],
+    "resource_scripts": [
+      "src/res/fm16beta.rc"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fm16beta/cmos.cpp",
+      "src/vm/fm16beta/fm16beta.cpp",
+      "src/vm/fm16beta/keyboard.cpp",
+      "src/vm/fm16beta/main.cpp",
+      "src/vm/fm16beta/sub.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/mc6809.cpp",
+      "src/vm/mc6809_base.cpp",
+      "src/vm/mc6840.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp"
+    ]
+  },
+  "config_name": "\"fm16beta_i186\"",
+  "device_name": "\"FUJITSU FM16beta (i186)\"",
+  "generated_at": "2026-12-04T23:31:09",
+  "machine": "fm16beta_i186",
+  "output_sha256": {
+    "src/config.cpp": "8978e9e2ff7de6d780a45cdd5d2b0c2776ee603452d61a09ec129e81e511f0a4",
+    "src/config.h": "65722cf2683f1f6133687628aaf035180d235d15aced36314758c4e24980eb99",
+    "src/machine_devices.h": "1a0faf74050ec174f71eb733f046e36c2189ae2dc1e5c16ac6c157ea53304df7"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 116,
+      "kept_lines": 88
+    },
+    "config_source": {
+      "dropped_lines": 319,
+      "kept_lines": 190
+    },
+    "macro_count": 4824
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/fm16beta_i186.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

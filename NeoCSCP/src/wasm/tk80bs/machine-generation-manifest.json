@@ -1,0 +1,95 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8080": "NEO_MACHINE_DEVICE_I8080",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "tk80bs/cmt": "NEO_MACHINE_DEVICE_TK80BS_CMT",
+      "tk80bs/display": "NEO_MACHINE_DEVICE_TK80BS_DISPLAY",
+      "tk80bs/keyboard": "NEO_MACHINE_DEVICE_TK80BS_KEYBOARD",
+      "tk80bs/membus": "NEO_MACHINE_DEVICE_TK80BS_MEMBUS",
+      "tk80bs/tk80bs": "NEO_MACHINE_DEVICE_TK80BS_TK80BS"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "i8080",
+      "i8251",
+      "i8255",
+      "io",
+      "memory",
+      "noise",
+      "pcm1bit",
+      "tk80bs/cmt",
+      "tk80bs/display",
+      "tk80bs/keyboard",
+      "tk80bs/membus",
+      "tk80bs/tk80bs"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 26,
+    "defines": [
+      "-D_TK80BS=1"
+    ],
+    "resource_scripts": [
+      "src/res/tk80bs.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8080.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/tk80bs/cmt.cpp",
+      "src/vm/tk80bs/display.cpp",
+      "src/vm/tk80bs/keyboard.cpp",
+      "src/vm/tk80bs/membus.cpp",
+      "src/vm/tk80bs/tk80bs.cpp"
+    ]
+  },
+  "config_name": "\"tk80bs\"",
+  "device_name": "\"NEC TK-80BS\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "tk80bs",
+  "output_sha256": {
+    "src/config.cpp": "5cdb7749f4344486b6f7bdbb5331950ed3e41a3ab9af1e70cf5b2829ace88671",
+    "src/config.h": "209d1f72c7e2c79658b4a61397b7431ddd7fe38765f6588c0b3fe13531194ffb",
+    "src/machine_devices.h": "b22d085c91c7e62eba237817ba744642899e8535f339cc088feb2f49f780d9be"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 110,
+      "kept_lines": 94
+    },
+    "config_source": {
+      "dropped_lines": 311,
+      "kept_lines": 200
+    },
+    "macro_count": 4843
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/tk80bs.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

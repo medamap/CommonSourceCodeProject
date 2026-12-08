@@ -118,15 +118,15 @@
 #define JOYSTICK_TYPE_DEFAULT	0
 #define USE_JOY_BUTTON_CAPTIONS
 #endif
+#define USE_MIDI
 #define USE_MOUSE
 #define USE_PRINTER
 #define USE_PRINTER_TYPE	5
-#define USE_DEBUGGER
-#define USE_STATE
-// MedamaP
-#define USE_MIDI
+#define USE_SERIAL
 #define USE_SERIAL_TYPE		4
 #define SERIAL_TYPE_DEFAULT	(USE_SERIAL_TYPE - 1)
+#define USE_DEBUGGER
+#define USE_STATE
 
 #include "../../common.h"
 #include "../../fileio.h"
@@ -280,6 +280,8 @@ class VM : public VM_TEMPLATE
 {
 protected:
 //	EMU* emu;
+	void lock_raw_catalog();
+	void unlock_raw_catalog();
 	
 	// devices for x1
 	EVENT* event;

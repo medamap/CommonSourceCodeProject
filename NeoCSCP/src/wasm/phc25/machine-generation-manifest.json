@@ -1,0 +1,104 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mc6847": "NEO_MACHINE_DEVICE_MC6847",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "phc25/joystick": "NEO_MACHINE_DEVICE_PHC25_JOYSTICK",
+      "phc25/keyboard": "NEO_MACHINE_DEVICE_PHC25_KEYBOARD",
+      "phc25/memory": "NEO_MACHINE_DEVICE_PHC25_MEMORY",
+      "phc25/phc25": "NEO_MACHINE_DEVICE_PHC25_PHC25",
+      "phc25/system": "NEO_MACHINE_DEVICE_PHC25_SYSTEM",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "datarec",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "io",
+      "mc6847",
+      "noise",
+      "not",
+      "phc25/joystick",
+      "phc25/keyboard",
+      "phc25/memory",
+      "phc25/phc25",
+      "phc25/system",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 29,
+    "defines": [
+      "-D_PHC25=1"
+    ],
+    "resource_scripts": [
+      "src/res/phc25.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mc6847.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/phc25/joystick.cpp",
+      "src/vm/phc25/keyboard.cpp",
+      "src/vm/phc25/memory.cpp",
+      "src/vm/phc25/phc25.cpp",
+      "src/vm/phc25/system.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"phc25\"",
+  "device_name": "\"SANYO PHC-25\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "phc25",
+  "output_sha256": {
+    "src/config.cpp": "64eb6f3a9d2da3a25494dc1e51bc604f483674d01b613c7ffc14985f636a51e6",
+    "src/config.h": "0553d4a2c778c2c23ada7fd85a4fb058e8f6d1d381cdcb95380909f5fb53d887",
+    "src/machine_devices.h": "03574ecb3dc6e0aff52aada89dcb7c30674264056bde305e5397069b4752a51a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 109,
+      "kept_lines": 95
+    },
+    "config_source": {
+      "dropped_lines": 282,
+      "kept_lines": 229
+    },
+    "macro_count": 4824
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/phc25.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

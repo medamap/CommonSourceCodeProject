@@ -1,0 +1,514 @@
+#include "mac_core_bridge.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+// TEM-0246: the application path of the core is the machine home itself:
+// the ROM/FONT files of the machine are read from <home>/<file>, on the
+// same level as the media folders (DISK/, CART/, ...).  The prefix owns
+// that path and drops the "CommonSourceCodeProject" literal of the core
+// (see the compat prelude).
+NeoMacHomePrefix cpp_homedir;
+std::string my_procname;
+
+void neo_mac_my_mkdir(const std::string& dir) { (void)dir; }
+
+#undef pthread_create
+#undef pthread_join
+
+namespace {
+
+struct ThreadSlot {
+  int id = 0;
+  pthread_t handle = nullptr;
+  bool used = false;
+};
+
+constexpr int kThreadSlots = 4;
+ThreadSlot g_threads[kThreadSlots];
+
+} // namespace
+
+int neo_mac_pthread_create(int* id, const void* attr, void* (*entry)(void*),
+                            void* arg) {
+  if (id == nullptr || entry == nullptr) return -1;
+  for (int i = 0; i < kThreadSlots; ++i) {
+    if (g_threads[i].used) continue;
+    pthread_t handle = nullptr;
+    const int result = ::pthread_create(&handle, static_cast<const pthread_attr_t*>(attr),
+                                        entry, arg);
+    if (result != 0) return result;
+    g_threads[i].handle = handle;
+    g_threads[i].used = true;
+    *id = i + 1;
+    return 0;
+  }
+  return -1;
+}
+
+int neo_mac_pthread_join(int id, void** retval) {
+  if (id <= 0 || id > kThreadSlots) return -1;
+  ThreadSlot& slot = g_threads[id - 1];
+  if (!slot.used) return -1;
+  const int result = ::pthread_join(slot.handle, retval);
+  slot.used = false;
+  slot.handle = nullptr;
+  return result;
+}
+
+OSD::OSD()
+    : console_count(0),
+      mouse_enabled(false),
+      lost_focus(false),
+      host_window_width(0),
+      host_window_height(0),
+      host_window_mode(false),
+      vm_screen_width(0),
+      vm_screen_height(0),
+      vm_window_width(0),
+      vm_window_height(0),
+      vm_window_width_aspect(0),
+      vm_window_height_aspect(0),
+      vm_screen_buffer(nullptr),
+      vm_screen_buffer_width(0),
+      vm_screen_buffer_height(0),
+      sound_rate(0),
+      sound_samples(0),
+      sound_hook_user_data_(nullptr),
+      sound_update_hook_(nullptr),
+      sound_mute_hook_(nullptr),
+      sound_stop_hook_(nullptr),
+      screen_skip_line(false),
+      now_record_video(false),
+      now_record_sound(false),
+      now_auto_key(false) {
+  std::memset(keycode_conv, 0, sizeof(keycode_conv));
+  std::memset(key_status, 0, sizeof(key_status));
+  std::memset(joy_status, 0, sizeof(joy_status));
+  std::memset(mouse_status, 0, sizeof(mouse_status));
+  std::memset(&printer_bitmap, 0, sizeof(printer_bitmap));
+  std::memset(&printer_font, 0, sizeof(printer_font));
+  std::memset(&printer_pen, 0, sizeof(printer_pen));
+  vm = nullptr;
+}
+
+void OSD::initialize(int rate, int samples) {
+  sound_rate = rate;
+  sound_samples = samples;
+  vm_screen_width = SCREEN_WIDTH;
+  vm_screen_height = SCREEN_HEIGHT;
+  vm_window_width = WINDOW_WIDTH;
+  vm_window_height = WINDOW_HEIGHT;
+  vm_window_width_aspect = WINDOW_WIDTH_ASPECT;
+  vm_window_height_aspect = WINDOW_HEIGHT_ASPECT;
+  set_vm_screen_size(vm_screen_width, vm_screen_height, vm_window_width,
+                     vm_window_height, vm_window_width_aspect,
+                     vm_window_height_aspect);
+}
+
+void OSD::release() {
+  sound_hook_user_data_ = nullptr;
+  sound_update_hook_ = nullptr;
+  sound_mute_hook_ = nullptr;
+  sound_stop_hook_ = nullptr;
+  if (vm_screen_buffer != nullptr) {
+    std::free(vm_screen_buffer);
+    vm_screen_buffer = nullptr;
+    vm_screen_buffer_width = 0;
+    vm_screen_buffer_height = 0;
+  }
+}
+
+void OSD::power_off() {}
+
+void OSD::suspend() { mute_sound(); }
+
+void OSD::restore() {}
+
+void OSD::lock_vm() {}
+
+void OSD::unlock_vm() {}
+
+bool OSD::is_vm_locked() { return false; }
+
+void OSD::force_unlock_vm() {}
+
+void OSD::sleep(uint32_t ms) {
+  (void)ms;
+}
+
+void OSD::start_waiting_in_debugger() {}
+
+void OSD::finish_waiting_in_debugger() {}
+
+void OSD::process_waiting_in_debugger() {}
+
+void OSD::open_console(int width, int height, const _TCHAR* title) {
+  (void)width;
+  (void)height;
+  (void)title;
+  ++console_count;
+}
+
+void OSD::close_console() {
+  if (console_count > 0) --console_count;
+}
+
+unsigned int OSD::get_console_code_page() { return 932; }
+
+void OSD::set_console_code_page(unsigned int cp) { (void)cp; }
+
+void OSD::get_console_cursor_position(int* x, int* y) {
+  if (x != nullptr) *x = 0;
+  if (y != nullptr) *y = 0;
+}
+
+void OSD::set_console_cursor_position(int x, int y) {
+  (void)x;
+  (void)y;
+}
+
+void OSD::set_console_text_attribute(unsigned short attr) { (void)attr; }
+
+void OSD::write_console(const _TCHAR* buffer, unsigned int length) {
+  (void)buffer;
+  (void)length;
+}
+
+void OSD::write_console_char(const char* buffer, unsigned int length) {
+  (void)buffer;
+  (void)length;
+}
+
+void OSD::write_console_wchar(const wchar_t* buffer, unsigned int length) {
+  (void)buffer;
+  (void)length;
+}
+
+int OSD::read_console_input(_TCHAR* buffer, unsigned int length) {
+  if (buffer != nullptr && length > 0) buffer[0] = _T('\0');
+  return 0;
+}
+
+bool OSD::is_console_key_pressed(int vk) {
+  (void)vk;
+  return false;
+}
+
+bool OSD::is_console_closed() { return console_count == 0; }
+
+void OSD::close_debugger_console() { close_console(); }
+
+void OSD::update_input() {}
+
+void OSD::key_down(int code, bool extended, bool repeat) {
+  (void)extended;
+  key_down_native(code, repeat);
+}
+
+void OSD::key_up(int code, bool extended) {
+  (void)extended;
+  key_up_native(code);
+}
+
+void OSD::key_down_native(int code, bool repeat) {
+  (void)repeat;
+  if (code >= 0 && code < 256) key_status[code] = 1;
+}
+
+void OSD::key_up_native(int code) {
+  if (code >= 0 && code < 256) key_status[code] = 0;
+}
+
+void OSD::key_lost_focus() { lost_focus = true; }
+
+void OSD::enable_mouse() { mouse_enabled = true; }
+
+void OSD::disable_mouse() { mouse_enabled = false; }
+
+void OSD::toggle_mouse() { mouse_enabled = !mouse_enabled; }
+
+bool OSD::is_mouse_enabled() { return mouse_enabled; }
+
+uint8_t* OSD::get_key_buffer() { return key_status; }
+
+uint32_t* OSD::get_joy_buffer() { return joy_status; }
+
+int32_t* OSD::get_mouse_buffer() { return mouse_status; }
+
+double OSD::get_window_mode_power(int mode) { return mode + 1; }
+
+int OSD::get_window_mode_width(int mode) {
+  return static_cast<int>(vm_window_width * get_window_mode_power(mode));
+}
+
+int OSD::get_window_mode_height(int mode) {
+  return static_cast<int>(vm_window_height * get_window_mode_power(mode));
+}
+
+void OSD::set_host_window_size(int window_width, int window_height, bool window_mode) {
+  if (window_width > 0) host_window_width = window_width;
+  if (window_height > 0) host_window_height = window_height;
+  host_window_mode = window_mode;
+}
+
+void OSD::set_vm_screen_size(int screen_width, int screen_height, int window_width,
+                             int window_height, int window_width_aspect,
+                             int window_height_aspect) {
+  if (screen_width <= 0 || screen_height <= 0) return;
+  if (window_width <= 0) window_width = screen_width;
+  if (window_height <= 0) window_height = screen_height;
+  if (window_width_aspect <= 0) window_width_aspect = window_width;
+  if (window_height_aspect <= 0) window_height_aspect = window_height;
+
+  vm_screen_width = screen_width;
+  vm_screen_height = screen_height;
+  vm_window_width = window_width;
+  vm_window_height = window_height;
+  vm_window_width_aspect = window_width_aspect;
+  vm_window_height_aspect = window_height_aspect;
+
+  if (vm_screen_buffer_width != screen_width || vm_screen_buffer_height != screen_height) {
+    if (vm_screen_buffer != nullptr) std::free(vm_screen_buffer);
+    const std::size_t pixels = static_cast<std::size_t>(screen_width) * screen_height;
+    vm_screen_buffer = static_cast<scrntype_t*>(std::calloc(pixels, sizeof(scrntype_t)));
+    vm_screen_buffer_width = vm_screen_buffer != nullptr ? screen_width : 0;
+    vm_screen_buffer_height = vm_screen_buffer != nullptr ? screen_height : 0;
+  }
+}
+
+void OSD::set_vm_screen_lines(int lines) { (void)lines; }
+
+int OSD::get_vm_window_width() { return vm_window_width; }
+
+int OSD::get_vm_window_height() { return vm_window_height; }
+
+int OSD::get_vm_window_width_aspect() { return vm_window_width_aspect; }
+
+int OSD::get_vm_window_height_aspect() { return vm_window_height_aspect; }
+
+scrntype_t* OSD::get_vm_screen_buffer(int y) {
+  if (vm_screen_buffer == nullptr) return nullptr;
+  if (y < 0 || y >= vm_screen_buffer_height) return nullptr;
+  return vm_screen_buffer + static_cast<std::size_t>(y) * vm_screen_buffer_width;
+}
+
+int OSD::draw_screen() {
+  if (vm != nullptr) vm->draw_screen();
+  return 0;
+}
+
+void OSD::capture_screen() {}
+
+bool OSD::start_record_video(int fps) {
+  (void)fps;
+  return false;
+}
+
+void OSD::stop_record_video() { now_record_video = false; }
+
+void OSD::restart_record_video() {}
+
+void OSD::add_extra_frames(int extra_frames) { (void)extra_frames; }
+
+bool OSD::start_record_sound() { return false; }
+
+void OSD::stop_record_sound() { now_record_sound = false; }
+
+void OSD::restart_record_sound() {}
+
+
+void OSD::set_sound_hooks(void* user_data,
+                          void (*on_update)(void* user_data, int* extra_frames),
+                          void (*on_mute)(void* user_data),
+                          void (*on_stop)(void* user_data)) {
+  sound_hook_user_data_ = user_data;
+  sound_update_hook_ = on_update;
+  sound_mute_hook_ = on_mute;
+  sound_stop_hook_ = on_stop;
+}
+
+void OSD::update_sound(int* extra_frames) {
+  if (extra_frames != nullptr) *extra_frames = 0;
+  if (sound_update_hook_ != nullptr) {
+    sound_update_hook_(sound_hook_user_data_, extra_frames);
+  }
+}
+
+void OSD::mute_sound() {
+  if (sound_mute_hook_ != nullptr) {
+    sound_mute_hook_(sound_hook_user_data_);
+  }
+}
+
+void OSD::stop_sound() {
+  if (sound_stop_hook_ != nullptr) {
+    sound_stop_hook_(sound_hook_user_data_);
+  }
+}
+
+void OSD::create_bitmap(bitmap_t* bitmap, int width, int height) {
+  if (bitmap == nullptr) return;
+  std::memset(bitmap, 0, sizeof(*bitmap));
+  bitmap->width = width;
+  bitmap->height = height;
+  const std::size_t pixels = static_cast<std::size_t>(width) * height;
+  bitmap->lpBmp = static_cast<scrntype_t*>(std::calloc(pixels, sizeof(scrntype_t)));
+}
+
+void OSD::release_bitmap(bitmap_t* bitmap) {
+  if (bitmap == nullptr) return;
+  if (bitmap->lpBmp != nullptr) std::free(bitmap->lpBmp);
+  std::memset(bitmap, 0, sizeof(*bitmap));
+}
+
+void OSD::create_font(font_t* font, const _TCHAR* family, int width, int height,
+                      int rotate, bool bold, bool italic) {
+  if (font == nullptr) return;
+  std::memset(font, 0, sizeof(*font));
+  if (family != nullptr) {
+    std::strncpy(font->family, family, sizeof(font->family) - 1);
+  }
+  font->width = width;
+  font->height = height;
+  font->rotate = rotate;
+  font->bold = bold;
+  font->italic = italic;
+}
+
+void OSD::release_font(font_t* font) {
+  if (font == nullptr) return;
+  std::memset(font, 0, sizeof(*font));
+}
+
+void OSD::create_pen(pen_t* pen, int width, uint8_t r, uint8_t g, uint8_t b) {
+  if (pen == nullptr) return;
+  std::memset(pen, 0, sizeof(*pen));
+  pen->width = width;
+  pen->r = r;
+  pen->g = g;
+  pen->b = b;
+}
+
+void OSD::release_pen(pen_t* pen) {
+  if (pen == nullptr) return;
+  std::memset(pen, 0, sizeof(*pen));
+}
+
+void OSD::clear_bitmap(bitmap_t* bitmap, uint8_t r, uint8_t g, uint8_t b) {
+  if (bitmap == nullptr || bitmap->lpBmp == nullptr) return;
+  const scrntype_t color = RGB_COLOR(r, g, b);
+  const std::size_t pixels = static_cast<std::size_t>(bitmap->width) * bitmap->height;
+  for (std::size_t i = 0; i < pixels; ++i) bitmap->lpBmp[i] = color;
+}
+
+int OSD::get_text_width(bitmap_t* bitmap, font_t* font, const char* text) {
+  (void)bitmap;
+  const int width = font != nullptr && font->width > 0 ? font->width : 8;
+  if (text == nullptr) return 0;
+  return static_cast<int>(std::strlen(text)) * width;
+}
+
+void OSD::draw_text_to_bitmap(bitmap_t* bitmap, font_t* font, int x, int y,
+                              const char* text, uint8_t r, uint8_t g, uint8_t b) {
+  (void)bitmap;
+  (void)font;
+  (void)x;
+  (void)y;
+  (void)text;
+  (void)r;
+  (void)g;
+  (void)b;
+}
+
+void OSD::draw_point_to_bitmap(bitmap_t* bitmap, int x, int y, uint8_t r,
+                               uint8_t g, uint8_t b) {
+  if (bitmap == nullptr || bitmap->lpBmp == nullptr) return;
+  if (x < 0 || y < 0 || x >= bitmap->width || y >= bitmap->height) return;
+  bitmap->lpBmp[static_cast<std::size_t>(y) * bitmap->width + x] = RGB_COLOR(r, g, b);
+}
+
+void OSD::draw_line_to_bitmap(bitmap_t* bitmap, pen_t* pen, int sx, int sy,
+                              int ex, int ey) {
+  if (bitmap == nullptr || pen == nullptr) return;
+  int dx = ex - sx;
+  int dy = ey - sy;
+  const int step_x = dx >= 0 ? 1 : -1;
+  const int step_y = dy >= 0 ? 1 : -1;
+  dx = dx >= 0 ? dx : -dx;
+  dy = dy >= 0 ? dy : -dy;
+  int x = sx;
+  int y = sy;
+  while (true) {
+    draw_point_to_bitmap(bitmap, x, y, pen->r, pen->g, pen->b);
+    if (x == ex && y == ey) break;
+    if (dx > dy) {
+      x += step_x;
+      dx -= dy;
+    } else {
+      y += step_y;
+      dy -= dx;
+    }
+  }
+}
+
+void OSD::draw_rectangle_to_bitmap(bitmap_t* bitmap, int x, int y, int width,
+                                   int height, uint8_t r, uint8_t g, uint8_t b) {
+  if (bitmap == nullptr) return;
+  for (int row = 0; row < height; ++row) {
+    for (int col = 0; col < width; ++col) {
+      draw_point_to_bitmap(bitmap, x + col, y + row, r, g, b);
+    }
+  }
+}
+
+void OSD::stretch_bitmap(bitmap_t* dest, int dest_x, int dest_y, int dest_width,
+                         int dest_height, bitmap_t* source, int source_x,
+                         int source_y, int source_width, int source_height) {
+  if (dest == nullptr || source == nullptr) return;
+  if (dest->lpBmp == nullptr || source->lpBmp == nullptr) return;
+  if (dest_width <= 0 || dest_height <= 0) return;
+  if (source_width <= 0 || source_height <= 0) return;
+  for (int row = 0; row < dest_height; ++row) {
+    const int sy = source_y + row * source_height / dest_height;
+    for (int col = 0; col < dest_width; ++col) {
+      const int sx = source_x + col * source_width / dest_width;
+      if (sx < 0 || sy < 0 || sx >= source->width || sy >= source->height) continue;
+      const int dx = dest_x + col;
+      const int dy = dest_y + row;
+      if (dx < 0 || dy < 0 || dx >= dest->width || dy >= dest->height) continue;
+      dest->lpBmp[static_cast<std::size_t>(dy) * dest->width + dx] =
+          source->lpBmp[static_cast<std::size_t>(sy) * source->width + sx];
+    }
+  }
+}
+
+void OSD::write_bitmap_to_file(bitmap_t* bitmap, const _TCHAR* file_path) {
+  (void)bitmap;
+  (void)file_path;
+}
+
+void OSD::send_to_midi(uint8_t data) { (void)data; }
+
+bool OSD::recv_from_midi(uint8_t* data) {
+  if (data != nullptr) *data = 0;
+  return false;
+}
+
+int neo_mac_vswprintf(wchar_t* buffer, const wchar_t* format, va_list ap) {
+  if (buffer == nullptr || format == nullptr) return -1;
+  char narrow_format[512];
+  const std::size_t format_length =
+      wcsrtombs(narrow_format, &format, sizeof(narrow_format) - 1, nullptr);
+  narrow_format[format_length] = '\0';
+  char narrow[1024];
+  const int written = std::vsnprintf(narrow, sizeof(narrow), narrow_format, ap);
+  if (written < 0) return -1;
+  int count = 0;
+  for (const char* src = narrow; *src != '\0' && count < 1023; ++src, ++count) {
+    buffer[count] = static_cast<wchar_t>(static_cast<unsigned char>(*src));
+  }
+  buffer[count] = L'\0';
+  return count;
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "scenario_id": "x1turbo-screen-v1",
+  "machine": "x1turbo",
+  "observations": ["screen"],
+  "arms": [{"name": "control"}, {"name": "keyed"}],
+  "steps": [
+    {"id": "ping", "observation": "screen", "operation": "ping", "command": "cp.ping", "payload": "", "timeout_s": 30, "expect": {"outer_status": "ok", "inner_status": "ok", "generation": "nonzero", "fields": {"pong": true}, "field_presence": ["transport"]}},
+    {"id": "capabilities", "observation": "screen", "operation": "capabilities", "command": "cp.capabilities", "payload": "", "expect": {"outer_status": "ok", "inner_status": "ok", "field_presence": ["commands"]}},
+    {"id": "mount", "observation": "screen", "operation": "raw", "command": "media.mount", "payload": "kind=floppy slot=0 path={arm_dir}/smoke-v1.d88", "expect": {"outer_status": "ok", "inner_status": "ok"}},
+    {"id": "hard-reset", "observation": "screen", "operation": "reset", "command": "control.reset", "payload": "kind=hard", "expect": {"outer_status": "ok", "inner_status": "ok", "fields": {"reset_kind": "hard", "memory_generation": 2}}},
+    {"id": "ping-after-reset", "observation": "screen", "operation": "ping", "command": "cp.ping", "payload": "", "expect": {"outer_status": "ok", "inner_status": "ok", "generation": 2, "fields": {"pong": true}, "field_presence": ["transport"]}},
+    {"id": "screen-ready-idle-1", "observation": "screen", "operation": "shot", "command": "observe.screenshot", "payload": "device=z80_0 scale=0.25 write_artifact=true inline=false artifact={stem}", "delay_s": 6.0, "artifact": {"kind": "png"}, "expect": {"outer_status": "ok", "inner_status": "ok", "fields": {"scale": "0.25", "format": "png", "width": 160, "height": 100, "source_width": 640, "source_height": 400}, "region": {"references": ["../../../MewMew/Staging/TEM-0207/candidate/reference/ready-idle-phase0.png", "../../../MewMew/Staging/TEM-0207/candidate/reference/ready-idle-phase1.png"], "rect": [0, 0, 160, 100], "tolerance": 0}}},
+    {"id": "screen-ready-idle-2", "observation": "screen", "operation": "shot", "command": "observe.screenshot", "payload": "device=z80_0 scale=0.25 write_artifact=true inline=false artifact={stem}", "delay_s": 0.5, "artifact": {"kind": "png"}, "expect": {"outer_status": "ok", "inner_status": "ok", "fields": {"scale": "0.25", "format": "png", "width": 160, "height": 100, "source_width": 640, "source_height": 400}, "region": {"references": ["../../../MewMew/Staging/TEM-0207/candidate/reference/ready-idle-phase0.png", "../../../MewMew/Staging/TEM-0207/candidate/reference/ready-idle-phase1.png"], "rect": [0, 0, 160, 100], "tolerance": 0}}},
+    {"id": "screen-ready-idle-3", "observation": "screen", "operation": "shot", "command": "observe.screenshot", "payload": "device=z80_0 scale=0.25 write_artifact=true inline=false artifact={stem}", "delay_s": 2.0, "artifact": {"kind": "png"}, "expect": {"outer_status": "ok", "inner_status": "ok", "fields": {"scale": "0.25", "format": "png", "width": 160, "height": 100, "source_width": 640, "source_height": 400}, "region": {"references": ["../../../MewMew/Staging/TEM-0207/candidate/reference/ready-idle-phase0.png", "../../../MewMew/Staging/TEM-0207/candidate/reference/ready-idle-phase1.png"], "rect": [0, 0, 160, 100], "tolerance": 0}}}
+  ]
+}

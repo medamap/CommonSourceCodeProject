@@ -1,0 +1,116 @@
+{
+  "build_options": {
+    "device_macros": {
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8237": "NEO_MACHINE_DEVICE_I8237",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "i86": "NEO_MACHINE_DEVICE_I86",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "j3100/display": "NEO_MACHINE_DEVICE_J3100_DISPLAY",
+      "j3100/dmareg": "NEO_MACHINE_DEVICE_J3100_DMAREG",
+      "j3100/floppy": "NEO_MACHINE_DEVICE_J3100_FLOPPY",
+      "j3100/j3100": "NEO_MACHINE_DEVICE_J3100_J3100",
+      "j3100/sasi": "NEO_MACHINE_DEVICE_J3100_SASI",
+      "j3100/slkeyboard": "NEO_MACHINE_DEVICE_J3100_SLKEYBOARD",
+      "j3100/slmemory": "NEO_MACHINE_DEVICE_J3100_SLMEMORY",
+      "j3100/slsystem": "NEO_MACHINE_DEVICE_J3100_SLSYSTEM",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "rp5c01": "NEO_MACHINE_DEVICE_RP5C01",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A"
+    },
+    "device_set": [
+      "disk",
+      "event",
+      "hd46505",
+      "i386_dasm",
+      "i8237",
+      "i8253",
+      "i8259",
+      "i86",
+      "io",
+      "j3100/display",
+      "j3100/dmareg",
+      "j3100/floppy",
+      "j3100/j3100",
+      "j3100/sasi",
+      "j3100/slkeyboard",
+      "j3100/slmemory",
+      "j3100/slsystem",
+      "noise",
+      "pcm1bit",
+      "rp5c01",
+      "upd765a"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 33,
+    "defines": [
+      "-D_J3100SL=1"
+    ],
+    "resource_scripts": [
+      "src/res/j3100.rc"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/j3100/display.cpp",
+      "src/vm/j3100/dmareg.cpp",
+      "src/vm/j3100/floppy.cpp",
+      "src/vm/j3100/j3100.cpp",
+      "src/vm/j3100/sasi.cpp",
+      "src/vm/j3100/slkeyboard.cpp",
+      "src/vm/j3100/slmemory.cpp",
+      "src/vm/j3100/slsystem.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/rp5c01.cpp",
+      "src/vm/upd765a.cpp"
+    ]
+  },
+  "config_name": "\"j3100sl\"",
+  "device_name": "\"TOSHIBA J-3100SL\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "j3100sl",
+  "output_sha256": {
+    "src/config.cpp": "34e16f01b4d185bff8194aca819f7dc58e3f163fac985caa2c2a9a7c46b693e3",
+    "src/config.h": "9183e407a1467df5d4da8aeba21f5e4a1ae6b6585bbdf5a3b40dd00fdcac98ac",
+    "src/machine_devices.h": "a2a7412ed97aa5eb2bf0278d1be6c66e92fc1d3a127c451970a9fa68a414339a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 117,
+      "kept_lines": 87
+    },
+    "config_source": {
+      "dropped_lines": 321,
+      "kept_lines": 188
+    },
+    "macro_count": 4823
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/j3100sl.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

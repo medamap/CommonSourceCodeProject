@@ -1,0 +1,89 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "msm58321": "NEO_MACHINE_DEVICE_MSM58321",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "smc777/memory": "NEO_MACHINE_DEVICE_SMC777_MEMORY",
+      "smc777/smc777": "NEO_MACHINE_DEVICE_SMC777_SMC777",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "datarec",
+      "disk",
+      "event",
+      "hd46505",
+      "mb8877",
+      "msm58321",
+      "noise",
+      "pcm1bit",
+      "smc777/memory",
+      "smc777/smc777",
+      "sn76489an",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 24,
+    "defines": [
+      "-D_SMC70=1"
+    ],
+    "resource_scripts": [
+      "src/res/smc70.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/smc777/memory.cpp",
+      "src/vm/smc777/smc777.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"smc70\"",
+  "device_name": "\"SONY SMC-70\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "smc70",
+  "output_sha256": {
+    "src/config.cpp": "0d5a83d006f8c83349ac02f42a2ab62c2bcb3d552165ebe7f2e3b95aee7763fb",
+    "src/config.h": "0fb2c5ed082bf001c07400206aa3dc6b605816d181fc3e0dd3629bfd35f0f805",
+    "src/machine_devices.h": "2f0747a204edb3452cb9d524134f2f0480d9f88c22af87ba1e985a9312044700"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 100,
+      "kept_lines": 104
+    },
+    "config_source": {
+      "dropped_lines": 238,
+      "kept_lines": 270
+    },
+    "macro_count": 4836
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/smc70.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

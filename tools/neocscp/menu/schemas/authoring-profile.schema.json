@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "scope",
+    "source_sha256",
+    "macros"
+  ],
+  "properties": {
+    "kind": {
+      "const": "rc-authoring-profile-v1"
+    },
+    "scope": {
+      "enum": [
+        "fixture-only",
+        "review-only",
+        "production"
+      ]
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "macros": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "defined",
+          "value",
+          "evidence"
+        ],
+        "properties": {
+          "defined": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "code_page": {
+      "enum": [
+        932,
+        1252,
+        65001
+      ]
+    },
+    "code_page_evidence": {
+      "type": "string"
+    },
+    "approval_ref": {
+      "type": "string"
+    },
+    "authoring_include_evidence": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

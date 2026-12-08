@@ -1,0 +1,128 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mcs48": "NEO_MACHINE_DEVICE_MCS48",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pc6001/floppy": "NEO_MACHINE_DEVICE_PC6001_FLOPPY",
+      "pc6001/joystick": "NEO_MACHINE_DEVICE_PC6001_JOYSTICK",
+      "pc6001/memory": "NEO_MACHINE_DEVICE_PC6001_MEMORY",
+      "pc6001/memory_draw": "NEO_MACHINE_DEVICE_PC6001_MEMORY_DRAW",
+      "pc6001/pc6001": "NEO_MACHINE_DEVICE_PC6001_PC6001",
+      "pc6001/sub": "NEO_MACHINE_DEVICE_PC6001_SUB",
+      "pc6001/timer": "NEO_MACHINE_DEVICE_PC6001_TIMER",
+      "pc6031": "NEO_MACHINE_DEVICE_PC6031",
+      "pc80s31k": "NEO_MACHINE_DEVICE_PC80S31K",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "upd7752": "NEO_MACHINE_DEVICE_UPD7752",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "datarec",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8255",
+      "io",
+      "mcs48",
+      "noise",
+      "pc6001/floppy",
+      "pc6001/joystick",
+      "pc6001/memory",
+      "pc6001/memory_draw",
+      "pc6001/pc6001",
+      "pc6001/sub",
+      "pc6001/timer",
+      "pc6031",
+      "pc80s31k",
+      "prnfile",
+      "upd765a",
+      "upd7752",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 37,
+    "defines": [
+      "-D_PC6601=1"
+    ],
+    "resource_scripts": [
+      "src/res/pc6601.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mcs48.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pc6001/floppy.cpp",
+      "src/vm/pc6001/joystick.cpp",
+      "src/vm/pc6001/memory.cpp",
+      "src/vm/pc6001/memory_draw.cpp",
+      "src/vm/pc6001/pc6001.cpp",
+      "src/vm/pc6001/sub.cpp",
+      "src/vm/pc6001/timer.cpp",
+      "src/vm/pc6031.cpp",
+      "src/vm/pc80s31k.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/upd7752.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"pc6601\"",
+  "device_name": "\"NEC PC-6601\"",
+  "generated_at": "2026-12-04T23:31:13",
+  "machine": "pc6601",
+  "output_sha256": {
+    "src/config.cpp": "d733fc893252ba09e1a19de86c962d7f99b0c1069a398d9f0a49f0d3062a662d",
+    "src/config.h": "0cd9b20c02e341373c4971f39a8e4e4206f26bcdff5a706221b73ce81bc06a79",
+    "src/machine_devices.h": "d8f6acc20a3fbf1b98cf23a1de87924f79eb7ad1ccc8b18fdae12543b2f99c06"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 97,
+      "kept_lines": 107
+    },
+    "config_source": {
+      "dropped_lines": 226,
+      "kept_lines": 282
+    },
+    "macro_count": 4842
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pc6601.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

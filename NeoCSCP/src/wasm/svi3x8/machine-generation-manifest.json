@@ -1,0 +1,116 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "svi3x8/joystick": "NEO_MACHINE_DEVICE_SVI3X8_JOYSTICK",
+      "svi3x8/keyboard": "NEO_MACHINE_DEVICE_SVI3X8_KEYBOARD",
+      "svi3x8/memory_ex": "NEO_MACHINE_DEVICE_SVI3X8_MEMORY_EX",
+      "svi3x8/msx_ex": "NEO_MACHINE_DEVICE_SVI3X8_MSX_EX",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "ym2413": "NEO_MACHINE_DEVICE_YM2413",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "datarec",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8255",
+      "io",
+      "noise",
+      "not",
+      "pcm1bit",
+      "prnfile",
+      "svi3x8/joystick",
+      "svi3x8/keyboard",
+      "svi3x8/memory_ex",
+      "svi3x8/msx_ex",
+      "tms9918a",
+      "ym2413",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 33,
+    "defines": [
+      "-D_SVI3X8=1"
+    ],
+    "resource_scripts": [
+      "src/res/svi3x8.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/svi3x8/joystick.cpp",
+      "src/vm/svi3x8/keyboard.cpp",
+      "src/vm/svi3x8/memory_ex.cpp",
+      "src/vm/svi3x8/msx_ex.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/ym2413.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"svi3x8\"",
+  "device_name": "\"SPECTRAVIDEO SVI-3x8\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "svi3x8",
+  "output_sha256": {
+    "src/config.cpp": "bddf2d2acf8749625f0f3881b0e5f839bbd610db739aa94226fe3cc34f4dbdac",
+    "src/config.h": "fdc54e868a46e4f339ae47eaa21ab0f5865ba5d5af3d7783a213f8d0610a786b",
+    "src/machine_devices.h": "e34b62953bad8ac7538be4427d02daaada149c602a422ef3d7c06032192b0bf7"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 102,
+      "kept_lines": 102
+    },
+    "config_source": {
+      "dropped_lines": 237,
+      "kept_lines": 271
+    },
+    "macro_count": 4831
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/svi3x8.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

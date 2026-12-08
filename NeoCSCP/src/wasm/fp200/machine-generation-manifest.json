@@ -1,0 +1,77 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fp200/fp200": "NEO_MACHINE_DEVICE_FP200_FP200",
+      "fp200/io": "NEO_MACHINE_DEVICE_FP200_IO",
+      "i8080": "NEO_MACHINE_DEVICE_I8080",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "rp5c01": "NEO_MACHINE_DEVICE_RP5C01"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "fp200/fp200",
+      "fp200/io",
+      "i8080",
+      "memory",
+      "noise",
+      "rp5c01"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 20,
+    "defines": [
+      "-D_FP200=1"
+    ],
+    "resource_scripts": [
+      "src/res/fp200.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fp200/fp200.cpp",
+      "src/vm/fp200/io.cpp",
+      "src/vm/i8080.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/rp5c01.cpp"
+    ]
+  },
+  "config_name": "\"fp200\"",
+  "device_name": "\"CASIO FP-200\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "fp200",
+  "output_sha256": {
+    "src/config.cpp": "2c56f89a78be0554b4137f05020eabbef6804ae834bcabaa62d235dc2deec66b",
+    "src/config.h": "58b1771e32896cf9a69b9b015b4e79b916f251bc84a632097306a41fe29fc295",
+    "src/machine_devices.h": "783046271e46e5c75603ca544a23132b9af8dfb903d1efc0572ee4d8060be228"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 113,
+      "kept_lines": 91
+    },
+    "config_source": {
+      "dropped_lines": 314,
+      "kept_lines": 197
+    },
+    "macro_count": 4820
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/fp200.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -51,6 +51,7 @@
 	#define USE_BINARY_FILE_TMP	8
 	#define USE_BUBBLE_TMP		16
 	#define MAX_VOLUME_TMP		32
+	#define USE_GENERAL_PARAM_TMP	1
 #else
 	#define USE_CART_TMP		USE_CART
 	#define USE_FLOPPY_DISK_TMP	USE_FLOPPY_DISK
@@ -64,6 +65,7 @@
 	#ifdef USE_SOUND_VOLUME
 		#define MAX_VOLUME_TMP	USE_SOUND_VOLUME
 	#endif
+	#define USE_GENERAL_PARAM_TMP	USE_GENERAL_PARAM
 #endif
 
 void DLL_PREFIX initialize_config();
@@ -81,6 +83,9 @@ typedef struct {
 	#endif
 	#if defined(USE_SHARED_DLL) || defined(USE_DIPSWITCH)
 		uint32_t dipswitch;
+	#endif
+	#if defined(USE_SHARED_DLL) || defined(USE_OPTION_SWITCH)
+		int option_switch;
 	#endif
 	#if defined(USE_SHARED_DLL) || defined(USE_DEVICE_TYPE)
 		int device_type;
@@ -181,7 +186,7 @@ typedef struct {
 	// filter
 	#if defined(USE_SHARED_DLL) || defined(USE_SCREEN_FILTER)
 		int filter_type;
-    #endif
+	#endif
 
     #if defined(__ANDROID__) // Medamap
         int shader_type;
@@ -226,10 +231,6 @@ typedef struct {
 		_TCHAR mame2608_dll_path[_MAX_PATH];
 	#endif
 	
-	#if defined(USE_CMU800)
-	int cmu800_tempo;
-	#endif
-
 	// input
 	#if defined(USE_SHARED_DLL) || defined(USE_JOYSTICK)
 		int joy_buttons[8][16];
@@ -245,6 +246,11 @@ typedef struct {
 	// printer
 	#if defined(USE_SHARED_DLL) || defined(USE_PRINTER)
 		_TCHAR printer_dll_path[_MAX_PATH];
+	#endif
+	
+	// misc
+	#if defined(USE_SHARED_DLL) || defined(USE_GENERAL_PARAM)
+		int general_param[USE_GENERAL_PARAM_TMP];
 	#endif
 	
 	// debug

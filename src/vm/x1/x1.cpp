@@ -226,10 +226,11 @@ VM::VM(EMU* parent_emu) : VM_TEMPLATE(parent_emu)
 	ctc->set_constant_clock(1, CPU_CLOCKS >> 1);
 	ctc->set_constant_clock(2, CPU_CLOCKS >> 1);
 	sio->set_context_rts(1, mouse, SIG_MOUSE_RTS, 1);
-    if(config.serial_type == 2) {
-        MIDI *midi = new MIDI(this, emu);
-        sio->set_context_send(0, midi, SIG_MIDI_OUT);
-    }
+	if(config.serial_type == 2) {
+		MIDI *midi = new MIDI(this, emu);
+		sio->set_context_send(0, midi, SIG_MIDI_OUT);
+		midi->set_context_in(sio, SIG_Z80SIO_RECV_CH0, 0xff);
+	}
 //	sio->set_tx_clock(0, 9600 * 16);	// 9600 baud for RS-232C
 //	sio->set_rx_clock(0, 9600 * 16);	// clock is from Z-80CTC ch1 (2MHz/13)
 //	sio->set_tx_clock(1, 4800 * 16);	// 4800 baud for mouse
@@ -460,9 +461,27 @@ VM::VM(EMU* parent_emu) : VM_TEMPLATE(parent_emu)
 #endif
 	
 	// initialize all devices
+	begin_raw_catalog_generation(DEVICE_NAME, CONFIG_NAME);
+	memory->set_raw_slot_prefix("memory");
+	emm->set_raw_slot_prefix("emm");
+	display->set_raw_slot_prefix("display");
+	iobus->set_raw_slot_prefix("iobus");
+	cz8rb->set_raw_slot_prefix("cz8rb");
+	crtc->set_raw_slot_prefix("crtc");
+	psg->set_raw_slot_prefix("psg");
+	cpu->set_raw_slot_prefix("cpu.z80");
+	ctc->set_raw_slot_prefix("ctc.main");
+	sio->set_raw_slot_prefix("sio.main");
+	if(sound_type >= 1) ctc1->set_raw_slot_prefix("ctc.sound1");
+	if(sound_type == 2) ctc2->set_raw_slot_prefix("ctc.sound2");
+#ifdef _X1TURBO_FEATURE
+	dma->set_raw_slot_prefix("dma");
+#endif
+	display->register_raw_catalog();
 	for(DEVICE* device = first_device; device; device = device->next_device) {
 		device->initialize();
 	}
+	finalize_raw_catalog_generation();
 	if(!pseudo_sub_cpu) {
 		// load rom images after cpustate is allocated
 		cpu_sub->load_rom_image(create_local_path(SUB_ROM_FILE_NAME));
@@ -496,6 +515,16 @@ VM::VM(EMU* parent_emu) : VM_TEMPLATE(parent_emu)
 			create_local_path(config.last_hard_disk_path[drv], _MAX_PATH, _T("SASI%d.DAT"), drv);
 		}
 	}
+}
+
+void VM::lock_raw_catalog()
+{
+	emu->lock_vm();
+}
+
+void VM::unlock_raw_catalog()
+{
+	emu->unlock_vm();
 }
 
 VM::~VM()
@@ -770,6 +799,19 @@ void VM::open_floppy_disk(int drv, const _TCHAR* file_path, int bank)
 	fdc->open_disk(drv, file_path, bank);
 	
 #ifdef _X1TURBO_FEATURE
+	// for convenience
+	if(fdc->get_media_type(drv) == MEDIA_TYPE_144) {
+		if(fdc->get_drive_type(drv) == DRIVE_TYPE_2HD) {
+			fdc->set_drive_type(drv, DRIVE_TYPE_144);
+			fdc->set_drive_rpm(drv, 300);
+		}
+	} else if(fdc->get_media_type(drv) == MEDIA_TYPE_2HD) {
+		if(fdc->get_drive_type(drv) == DRIVE_TYPE_144) {
+			fdc->set_drive_type(drv, DRIVE_TYPE_2HD);
+			fdc->set_drive_rpm(drv, 360);
+		}
+	} else
+#endif
 	if(fdc->get_media_type(drv) == MEDIA_TYPE_2DD) {
 		if(fdc->get_drive_type(drv) == DRIVE_TYPE_2D) {
 			fdc->set_drive_type(drv, DRIVE_TYPE_2DD);
@@ -779,7 +821,6 @@ void VM::open_floppy_disk(int drv, const _TCHAR* file_path, int bank)
 			fdc->set_drive_type(drv, DRIVE_TYPE_2D);
 		}
 	}
-#endif
 }
 
 void VM::close_floppy_disk(int drv)
@@ -1036,12 +1077,13 @@ bool VM::process_state(FILEIO* state_fio, bool loading)
 	}
 	for(DEVICE* device = first_device; device; device = device->next_device) {
 #if defined(__GNUC__) || defined(__clang__) // @shikarunochi
-        int offset = ((int)strlen(typeid(*device).name()) > 10) ? 2 : 1;
-        const _TCHAR *name = char_to_tchar(typeid(*device).name() + offset); // skip length
+		int offset = ((int)strlen(typeid(*device).name()) > 10) ? 2 : 1;
+		const _TCHAR *name = char_to_tchar(typeid(*device).name() + offset); // skip length
 #else
-        const _TCHAR *name = char_to_tchar(typeid(*device).name() + 6); // skip "class "
+		const _TCHAR *name = char_to_tchar(typeid(*device).name() + 6); // skip "class "
 #endif
 		int len = (int)_tcslen(name);
+		
 		if(!state_fio->StateCheckInt32(len)) {
 			return false;
 		}

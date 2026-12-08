@@ -1,0 +1,80 @@
+{
+  "build_options": {
+    "device_macros": {
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "hc80/hc80": "NEO_MACHINE_DEVICE_HC80_HC80",
+      "hc80/io": "NEO_MACHINE_DEVICE_HC80_IO",
+      "hc80/memory": "NEO_MACHINE_DEVICE_HC80_MEMORY",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "ptf20": "NEO_MACHINE_DEVICE_PTF20",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "beep",
+      "disk",
+      "event",
+      "hc80/hc80",
+      "hc80/io",
+      "hc80/memory",
+      "i8251",
+      "ptf20",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 21,
+    "defines": [
+      "-D_HC80=1"
+    ],
+    "resource_scripts": [
+      "src/res/hc80.rc"
+    ],
+    "vm_sources": [
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hc80/hc80.cpp",
+      "src/vm/hc80/io.cpp",
+      "src/vm/hc80/memory.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/ptf20.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"hc80\"",
+  "device_name": "\"EPSON HC-80\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "hc80",
+  "output_sha256": {
+    "src/config.cpp": "d1b5e4d641c328c3625459702813ee8095a65bdbb4471677e4a34d72f9cb38ed",
+    "src/config.h": "adb673546b274518d65e7d9af15e8cf8d4483cd3a1f7539c72508570a1ee0f86",
+    "src/machine_devices.h": "48605ff30d441d92b060cd2eaf0fbebec3a9d6ec59d9126702b25c72b2d91386"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 116,
+      "kept_lines": 88
+    },
+    "config_source": {
+      "dropped_lines": 317,
+      "kept_lines": 192
+    },
+    "macro_count": 4821
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/hc80.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

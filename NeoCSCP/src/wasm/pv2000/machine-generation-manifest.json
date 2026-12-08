@@ -1,0 +1,83 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "pv2000/cmt": "NEO_MACHINE_DEVICE_PV2000_CMT",
+      "pv2000/keyboard": "NEO_MACHINE_DEVICE_PV2000_KEYBOARD",
+      "pv2000/printer": "NEO_MACHINE_DEVICE_PV2000_PRINTER",
+      "pv2000/pv2000": "NEO_MACHINE_DEVICE_PV2000_PV2000",
+      "sn76489an": "NEO_MACHINE_DEVICE_SN76489AN",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "event",
+      "io",
+      "memory",
+      "pv2000/cmt",
+      "pv2000/keyboard",
+      "pv2000/printer",
+      "pv2000/pv2000",
+      "sn76489an",
+      "tms9918a",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 22,
+    "defines": [
+      "-D_PV2000=1"
+    ],
+    "resource_scripts": [
+      "src/res/pv2000.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/pv2000/cmt.cpp",
+      "src/vm/pv2000/keyboard.cpp",
+      "src/vm/pv2000/printer.cpp",
+      "src/vm/pv2000/pv2000.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"pv2000\"",
+  "device_name": "\"CASIO PV-2000\"",
+  "generated_at": "2026-12-04T23:31:15",
+  "machine": "pv2000",
+  "output_sha256": {
+    "src/config.cpp": "67967951dc7811592c1a49a41b7483012e708874b6a36df9262bec9d59b8f7c0",
+    "src/config.h": "7b6746d792306e1d5ffe5cebfe571164b22aad1573b65831900e10528c9861ba",
+    "src/machine_devices.h": "50f1be5aed2fcadf096a164ac884888e13c8a15a5e8dd68e6936551280efeb08"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 107,
+      "kept_lines": 97
+    },
+    "config_source": {
+      "dropped_lines": 270,
+      "kept_lines": 241
+    },
+    "macro_count": 4823
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pv2000.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "build_options": {
+    "device_macros": {
+      "beep": "NEO_MACHINE_DEVICE_BEEP",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "x07/io": "NEO_MACHINE_DEVICE_X07_IO",
+      "x07/x07": "NEO_MACHINE_DEVICE_X07_X07",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "beep",
+      "event",
+      "memory",
+      "x07/io",
+      "x07/x07",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 18,
+    "defines": [
+      "-D_X07=1"
+    ],
+    "resource_scripts": [
+      "src/res/x07.rc"
+    ],
+    "vm_sources": [
+      "src/vm/beep.cpp",
+      "src/vm/event.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/x07/io.cpp",
+      "src/vm/x07/x07.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"x07\"",
+  "device_name": "\"CANON X-07\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "x07",
+  "output_sha256": {
+    "src/config.cpp": "eba2a5123e67357cfc185bae1c9bb9b19b197ece9727154df2c9286542d1e682",
+    "src/config.h": "534f89aba51765b91684cc6821b97266168f34587cb1c2bf6663293bcab4ec9e",
+    "src/machine_devices.h": "54e4eb02d0e22eff6736e5791fc0d48922690d037ee76e3bbdf00841a99a1487"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 114,
+      "kept_lines": 90
+    },
+    "config_source": {
+      "dropped_lines": 317,
+      "kept_lines": 194
+    },
+    "macro_count": 4826
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/x07.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -100,6 +100,22 @@ void Z80SIO::initialize()
 		port[ch].sync = true;
 		port[ch].sync_bit = 0;
 	}
+	raw_region_metadata_t metadata;
+	init_raw_region_metadata(&metadata,"registers","Z80 SIO Registers","Z80 SIO","registers","sio",
+		"canonical_fields/z80sio-v1",36,1,36,false,RAW_ATOMICITY_READ_ONLY,RAW_WRITE_NONE,"main SIO for X1 family");
+	for(int ch=0;ch<2;ch++){for(int r=0;r<8;r++){char name[32]; snprintf(name,sizeof(name),"ch%d.wr%d",ch,r); add_raw_field(&metadata,name,(uint16_t)(ch*18+r),1,false,0xff);}
+		const char* names[]={"vector","affect","overflow","underrun","abort","sync","req_intr","in_service","dcd","cts"};
+		for(int i=0;i<10;i++){char name[32]; snprintf(name,sizeof(name),"ch%d.%s",ch,names[i]); add_raw_field(&metadata,name,(uint16_t)(ch*18+8+i),1,false,0xff);}}
+	register_raw_region("registers",metadata,0,raw_read);
+}
+
+raw_transfer_status_t Z80SIO::raw_read(void* owner, uint32_t, uint64_t offset, uint8_t* dst, size_t size)
+{
+	Z80SIO* self=(Z80SIO*)owner; uint8_t bytes[36];
+	for(int ch=0;ch<2;ch++){int p=ch*18; memcpy(bytes+p,self->port[ch].wr,8); p+=8; bytes[p++]=self->port[ch].vector; bytes[p++]=self->port[ch].affect;
+		bytes[p++]=self->port[ch].over_flow?1:0; bytes[p++]=self->port[ch].under_run?1:0; bytes[p++]=self->port[ch].abort?1:0; bytes[p++]=self->port[ch].sync?1:0;
+		bytes[p++]=self->port[ch].req_intr?1:0; bytes[p++]=self->port[ch].in_service?1:0; bytes[p++]=self->port[ch].dcd?1:0; bytes[p++]=self->port[ch].cts?1:0;}
+	if(size!=0) memcpy(dst,bytes+(size_t)offset,size); return RAW_TRANSFER_OK;
 }
 
 void Z80SIO::reset()

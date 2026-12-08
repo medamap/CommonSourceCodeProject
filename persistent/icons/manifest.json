@@ -1,0 +1,179 @@
+{
+  "format": "64x64 RGBA8 PNG",
+  "screen_role_evidence": {
+    "scope": "Android source and resources in this checkout",
+    "mapping": "EmulatorActivity.iconResouceId: 12 system and 8 media IDs; screen absent",
+    "runtime": "EmulatorActivity.loadBitmap resolves the mapping for android_main.cpp JNI",
+    "references": "No code, XML layout, or dynamic drawable-name lookup refers to screen. See TEM-0131 evidence/screen-role.txt."
+  },
+  "files": {
+    "binary.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/binary.png",
+      "source_sha256": "a2ae1da7e58106c82fc917f34c88078bda2990c3aa437d5b380ad36cc098b6c2",
+      "sha256": "a2ae1da7e58106c82fc917f34c88078bda2990c3aa437d5b380ad36cc098b6c2",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "blindness.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/blindness.png",
+      "source_sha256": "f16d690ea93cbb720700779cfce7e536224cba90411a0fb6f3f17f12ae08d118",
+      "sha256": "f16d690ea93cbb720700779cfce7e536224cba90411a0fb6f3f17f12ae08d118",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "bubble.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/bubble.png",
+      "source_sha256": "0d2cb1f6e0b0f35f640673eab10b1a41e94b8951ca19fd4744fcb6373c7a6ef3",
+      "sha256": "0d2cb1f6e0b0f35f640673eab10b1a41e94b8951ca19fd4744fcb6373c7a6ef3",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "cart.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/cart.png",
+      "source_sha256": "490208746015a29df76dc4830b48db81c11ce288ca2901a85be3d000a9ceb1d2",
+      "sha256": "490208746015a29df76dc4830b48db81c11ce288ca2901a85be3d000a9ceb1d2",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "cd.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/cd.png",
+      "source_sha256": "33fccfca212d279843830fbbb6311b36a11dcf68b6cc3671121b31f6fe2d0070",
+      "sha256": "33fccfca212d279843830fbbb6311b36a11dcf68b6cc3671121b31f6fe2d0070",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "config.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/config.png",
+      "source_sha256": "2e7a9de27e2184a9228558389c69ab0d0539f1689b4e78d88f03146d3756e82e",
+      "sha256": "2e7a9de27e2184a9228558389c69ab0d0539f1689b4e78d88f03146d3756e82e",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "exit.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/exit.png",
+      "source_sha256": "b8055d528c2dfd2ec4d28740949f13874eaef16bb9e0517107192bba7d74b2cd",
+      "sha256": "b8055d528c2dfd2ec4d28740949f13874eaef16bb9e0517107192bba7d74b2cd",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "floppy.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/floppy.png",
+      "source_sha256": "0efd73f3eec6fa14d339cf296130efadff5e114068e04afc189a9381b4912b4e",
+      "sha256": "0efd73f3eec6fa14d339cf296130efadff5e114068e04afc189a9381b4912b4e",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "hdd.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/hdd.png",
+      "source_sha256": "29ea79b5c0e608a5c7b645a4465a223a5cfdd85cfa4cb398ba24c73247a2ce34",
+      "sha256": "29ea79b5c0e608a5c7b645a4465a223a5cfdd85cfa4cb398ba24c73247a2ce34",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "joystick.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/joystick.png",
+      "source_sha256": "8c4efe9f6a3bfc911d78aad7f4ef9115b79b9f155fbc1fb36d2a123f4347a2b1",
+      "sha256": "8c4efe9f6a3bfc911d78aad7f4ef9115b79b9f155fbc1fb36d2a123f4347a2b1",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "keyboard.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/keyboard.png",
+      "source_sha256": "d89e603219d02af2e0000e943a15d70d87be8a9c7deca9f78252d76ecde69a30",
+      "sha256": "d89e603219d02af2e0000e943a15d70d87be8a9c7deca9f78252d76ecde69a30",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "midi.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/midi.png",
+      "source_sha256": "b3a50520815ff42854ec2da8a9faa5caa4b404bf622619ef52194ed96cafea13",
+      "sha256": "b3a50520815ff42854ec2da8a9faa5caa4b404bf622619ef52194ed96cafea13",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "mouse.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/mouse.png",
+      "source_sha256": "f8bd27d543a56dea73b310e102184f4240711db60a3ec98428538386f7c12f3a",
+      "sha256": "f8bd27d543a56dea73b310e102184f4240711db60a3ec98428538386f7c12f3a",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "pcg.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/pcg.png",
+      "source_sha256": "1ea1fa7b8676ee6d5136c9f10eec03c0807971c61acdf700b8c60ca57c1f7502",
+      "sha256": "1ea1fa7b8676ee6d5136c9f10eec03c0807971c61acdf700b8c60ca57c1f7502",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "qd.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/qd.png",
+      "source_sha256": "5bad0fc2f5d4dcfee1799795b17f546c87cfa33e8d3620247d6fd611f4b1c3dd",
+      "sha256": "5bad0fc2f5d4dcfee1799795b17f546c87cfa33e8d3620247d6fd611f4b1c3dd",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "reset.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/reset.png",
+      "source_sha256": "bb09aae82418221c53634d5add001360cbddeb51bd7d75f137f631ba73990d79",
+      "sha256": "bb09aae82418221c53634d5add001360cbddeb51bd7d75f137f631ba73990d79",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "screen.png": {
+      "role": "unused_drawable",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/screen.png",
+      "source_sha256": "c684b2c5a88f741755e669bea5a16813c0221abb7b23a38b5a5ae868a3fd7882",
+      "sha256": "c684b2c5a88f741755e669bea5a16813c0221abb7b23a38b5a5ae868a3fd7882",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "screenshot.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/screenshot.png",
+      "source_sha256": "fe0ebc7a7ffce5e23064e339363cbb02b75465e7c23ff89a45aed07ab2784e42",
+      "sha256": "e45b280697efce2ed0c62362a7a04dd92aa54940d67a813ff78edc7343417010",
+      "source_chromatic_pixels": 162,
+      "conversion": "Rec.601 luma rounded to nearest for non-gray RGB only; alpha preserved"
+    },
+    "sound.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/sound.png",
+      "source_sha256": "2146de10c03f1a7f96023678ea0e6a73579d445f5bc33b9d80b3717405dabed8",
+      "sha256": "2146de10c03f1a7f96023678ea0e6a73579d445f5bc33b9d80b3717405dabed8",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "tape.png": {
+      "role": "media",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/tape.png",
+      "source_sha256": "421045669065fa96384fef70a6208020383457fdffe71d1896981c761ac45ebd",
+      "sha256": "421045669065fa96384fef70a6208020383457fdffe71d1896981c761ac45ebd",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    },
+    "wallpaper.png": {
+      "role": "system",
+      "source": "/Volumes/PoppoSSD2T/Projects/ClaudeCodeProjects/CommonSourceCodeProjectForMerge/androidstudio/app/src/main/res/drawable/wallpaper.png",
+      "source_sha256": "43978426bdada6839bb304a0eed27fe1f3d62ed1a201ed47c594aff482c78092",
+      "sha256": "43978426bdada6839bb304a0eed27fe1f3d62ed1a201ed47c594aff482c78092",
+      "source_chromatic_pixels": 0,
+      "conversion": null
+    }
+  }
+}

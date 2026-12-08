@@ -1,0 +1,80 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "jr100/jr100": "NEO_MACHINE_DEVICE_JR100_JR100",
+      "jr100/memory": "NEO_MACHINE_DEVICE_JR100_MEMORY",
+      "mc6800": "NEO_MACHINE_DEVICE_MC6800",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "sy6522": "NEO_MACHINE_DEVICE_SY6522"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "jr100/jr100",
+      "jr100/memory",
+      "mc6800",
+      "noise",
+      "not",
+      "pcm1bit",
+      "sy6522"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 21,
+    "defines": [
+      "-D_JR100=1"
+    ],
+    "resource_scripts": [
+      "src/res/jr100.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/jr100/jr100.cpp",
+      "src/vm/jr100/memory.cpp",
+      "src/vm/mc6800.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/sy6522.cpp"
+    ]
+  },
+  "config_name": "\"jr100\"",
+  "device_name": "\"National JR-100\"",
+  "generated_at": "2026-12-04T23:31:11",
+  "machine": "jr100",
+  "output_sha256": {
+    "src/config.cpp": "64eb6f3a9d2da3a25494dc1e51bc604f483674d01b613c7ffc14985f636a51e6",
+    "src/config.h": "0553d4a2c778c2c23ada7fd85a4fb058e8f6d1d381cdcb95380909f5fb53d887",
+    "src/machine_devices.h": "fd1579c0190978a9547cb5d91be0241f9c3a2c272596e2c96626fecc09aa4d0a"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 109,
+      "kept_lines": 95
+    },
+    "config_source": {
+      "dropped_lines": 282,
+      "kept_lines": 229
+    },
+    "macro_count": 4820
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/jr100.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

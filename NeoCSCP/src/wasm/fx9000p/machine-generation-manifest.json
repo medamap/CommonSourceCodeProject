@@ -1,0 +1,77 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fx9000p/fx9000p": "NEO_MACHINE_DEVICE_FX9000P_FX9000P",
+      "fx9000p/io": "NEO_MACHINE_DEVICE_FX9000P_IO",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "fx9000p/fx9000p",
+      "fx9000p/io",
+      "hd46505",
+      "memory",
+      "noise",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 20,
+    "defines": [
+      "-D_FX9000P=1"
+    ],
+    "resource_scripts": [
+      "src/res/fx9000p.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fx9000p/fx9000p.cpp",
+      "src/vm/fx9000p/io.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"fx9000p\"",
+  "device_name": "\"CASIO FX-9000P\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "fx9000p",
+  "output_sha256": {
+    "src/config.cpp": "530b5f2a850c9d4845b38f47c44d905d6986ae36e2ba0e201f4c699072454907",
+    "src/config.h": "b42c9dfaef47a658e32bb95a43f8532e9af3539baf3aaa99ee2ad503a94f312f",
+    "src/machine_devices.h": "2331de40c66ea9676b5507d9d30a3f838d3c5ce0a369fd84f35e7a52129c3269"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 112,
+      "kept_lines": 92
+    },
+    "config_source": {
+      "dropped_lines": 313,
+      "kept_lines": 198
+    },
+    "macro_count": 4820
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/fx9000p.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "build_options": {
+    "device_macros": {
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "scv/io": "NEO_MACHINE_DEVICE_SCV_IO",
+      "scv/memory": "NEO_MACHINE_DEVICE_SCV_MEMORY",
+      "scv/scv": "NEO_MACHINE_DEVICE_SCV_SCV",
+      "scv/sound": "NEO_MACHINE_DEVICE_SCV_SOUND",
+      "scv/vdp": "NEO_MACHINE_DEVICE_SCV_VDP",
+      "upd7801": "NEO_MACHINE_DEVICE_UPD7801"
+    },
+    "device_set": [
+      "event",
+      "scv/io",
+      "scv/memory",
+      "scv/scv",
+      "scv/sound",
+      "scv/vdp",
+      "upd7801"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 19,
+    "defines": [
+      "-D_SCV=1"
+    ],
+    "resource_scripts": [
+      "src/res/scv.rc"
+    ],
+    "vm_sources": [
+      "src/vm/event.cpp",
+      "src/vm/scv/io.cpp",
+      "src/vm/scv/memory.cpp",
+      "src/vm/scv/scv.cpp",
+      "src/vm/scv/sound.cpp",
+      "src/vm/scv/vdp.cpp",
+      "src/vm/upd7801.cpp"
+    ]
+  },
+  "config_name": "\"scv\"",
+  "device_name": "\"EPOCH SCV\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "scv",
+  "output_sha256": {
+    "src/config.cpp": "708e2602e9a92a832295b97202efe0fb682c98b91f1d61b0320d4958125b37cb",
+    "src/config.h": "1e248afb78b7aa9d7d93f96b217dfddf2166a7cc1ce5d61e702b971781f8b682",
+    "src/machine_devices.h": "1cf1ee0b933c7c4c0bb8d090915b3469ac2c9f990b2d7e30d7e36cba9ff1ce7d"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 115,
+      "kept_lines": 89
+    },
+    "config_source": {
+      "dropped_lines": 304,
+      "kept_lines": 208
+    },
+    "macro_count": 4817
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/scv.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

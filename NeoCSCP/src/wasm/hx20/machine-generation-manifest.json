@@ -1,0 +1,131 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "msx/joystick": "NEO_MACHINE_DEVICE_MSX_JOYSTICK",
+      "msx/kanjirom": "NEO_MACHINE_DEVICE_MSX_KANJIROM",
+      "msx/keyboard": "NEO_MACHINE_DEVICE_MSX_KEYBOARD",
+      "msx/memory_ex": "NEO_MACHINE_DEVICE_MSX_MEMORY_EX",
+      "msx/msx_ex": "NEO_MACHINE_DEVICE_MSX_MSX_EX",
+      "msx/printer": "NEO_MACHINE_DEVICE_MSX_PRINTER",
+      "msx/psg_stereo": "NEO_MACHINE_DEVICE_MSX_PSG_STEREO",
+      "msx/scc": "NEO_MACHINE_DEVICE_MSX_SCC",
+      "msx/sound_cart": "NEO_MACHINE_DEVICE_MSX_SOUND_CART",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "tms9918a": "NEO_MACHINE_DEVICE_TMS9918A",
+      "ym2413": "NEO_MACHINE_DEVICE_YM2413",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "datarec",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8255",
+      "io",
+      "msx/joystick",
+      "msx/kanjirom",
+      "msx/keyboard",
+      "msx/memory_ex",
+      "msx/msx_ex",
+      "msx/printer",
+      "msx/psg_stereo",
+      "msx/scc",
+      "msx/sound_cart",
+      "noise",
+      "not",
+      "pcm1bit",
+      "prnfile",
+      "tms9918a",
+      "ym2413",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 38,
+    "defines": [
+      "-D_HX20=1"
+    ],
+    "resource_scripts": [
+      "src/res/hx20.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/msx/joystick.cpp",
+      "src/vm/msx/kanjirom.cpp",
+      "src/vm/msx/keyboard.cpp",
+      "src/vm/msx/memory_ex.cpp",
+      "src/vm/msx/msx_ex.cpp",
+      "src/vm/msx/printer.cpp",
+      "src/vm/msx/psg_stereo.cpp",
+      "src/vm/msx/scc.cpp",
+      "src/vm/msx/sound_cart.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/ym2413.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"hx20\"",
+  "device_name": "\"TOSHIBA HX-20+\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "hx20",
+  "output_sha256": {
+    "src/config.cpp": "9ce4b945bfba997de22c383209620d812189b24e51b65abe85b05383ac5af78e",
+    "src/config.h": "5d0523d68bf175eb80344c97b5dcaa1e29158cdd7e36be98374e1aff5960eede",
+    "src/machine_devices.h": "a677f973274e086df8bcc0f87aecafaef0e1cd19938746ec65db2304661d4a5f"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 99,
+      "kept_lines": 105
+    },
+    "config_source": {
+      "dropped_lines": 230,
+      "kept_lines": 278
+    },
+    "macro_count": 4841
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/hx20.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

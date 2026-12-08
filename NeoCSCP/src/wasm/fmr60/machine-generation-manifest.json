@@ -1,0 +1,135 @@
+{
+  "build_options": {
+    "device_macros": {
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmr50/bios": "NEO_MACHINE_DEVICE_FMR50_BIOS",
+      "fmr50/cmos": "NEO_MACHINE_DEVICE_FMR50_CMOS",
+      "fmr50/floppy": "NEO_MACHINE_DEVICE_FMR50_FLOPPY",
+      "fmr50/fmr50": "NEO_MACHINE_DEVICE_FMR50_FMR50",
+      "fmr50/keyboard": "NEO_MACHINE_DEVICE_FMR50_KEYBOARD",
+      "fmr50/memory": "NEO_MACHINE_DEVICE_FMR50_MEMORY",
+      "fmr50/scsi": "NEO_MACHINE_DEVICE_FMR50_SCSI",
+      "fmr50/timer": "NEO_MACHINE_DEVICE_FMR50_TIMER",
+      "harddisk": "NEO_MACHINE_DEVICE_HARDDISK",
+      "hd46505": "NEO_MACHINE_DEVICE_HD46505",
+      "hd63484": "NEO_MACHINE_DEVICE_HD63484",
+      "i286": "NEO_MACHINE_DEVICE_I286",
+      "i386_dasm": "NEO_MACHINE_DEVICE_I386_DASM",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8259": "NEO_MACHINE_DEVICE_I8259",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mb8877": "NEO_MACHINE_DEVICE_MB8877",
+      "msm58321": "NEO_MACHINE_DEVICE_MSM58321",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "scsi_dev": "NEO_MACHINE_DEVICE_SCSI_DEV",
+      "scsi_hdd": "NEO_MACHINE_DEVICE_SCSI_HDD",
+      "scsi_host": "NEO_MACHINE_DEVICE_SCSI_HOST",
+      "upd71071": "NEO_MACHINE_DEVICE_UPD71071"
+    },
+    "device_set": [
+      "disk",
+      "event",
+      "fmr50/bios",
+      "fmr50/cmos",
+      "fmr50/floppy",
+      "fmr50/fmr50",
+      "fmr50/keyboard",
+      "fmr50/memory",
+      "fmr50/scsi",
+      "fmr50/timer",
+      "harddisk",
+      "hd46505",
+      "hd63484",
+      "i286",
+      "i386_dasm",
+      "i8251",
+      "i8253",
+      "i8259",
+      "io",
+      "mb8877",
+      "msm58321",
+      "noise",
+      "pcm1bit",
+      "scsi_dev",
+      "scsi_hdd",
+      "scsi_host",
+      "upd71071"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 39,
+    "defines": [
+      "-D_FMR60=1",
+      "-DHAS_I286=1"
+    ],
+    "resource_scripts": [
+      "src/res/fmr60.rc"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmr50/bios.cpp",
+      "src/vm/fmr50/cmos.cpp",
+      "src/vm/fmr50/floppy.cpp",
+      "src/vm/fmr50/fmr50.cpp",
+      "src/vm/fmr50/keyboard.cpp",
+      "src/vm/fmr50/memory.cpp",
+      "src/vm/fmr50/scsi.cpp",
+      "src/vm/fmr50/timer.cpp",
+      "src/vm/harddisk.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/hd63484.cpp",
+      "src/vm/i286.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/scsi_dev.cpp",
+      "src/vm/scsi_hdd.cpp",
+      "src/vm/scsi_host.cpp",
+      "src/vm/upd71071.cpp"
+    ]
+  },
+  "config_name": "\"fmr60\"",
+  "device_name": "\"FUJITSU FMR-60\"",
+  "generated_at": "2026-12-04T23:31:10",
+  "machine": "fmr60",
+  "output_sha256": {
+    "src/config.cpp": "e39d777d8eb30ce398a0ecb7b02326437b25aab15209767dac86c32b2541445c",
+    "src/config.h": "2754a6d7d55c979d1ab7f19f7ac3282a14b15592c6fcacd19b19cd1cd663ae0c",
+    "src/machine_devices.h": "a86bd807af5d18d07b58c04a1e1419e8cff6257edee5d177d2baa54475552870"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 112,
+      "kept_lines": 92
+    },
+    "config_source": {
+      "dropped_lines": 302,
+      "kept_lines": 207
+    },
+    "macro_count": 4830
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/fmr60.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

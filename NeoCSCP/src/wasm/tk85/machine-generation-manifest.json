@@ -1,0 +1,86 @@
+{
+  "build_options": {
+    "device_macros": {
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "i8080": "NEO_MACHINE_DEVICE_I8080",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "tk80bs/display": "NEO_MACHINE_DEVICE_TK80BS_DISPLAY",
+      "tk80bs/keyboard": "NEO_MACHINE_DEVICE_TK80BS_KEYBOARD",
+      "tk80bs/membus": "NEO_MACHINE_DEVICE_TK80BS_MEMBUS",
+      "tk80bs/tk80bs": "NEO_MACHINE_DEVICE_TK80BS_TK80BS"
+    },
+    "device_set": [
+      "datarec",
+      "event",
+      "i8080",
+      "i8255",
+      "memory",
+      "noise",
+      "pcm1bit",
+      "tk80bs/display",
+      "tk80bs/keyboard",
+      "tk80bs/membus",
+      "tk80bs/tk80bs"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 23,
+    "defines": [
+      "-D_TK85=1"
+    ],
+    "resource_scripts": [
+      "src/res/tk85.rc"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/i8080.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/tk80bs/display.cpp",
+      "src/vm/tk80bs/keyboard.cpp",
+      "src/vm/tk80bs/membus.cpp",
+      "src/vm/tk80bs/tk80bs.cpp"
+    ]
+  },
+  "config_name": "\"tk85\"",
+  "device_name": "\"NEC TK-85\"",
+  "generated_at": "2026-12-04T23:31:16",
+  "machine": "tk85",
+  "output_sha256": {
+    "src/config.cpp": "ef21e5afbc2061db572e5d07c7f9e49030725822789b1cc59946f14e1a8975c8",
+    "src/config.h": "092140a2983b7ad23f26938ec48c7729ebc2c788dc2a866920fcbe8f5ccc61c1",
+    "src/machine_devices.h": "f06b5cb88122f8343e14437562c851fd2ab4c1ec5c10e3c6d90e49645257295c"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 111,
+      "kept_lines": 93
+    },
+    "config_source": {
+      "dropped_lines": 314,
+      "kept_lines": 197
+    },
+    "macro_count": 4843
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/tk85.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

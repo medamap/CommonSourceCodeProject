@@ -4,10 +4,6 @@
 	Author : Takeda.Toshiya
 	Date   : 2013.01.17-
 
- 	[for Android]
-	Modify : @shikarunochi
-	Date   : 2020.06.01-
-
 	[ common ]
 */
 #if defined(__ANDROID__)
@@ -50,9 +46,9 @@
 #include <math.h>
 #include "common.h"
 #include "fileio.h"
+
 #if defined(__ANDROID__)
 #include "config.h"
-
 #endif
 
 #if defined(__MINGW32__) || defined(__MINGW64__)
@@ -342,13 +338,11 @@ errno_t DLL_PREFIX my_tcscpy_s(_TCHAR *strDestination, size_t numberOfElements, 
 	return 0;
 }
 
-#if defined(__ANDROID__)
 errno_t DLL_PREFIX my_tcscpy_s(_TCHAR *strDestination, const _TCHAR *strSource)
 {
 	_tcscpy(strDestination, strSource);
 	return 0;
 }
-#endif
 
 errno_t DLL_PREFIX my_strncpy_s(char *strDestination, size_t numberOfElements, const char *strSource, size_t count)
 {
@@ -426,7 +420,7 @@ void DLL_PREFIX *my_memcpy(void *dst, void *src, size_t len)
 	uint32_t s_align = (uint32_t)(((size_t)src) & 0x1f);
 	uint32_t d_align = (uint32_t)(((size_t)dst) & 0x1f);
 #else
-    register size_t len2;
+	register size_t len2;
 	register uint32_t s_align = (uint32_t)(((size_t)src) & 0x1f);
 	register uint32_t d_align = (uint32_t)(((size_t)dst) & 0x1f);
 #endif
@@ -764,7 +758,7 @@ void DLL_PREFIX *my_memcpy(void *dst, void *src, size_t len)
     uint32_t *s32 = (uint32_t *)src;
     uint32_t *d32 = (uint32_t *)dst;
 #else
-    register uint32_t *s32 = (uint32_t *)src;
+	register uint32_t *s32 = (uint32_t *)src;
 	register uint32_t *d32 = (uint32_t *)dst;
 #endif
 	if(((s_align & 0x07) != 0x0) && ((d_align & 0x07) != 0x0)) { // None align.
@@ -1459,7 +1453,7 @@ const _TCHAR *DLL_PREFIX get_initial_current_path()
         // orig20260101: repo-side Android current-path fallback.
         strncpy(current_path, "/", _MAX_PATH);
 #else
-		//getcwd(current_path, _MAX_PATH);
+		getcwd(current_path, _MAX_PATH);
 #endif
 #endif
 		size_t len = _tcslen(current_path);
@@ -2026,7 +2020,6 @@ const _TCHAR *DLL_PREFIX get_value_and_symbol(symbol_t *first_symbol, const _TCH
 	}
 	return name[output_index];
 }
-
 #if defined(__ANDROID__)
 // orig20260101 start
 // Repo-specific SJIS->UTF-8 workaround for Android text handling.

@@ -1,0 +1,113 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "cefucom21/cefucom21": "NEO_MACHINE_DEVICE_CEFUCOM21_CEFUCOM21",
+      "cefucom21/mcu": "NEO_MACHINE_DEVICE_CEFUCOM21_MCU",
+      "cefucom21/pcu": "NEO_MACHINE_DEVICE_CEFUCOM21_PCU",
+      "datarec": "NEO_MACHINE_DEVICE_DATAREC",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "io": "NEO_MACHINE_DEVICE_IO",
+      "mc6847": "NEO_MACHINE_DEVICE_MC6847",
+      "memory": "NEO_MACHINE_DEVICE_MEMORY",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "not": "NEO_MACHINE_DEVICE_NOT",
+      "rp5c01": "NEO_MACHINE_DEVICE_RP5C01",
+      "z80": "NEO_MACHINE_DEVICE_Z80",
+      "z80ctc": "NEO_MACHINE_DEVICE_Z80CTC",
+      "z80pio": "NEO_MACHINE_DEVICE_Z80PIO"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "cefucom21/cefucom21",
+      "cefucom21/mcu",
+      "cefucom21/pcu",
+      "datarec",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8255",
+      "io",
+      "mc6847",
+      "memory",
+      "noise",
+      "not",
+      "rp5c01",
+      "z80",
+      "z80ctc",
+      "z80pio"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 32,
+    "defines": [
+      "-D_CEFUCOM21=1"
+    ],
+    "resource_scripts": [
+      "src/res/cefucom21.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/cefucom21/cefucom21.cpp",
+      "src/vm/cefucom21/mcu.cpp",
+      "src/vm/cefucom21/pcu.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mc6847.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/rp5c01.cpp",
+      "src/vm/z80.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80pio.cpp"
+    ]
+  },
+  "config_name": "\"cefucom21\"",
+  "device_name": "\"Hino Electronics CEFUCOM-21\"",
+  "generated_at": "2026-12-04T23:31:08",
+  "machine": "cefucom21",
+  "output_sha256": {
+    "src/config.cpp": "64eb6f3a9d2da3a25494dc1e51bc604f483674d01b613c7ffc14985f636a51e6",
+    "src/config.h": "0553d4a2c778c2c23ada7fd85a4fb058e8f6d1d381cdcb95380909f5fb53d887",
+    "src/machine_devices.h": "20287383cd85073da09893184dfa7ab017b2ea4753f57de78d873533ab30ed0f"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 109,
+      "kept_lines": 95
+    },
+    "config_source": {
+      "dropped_lines": 282,
+      "kept_lines": 229
+    },
+    "macro_count": 4824
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/cefucom21.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}

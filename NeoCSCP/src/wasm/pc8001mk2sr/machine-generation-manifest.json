@@ -1,0 +1,116 @@
+{
+  "build_options": {
+    "device_macros": {
+      "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
+      "disk": "NEO_MACHINE_DEVICE_DISK",
+      "event": "NEO_MACHINE_DEVICE_EVENT",
+      "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
+      "fmgen/fmtimer": "NEO_MACHINE_DEVICE_FMGEN_FMTIMER",
+      "fmgen/opna": "NEO_MACHINE_DEVICE_FMGEN_OPNA",
+      "fmgen/psg": "NEO_MACHINE_DEVICE_FMGEN_PSG",
+      "i8251": "NEO_MACHINE_DEVICE_I8251",
+      "i8253": "NEO_MACHINE_DEVICE_I8253",
+      "i8255": "NEO_MACHINE_DEVICE_I8255",
+      "noise": "NEO_MACHINE_DEVICE_NOISE",
+      "pc80s31k": "NEO_MACHINE_DEVICE_PC80S31K",
+      "pc8801/diskio": "NEO_MACHINE_DEVICE_PC8801_DISKIO",
+      "pc8801/pc88": "NEO_MACHINE_DEVICE_PC8801_PC88",
+      "pc8801/pc8801": "NEO_MACHINE_DEVICE_PC8801_PC8801",
+      "pcm1bit": "NEO_MACHINE_DEVICE_PCM1BIT",
+      "prnfile": "NEO_MACHINE_DEVICE_PRNFILE",
+      "upd1990a": "NEO_MACHINE_DEVICE_UPD1990A",
+      "upd765a": "NEO_MACHINE_DEVICE_UPD765A",
+      "ym2203": "NEO_MACHINE_DEVICE_YM2203",
+      "z80": "NEO_MACHINE_DEVICE_Z80"
+    },
+    "device_set": [
+      "ay_3_891x",
+      "disk",
+      "event",
+      "fmgen/fmgen",
+      "fmgen/fmtimer",
+      "fmgen/opna",
+      "fmgen/psg",
+      "i8251",
+      "i8253",
+      "i8255",
+      "noise",
+      "pc80s31k",
+      "pc8801/diskio",
+      "pc8801/pc88",
+      "pc8801/pc8801",
+      "pcm1bit",
+      "prnfile",
+      "upd1990a",
+      "upd765a",
+      "ym2203",
+      "z80"
+    ],
+    "platform_undefines": [
+      "_USE_AGAR",
+      "_USE_QT",
+      "USE_SHARED_DLL",
+      "__ANDROID__",
+      "_WIN32"
+    ]
+  },
+  "build_targets": {
+    "core_source_count": 33,
+    "defines": [
+      "-D_PC8001SR=1"
+    ],
+    "resource_scripts": [
+      "src/res/pc8001mk2sr.rc"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pc80s31k.cpp",
+      "src/vm/pc8801/diskio.cpp",
+      "src/vm/pc8801/pc88.cpp",
+      "src/vm/pc8801/pc8801.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/upd1990a.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/ym2203.cpp",
+      "src/vm/z80.cpp"
+    ]
+  },
+  "config_name": "\"pc8001mk2sr\"",
+  "device_name": "\"NEC PC-8001mkIISR\"",
+  "generated_at": "2026-12-04T23:31:14",
+  "machine": "pc8001mk2sr",
+  "output_sha256": {
+    "src/config.cpp": "34871717ea0bbe30cb43b3f4de8fd0d000d16b43294dc99ce9bc99c3fb0fb778",
+    "src/config.h": "6546d844aee05c533aae2955a353ca8f45e08d686f7bc956048170c58de08805",
+    "src/machine_devices.h": "5dfc9b464855a9da63c62a805623e3a88da107307b1958852708de95ab92ddfa"
+  },
+  "projection": {
+    "config_header": {
+      "dropped_lines": 92,
+      "kept_lines": 112
+    },
+    "config_source": {
+      "dropped_lines": 215,
+      "kept_lines": 293
+    },
+    "macro_count": 4882
+  },
+  "schema": "neocscp-machine-generation/1",
+  "sources_of_truth": {
+    "config_header": "src/config.h",
+    "config_source": "src/config.cpp",
+    "project": "vc++2017/pc8001mk2sr.vcxproj",
+    "vm_dispatch": "src/vm/vm.h"
+  }
+}
