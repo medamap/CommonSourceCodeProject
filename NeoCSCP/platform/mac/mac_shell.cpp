@@ -3798,18 +3798,33 @@ Result<std::string> MacShell::take_screenshot() {
                             : png.status,
             std::nullopt};
   }
-  const std::string dir = screenshot_directory_for_state_path(state_->state_path(0));
+  // TEM-0298: the screenshot lives in the "SCREENSHOT" folder directly
+  // under the home folder of the machine, and its name is
+  // "{machine}-yyyymmdd-hhmmss.png" (the name of the machine and the local
+  // time).  The home folder of the machine is the one the [home] folder of
+  // the ini of the machine records; when the launch resolved none (a run
+  // without the ini of the machine), the folder of the state files is the
+  // base, so the capture stays beside the state files of the machine.
+  const std::string& home = home_folder();
+  const std::string base_dir =
+      home.empty()
+          ? screenshot_base_directory_for_state_path(state_->state_path(0))
+          : home;
+  const std::string dir = screenshot_directory_for_home(base_dir);
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
   if (ec) {
     return {Status{Status::Unavailable,
-                   "could not create the snapshot folder: " + dir},
+                   "could not create the screenshot folder: " + dir},
             std::nullopt};
   }
+  const std::string machine =
+      screenshot_machine_name(options_.machine, options_.home_ini_path,
+                              state_->config_name());
   const std::time_t now = std::time(nullptr);
   std::tm local{};
   localtime_r(&now, &local);
-  const std::string base = screenshot_file_name(state_->config_name(), local);
+  const std::string base = screenshot_file_name(machine, local);
   std::string path;
   for (int n = 1; n <= 100; ++n) {
     const std::string candidate = dir + "/" + screenshot_numbered_name(base, n);
@@ -3841,11 +3856,12 @@ Status MacShell::capture_screenshot_with_toast() {
   const auto shot = take_screenshot();
   if (shot.status.ok() && shot.value.has_value()) {
     const std::string& path = *shot.value;
-    const std::string::size_type slash = path.find_last_of('/');
     std::string toast_text = mac_ui_string("toast.screenshot_saved", ui_locale());
     const std::string file_token = "{file}";
-    const std::string file_name =
-        slash == std::string::npos ? path : path.substr(slash + 1);
+    // TEM-0298: the toast names the file below the home folder of the
+    // machine ("SCREENSHOT/{machine}-yyyymmdd-hhmmss.png"), so the user
+    // sees where the capture went.
+    const std::string file_name = screenshot_display_path(home_folder(), path);
     if (const std::size_t at = toast_text.find(file_token);
         at != std::string::npos) {
       toast_text.replace(at, file_token.size(), file_name);
