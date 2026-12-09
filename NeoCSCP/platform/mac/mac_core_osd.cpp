@@ -508,6 +508,64 @@ void OSD::write_bitmap_to_file(bitmap_t* bitmap, const _TCHAR* file_path) {
   (void)file_path;
 }
 
+void OSD::reload_bitmap() {}
+
+void OSD::get_video_buffer() {}
+
+void OSD::mute_video_dev(bool l, bool r) {
+  (void)l;
+  (void)r;
+}
+
+bool OSD::open_movie_file(const _TCHAR* file_path) {
+  (void)file_path;
+  return false;
+}
+
+void OSD::close_movie_file() {}
+
+void OSD::play_movie() {}
+
+void OSD::stop_movie() {}
+
+void OSD::pause_movie() {}
+
+double OSD::get_movie_frame_rate() { return 0.0; }
+
+int OSD::get_movie_sound_rate() { return 0; }
+
+void OSD::set_cur_movie_frame(int frame, bool relative) {
+  (void)frame;
+  (void)relative;
+}
+
+uint32_t OSD::get_cur_movie_frame() { return 0; }
+
+int OSD::get_cur_capture_dev_index() { return -1; }
+
+int OSD::get_num_capture_devs() { return 0; }
+
+_TCHAR* OSD::get_capture_dev_name(int index) {
+  (void)index;
+  static _TCHAR empty[] = _T("");
+  return empty;
+}
+
+void OSD::open_capture_dev(int index, bool pin) {
+  (void)index;
+  (void)pin;
+}
+
+void OSD::close_capture_dev() {}
+
+void OSD::show_capture_dev_filter() {}
+
+void OSD::show_capture_dev_pin() {}
+
+void OSD::show_capture_dev_source() {}
+
+void OSD::set_capture_dev_channel(int ch) { (void)ch; }
+
 void OSD::send_to_midi(uint8_t data) { (void)data; }
 
 bool OSD::recv_from_midi(uint8_t* data) {

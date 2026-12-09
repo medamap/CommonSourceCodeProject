@@ -386,6 +386,7 @@ public:
 	int get_vm_window_height_aspect();
 	scrntype_t* get_vm_screen_buffer(int y);
 	int draw_screen();
+	void reload_bitmap();
 	void capture_screen();
 	bool start_record_video(int fps);
 	void stop_record_video();
@@ -428,6 +429,28 @@ public:
 	                    int dest_height, bitmap_t* source, int source_x,
 	                    int source_y, int source_width, int source_height);
 	void write_bitmap_to_file(bitmap_t* bitmap, const _TCHAR* file_path);
+
+	// common video
+	void get_video_buffer();
+	void mute_video_dev(bool l, bool r);
+	bool open_movie_file(const _TCHAR* file_path);
+	void close_movie_file();
+	void play_movie();
+	void stop_movie();
+	void pause_movie();
+	double get_movie_frame_rate();
+	int get_movie_sound_rate();
+	void set_cur_movie_frame(int frame, bool relative);
+	uint32_t get_cur_movie_frame();
+	int get_cur_capture_dev_index();
+	int get_num_capture_devs();
+	_TCHAR* get_capture_dev_name(int index);
+	void open_capture_dev(int index, bool pin);
+	void close_capture_dev();
+	void show_capture_dev_filter();
+	void show_capture_dev_pin();
+	void show_capture_dev_source();
+	void set_capture_dev_channel(int ch);
 
 	// common midi
 	void send_to_midi(uint8_t data);

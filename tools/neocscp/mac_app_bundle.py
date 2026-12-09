@@ -370,7 +370,7 @@ def frontend_compile_flags(plan) -> List[str]:
     generated config header of the machine (the path comes from the plan).
     """
     config = plan.config
-    flags: List[str] = []
+    flags: List[str] = ["-fno-operator-names"]
     if config is not None:
         header = (Path(__file__).resolve().parents[2] / config.header).resolve()
         flags += [
@@ -424,6 +424,7 @@ def compile_machine_bare(
     core_common = [
         "-std=c++17",
         "-Wno-register",
+        "-fno-operator-names",
         *target_flags,
         *plan.defines,
         *plan.undefines,
