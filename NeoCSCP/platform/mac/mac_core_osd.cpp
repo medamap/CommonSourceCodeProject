@@ -83,7 +83,10 @@ OSD::OSD()
       now_record_video(false),
       now_record_sound(false),
       now_auto_key(false) {
-  std::memset(keycode_conv, 0, sizeof(keycode_conv));
+  const neo::legacy_vk::LegacyKeyRemapTable default_remap;
+  for (int i = 0; i < 256; ++i) {
+    keycode_conv[i] = default_remap.entries[static_cast<std::size_t>(i)];
+  }
   std::memset(key_status, 0, sizeof(key_status));
   std::memset(joy_status, 0, sizeof(joy_status));
   std::memset(mouse_status, 0, sizeof(mouse_status));
@@ -200,7 +203,13 @@ bool OSD::is_console_closed() { return console_count == 0; }
 
 void OSD::close_debugger_console() { close_console(); }
 
-void OSD::update_input() {}
+void OSD::update_input() {
+  for (int i = 0; i < 256; ++i) {
+    if (key_status[i] & 0x7f) {
+      key_status[i] = static_cast<uint8_t>((key_status[i] & 0x80) | ((key_status[i] & 0x7f) - 1));
+    }
+  }
+}
 
 void OSD::key_down(int code, bool extended, bool repeat) {
   (void)extended;
@@ -214,11 +223,21 @@ void OSD::key_up(int code, bool extended) {
 
 void OSD::key_down_native(int code, bool repeat) {
   (void)repeat;
-  if (code >= 0 && code < 256) key_status[code] = 1;
+  if (code < 0 || code >= 256) return;
+  if (!(code == VK_LSHIFT || code == VK_RSHIFT || code == VK_LCONTROL ||
+        code == VK_RCONTROL || code == VK_LMENU || code == VK_RMENU)) {
+    code = keycode_conv[code];
+  }
+  key_status[code] = 0x80;
 }
 
 void OSD::key_up_native(int code) {
-  if (code >= 0 && code < 256) key_status[code] = 0;
+  if (code < 0 || code >= 256) return;
+  if (!(code == VK_LSHIFT || code == VK_RSHIFT || code == VK_LCONTROL ||
+        code == VK_RCONTROL || code == VK_LMENU || code == VK_RMENU)) {
+    code = keycode_conv[code];
+  }
+  key_status[code] &= 0x7f;
 }
 
 void OSD::key_lost_focus() { lost_focus = true; }

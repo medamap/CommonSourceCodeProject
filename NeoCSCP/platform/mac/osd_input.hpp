@@ -17,6 +17,7 @@
 // to the layer.
 
 #include "neo/input.hpp"
+#include "neo/legacy_vk.hpp"
 
 #include <array>
 #include <cstdint>
@@ -43,8 +44,8 @@ enum KeyCode : int {
   kMenu = 0x12,
   kPause = 0x13,
   kCapital = 0x14,
-  kKana = 0x15,
-  kKanji = 0x19,
+  kKana = neo::legacy_vk::kKana,
+  kKanji = neo::legacy_vk::kKanji,
   kEscape = 0x1B,
   kSpace = 0x20,
   kPrior = 0x21,
@@ -94,7 +95,8 @@ enum KeyCode : int {
   kX = 0x58,
   kY = 0x59,
   kZ = 0x5A,
-  kLWin = 0x5B,
+  kLWin = neo::legacy_vk::kLWin,
+  kRWin = neo::legacy_vk::kRWin,
   kNumpad0 = 0x60,
   kNumpad1 = 0x61,
   kNumpad2 = 0x62,
@@ -273,10 +275,20 @@ enum NativeCode : std::uint32_t {
   kF14 = 0x6B,
   kF15 = 0x71,
   kF16 = 0x6A,
+  kF18 = 0x4F,
+  kF19 = 0x50,
+  kF20 = 0x5A,
+  kJisKeypadComma = 0x5F,
+  kJisKana = 0x68,
   kLeftArrow = 0x7B,
   kRightArrow = 0x7C,
   kDownArrow = 0x7D,
   kUpArrow = 0x7E,
+  // Synthetic non-colliding native codes for legacy keys that have no
+  // dedicated macOS kVK_* hardware code (outside the 0x00..0x7F hardware range).
+  kPause = 0x10013,
+  kInsert = 0x1002D,
+  kNumLock = 0x10090,
 };
 }  // namespace mac_key
 

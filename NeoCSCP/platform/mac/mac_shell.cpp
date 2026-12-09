@@ -4819,4 +4819,18 @@ Status MacShell::route_mouse_input(std::int32_t dx, std::int32_t dy,
   return control_->inject_mouse(dx, dy, buttons);
 }
 
+Status MacShell::route_host_key(const MacHostKeyEvent& event) {
+  if (control_ == nullptr) {
+    return Status{Status::Unavailable, "control controller is not initialized"};
+  }
+  return control_->inject_host_key(event);
+}
+
+Status MacShell::release_host_keys() {
+  if (control_ == nullptr) {
+    return Status{Status::Unavailable, "control controller is not initialized"};
+  }
+  return control_->release_host_keys();
+}
+
 } // namespace neo::mac

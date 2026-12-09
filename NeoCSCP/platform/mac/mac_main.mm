@@ -1050,39 +1050,19 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
         (void)shell_->set_mouse_captured(true);
       }
     }
-    IMacVmControl* ctrl = shell_->vm_control();
-    if (ctrl == nullptr) return false;
-    neo::KeyLocation location = neo::KeyLocation::Standard;
-    const int legacy_code = MacInput::legacy_for_native(event.native_code, &location);
-    if (legacy_code < 0) return false;
-    if (event.phase == neo::KeyPhase::Down) {
-      const bool sent = ctrl->vm_key_down(legacy_code, event.repeat).ok();
-      if (sent) held_keys_.insert({event.native_code, event.source_id});
-      return sent;
-    }
-    if (event.phase == neo::KeyPhase::Up || event.phase == neo::KeyPhase::Cancel) {
-      const bool sent = ctrl->vm_key_up(legacy_code).ok();
-      held_keys_.erase({event.native_code, event.source_id});
-      return sent;
+    if (shell_->route_host_key(event).ok()) {
+      return true;
     }
     return false;
   }
 
   void release_held_keys() {
-    if (shell_ == nullptr || shell_->vm_control() == nullptr) return;
-    std::set<std::uint32_t> native_codes;
-    for (const auto& held : held_keys_) native_codes.insert(held.first);
-    for (const std::uint32_t native_code : native_codes) {
-      neo::KeyLocation location = neo::KeyLocation::Standard;
-      const int legacy_code = MacInput::legacy_for_native(native_code, &location);
-      if (legacy_code >= 0) (void)shell_->vm_control()->vm_key_up(legacy_code);
-    }
-    held_keys_.clear();
+    if (shell_ == nullptr) return;
+    (void)shell_->release_host_keys();
   }
 
  private:
   neo::mac::MacShell* shell_ = nullptr;
-  std::set<std::pair<std::uint32_t, std::uint64_t>> held_keys_;
   std::int32_t last_pointer_x_ = 0;
   std::int32_t last_pointer_y_ = 0;
   bool has_last_pointer_ = false;

@@ -33,6 +33,7 @@
 #define _NEO_CSCP_MAC_CORE_OSD_H_
 
 #include "common.h"
+#include "../../../../include/neo/legacy_vk.hpp"
 
 #include <stdarg.h>
 #include <wchar.h>
@@ -85,7 +86,8 @@ typedef struct pen_s {
 #define VK_MENU		0x12
 #define VK_PAUSE	0x13
 #define VK_CAPITAL	0x14
-#define VK_KANA	0x15
+#define VK_KANA	neo::legacy_vk::kKana
+#define VK_KANJI	neo::legacy_vk::kKanji
 #define VK_CONVERT	0x1C
 #define VK_NONCONVERT	0x1D
 #define VK_ACCEPT	0x1E
@@ -138,6 +140,8 @@ typedef struct pen_s {
 #define VK_X		0x58
 #define VK_Y		0x59
 #define VK_Z		0x5A
+#define VK_LWIN	neo::legacy_vk::kLWin
+#define VK_RWIN	neo::legacy_vk::kRWin
 #define VK_NUMPAD0	0x60
 #define VK_NUMPAD1	0x61
 #define VK_NUMPAD2	0x62

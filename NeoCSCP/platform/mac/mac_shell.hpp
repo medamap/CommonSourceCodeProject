@@ -562,6 +562,10 @@ class MacShell {
   Status toggle_mouse_capture();
   Status route_mouse_input(std::int32_t dx, std::int32_t dy,
                            std::uint32_t buttons, std::uint64_t source_id = 0);
+  // TEM-0309: routes physical keyboard events and focus-loss releases through
+  // MacControlController / MacInput (M4 key abstraction layer).
+  Status route_host_key(const MacHostKeyEvent& event);
+  Status release_host_keys();
   void set_mouse_capture_callback(std::function<void(bool captured)> cb) {
     mouse_capture_callback_ = std::move(cb);
   }
