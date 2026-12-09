@@ -1780,6 +1780,17 @@ void MacShell::set_sound_muted(bool muted) {
 
 bool MacShell::toggle_sound_muted() {
   set_sound_muted(!sound_muted_);
+  const bool on = !sound_muted_;
+  std::string toast_text = mac_ui_string("toast.sound", ui_locale());
+  const std::string mode_token = "{state}";
+  if (const std::size_t at = toast_text.find(mode_token);
+      at != std::string::npos) {
+    const std::string mode_id = std::string("sound.state.") +
+                                (on ? "on" : "off") + "." +
+                                (ui_locale() == "ja" ? "ja" : "en");
+    toast_text.replace(at, mode_token.size(), mac_ui_string(mode_id, ui_locale()));
+  }
+  show_toast(toast_text);
   return sound_muted_;
 }
 
@@ -4882,7 +4893,21 @@ Status MacShell::set_mouse_enabled(bool enabled, bool persist) {
 }
 
 Status MacShell::toggle_mouse() {
-  return set_mouse_enabled(!mouse_enabled(), /*persist=*/true);
+  const Status st = set_mouse_enabled(!mouse_enabled(), /*persist=*/true);
+  if (st.ok()) {
+    const bool enabled = mouse_enabled();
+    std::string toast_text = mac_ui_string("toast.mouse", ui_locale());
+    const std::string mode_token = "{state}";
+    if (const std::size_t at = toast_text.find(mode_token);
+        at != std::string::npos) {
+      const std::string mode_id = std::string("mouse.state.") +
+                                  (enabled ? "on" : "off") + "." +
+                                  (ui_locale() == "ja" ? "ja" : "en");
+      toast_text.replace(at, mode_token.size(), mac_ui_string(mode_id, ui_locale()));
+    }
+    show_toast(toast_text);
+  }
+  return st;
 }
 
 Status MacShell::set_mouse_captured(bool captured) {
