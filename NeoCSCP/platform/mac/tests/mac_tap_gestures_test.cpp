@@ -43,26 +43,49 @@ void tap_sequence(MacTapGestureRecognizer& recognizer, int count, std::int64_t g
 }  // namespace
 
 int main() {
-  // The commit of a sequence happens one second after the last tap.
+  // Commit delay bands (TEM-0297): 0.5 s for 1..3 taps, 1 s for 4+ taps.
+  {
+    check(MacTapGestureRecognizer::commit_delay_ms(1) == 500,
+          "one tap uses the 0.5 s commit delay");
+    check(MacTapGestureRecognizer::commit_delay_ms(2) == 500,
+          "two taps use the 0.5 s commit delay");
+    check(MacTapGestureRecognizer::commit_delay_ms(3) == 500,
+          "three taps use the 0.5 s commit delay");
+    check(MacTapGestureRecognizer::commit_delay_ms(4) == 1000,
+          "four taps keep the 1 s commit delay");
+    check(MacTapGestureRecognizer::commit_delay_ms(5) == 1000,
+          "five taps keep the 1 s commit delay");
+    check(MacTapGestureRecognizer::commit_delay_ms(10) == 1000,
+          "ten taps keep the 1 s commit delay");
+  }
+
+  // The commit of a short sequence (one tap) happens after the 0.5 s pause
+  // (once elapsed exceeds kMaxGapMs = 500 ms).
   {
     MacTapGestureRecognizer recognizer;
     recognizer.tap(0);
     MacTapGestureAction action = MacTapGestureAction::kNothing;
-    check(!recognizer.tick(999, &action), "no commit before the pause of one second");
-    check(recognizer.count() == 1, "the count survives the pause");
-    check(recognizer.tick(1000, &action), "the commit happens after one second");
+    check(!recognizer.tick(500, &action),
+          "no commit at 500 ms (still inside kMaxGapMs)");
+    check(recognizer.count() == 1, "the count survives the 500 ms boundary");
+    check(recognizer.tick(501, &action),
+          "one tap commits right after the 0.5 s pause");
     check(action == MacTapGestureAction::kNone, "one tap does nothing");
     check(recognizer.count() == 0, "the count is cleared by the commit");
   }
 
-  // Exactly three taps open the config menu.
+  // Exactly three taps open the config menu after 0.5 s of silence (TEM-0297).
   {
     MacTapGestureRecognizer recognizer;
-    tap_sequence(recognizer, 3, 100, 0);
+    tap_sequence(recognizer, 3, 100, 0);  // last tap at 200 ms
     check(recognizer.count() == 3, "three taps are counted");
     MacTapGestureAction action = MacTapGestureAction::kNone;
     int committed = 0;
-    check(recognizer.tick(1200, &action, &committed), "the sequence of three taps commits");
+    check(!recognizer.tick(700, &action, &committed),
+          "three taps do not commit at 500 ms (a 4th tap may still arrive)");
+    check(recognizer.count() == 3, "three taps remain pending at 500 ms");
+    check(recognizer.tick(701, &action, &committed),
+          "the sequence of three taps commits after 0.5 s");
     check(committed == 3, "the commit reports the count of three");
     check(action == MacTapGestureAction::kConfigMenu, "three taps open the config menu");
     check(MacTapGestureRecognizer::toast_of_count(3) == "3-TAP Config Menu Open",
@@ -71,14 +94,18 @@ int main() {
           "the flash of three taps is yellow");
   }
 
-  // One and two taps are fully silent.
+  // One and two taps are silent (no toast, no flash, no action) and commit at 0.5 s.
   {
     for (int count = 1; count <= 2; ++count) {
       MacTapGestureRecognizer recognizer;
       tap_sequence(recognizer, count, 100, 0);
+      const std::int64_t last_tap = static_cast<std::int64_t>(count - 1) * 100;
       MacTapGestureAction action = MacTapGestureAction::kNothing;
       int committed = 0;
-      check(recognizer.tick(1100, &action, &committed), "the sequence commits");
+      check(!recognizer.tick(last_tap + 500, &action, &committed),
+            "one or two taps do not commit at 500 ms");
+      check(recognizer.tick(last_tap + 501, &action, &committed),
+            "one or two taps commit after 0.5 s");
       check(action == MacTapGestureAction::kNone, "one or two taps do nothing");
       check(MacTapGestureRecognizer::toast_of_count(count).empty(),
             "one or two taps have no toast");
@@ -87,14 +114,19 @@ int main() {
     }
   }
 
-  // Exactly five taps toggle maximized rendering (TEM-0256).
+  // Exactly five taps toggle maximized rendering (TEM-0256) and still wait 1 s.
   {
     MacTapGestureRecognizer recognizer;
-    tap_sequence(recognizer, 5, 100, 0);
+    tap_sequence(recognizer, 5, 100, 0);  // last tap at 400 ms
     check(recognizer.count() == 5, "five taps are counted");
     MacTapGestureAction action = MacTapGestureAction::kNone;
     int committed = 0;
-    check(recognizer.tick(1400, &action, &committed), "the sequence of five taps commits");
+    check(!recognizer.tick(901, &action, &committed),
+          "five taps do not commit at 0.5 s");
+    check(!recognizer.tick(1399, &action, &committed),
+          "five taps do not commit before 1 s");
+    check(recognizer.tick(1400, &action, &committed),
+          "the sequence of five taps commits at 1 s");
     check(committed == 5, "the commit reports the count of five");
     check(action == MacTapGestureAction::kMaximizeToggle,
           "five taps toggle maximized rendering");
@@ -106,7 +138,7 @@ int main() {
           "the toast for exiting maximized rendering");
   }
 
-  // The band of the counts that do nothing: four and six to nine taps.
+  // The band of the counts that do nothing: four and six to nine taps (1 s wait).
   {
     for (int count = 4; count <= 9; ++count) {
       if (count == 5) continue;
@@ -114,9 +146,13 @@ int main() {
       tap_sequence(recognizer, count, 100, 0);
       MacTapGestureAction action = MacTapGestureAction::kNone;
       int committed = 0;
-      const std::int64_t commit_at =
-          static_cast<std::int64_t>(count - 1) * 100 + 1000;
-      check(recognizer.tick(commit_at, &action, &committed), "the sequence commits");
+      const std::int64_t last_tap = static_cast<std::int64_t>(count - 1) * 100;
+      check(!recognizer.tick(last_tap + 501, &action, &committed),
+            "four and six to nine taps do not commit at 0.5 s");
+      check(!recognizer.tick(last_tap + 999, &action, &committed),
+            "four and six to nine taps do not commit before 1 s");
+      check(recognizer.tick(last_tap + 1000, &action, &committed),
+            "the sequence commits at 1 s");
       check(committed == count, "the commit reports the count");
       check(action == MacTapGestureAction::kNothing, "four and six to nine taps do nothing");
       check(MacTapGestureRecognizer::toast_of_count(count) ==
@@ -127,16 +163,20 @@ int main() {
     }
   }
 
-  // Ten taps and more undo the configuration.
+  // Ten taps and more undo the configuration and still wait 1 s.
   {
     for (int count = 10; count <= 12; ++count) {
       MacTapGestureRecognizer recognizer;
       tap_sequence(recognizer, count, 100, 0);
       MacTapGestureAction action = MacTapGestureAction::kNone;
       int committed = 0;
-      const std::int64_t commit_at =
-          static_cast<std::int64_t>(count - 1) * 100 + 1000;
-      check(recognizer.tick(commit_at, &action, &committed), "the sequence commits");
+      const std::int64_t last_tap = static_cast<std::int64_t>(count - 1) * 100;
+      check(!recognizer.tick(last_tap + 501, &action, &committed),
+            "ten taps and more do not commit at 0.5 s");
+      check(!recognizer.tick(last_tap + 999, &action, &committed),
+            "ten taps and more do not commit before 1 s");
+      check(recognizer.tick(last_tap + 1000, &action, &committed),
+            "the sequence commits at 1 s");
       check(committed == count, "the commit reports the count");
       check(action == MacTapGestureAction::kUndoConfig, "ten taps undo the configuration");
       check(MacTapGestureRecognizer::toast_of_count(count) == "10+ TAP Undo Config",
@@ -163,31 +203,52 @@ int main() {
     check(other.count() == 1, "the reset sequence keeps its own count");
   }
 
-  // The indicator: it appears from the third tap on and counts up.
+  // The indicator (TEM-0297): always visible from startup with count 0,
+  // counts up from tap 1, keeps numeral during colored flash, and returns to 0.
   {
     MacTapIndicator indicator;
+    check(indicator.visible(), "the indicator is visible from startup");
+    check(indicator.count() == 0, "the indicator shows 0 when idle at startup");
+    check(indicator.flash() == MacTapFlash::kNone, "the indicator starts plain white");
+    check(!indicator.shows_transient_state(), "startup idle is not transient");
+
     indicator.begin_sequence();
     indicator.set_count(1);
-    check(!indicator.visible(), "the indicator shows nothing at one tap");
+    check(indicator.visible(), "the indicator stays visible at one tap");
+    check(indicator.count() == 1, "the numeral shows 1 at one tap");
+    check(indicator.shows_transient_state(), "count 1 is transient");
+
+    // Silent commit (1 or 2 taps -> kNone flash) returns count to 0 immediately.
+    indicator.flash(MacTapFlash::kNone, 1, 600);
+    check(indicator.visible(), "the indicator stays visible after silent commit");
+    check(indicator.count() == 0, "silent commit resets count to 0 immediately");
+    check(indicator.flash() == MacTapFlash::kNone, "silent commit has no flash");
+    check(!indicator.shows_transient_state(), "idle after silent commit is not transient");
+
+    indicator.begin_sequence();
     indicator.set_count(2);
-    check(!indicator.visible(), "the indicator shows nothing at two taps");
+    check(indicator.visible(), "the indicator stays visible at two taps");
+    check(indicator.count() == 2, "the numeral shows 2 at two taps");
     indicator.set_count(3);
-    check(indicator.visible(), "the indicator appears at three taps");
-    check(indicator.shows_numeral(), "the numeral is shown at three taps");
-    check(indicator.count() == 3, "the numeral is the count of three");
+    check(indicator.visible(), "the indicator stays visible at three taps");
+    check(indicator.count() == 3, "the numeral shows 3 at three taps");
     indicator.set_count(5);
     check(indicator.count() == 5, "the numeral counts up");
-    // The commit: the numeral disappears and the square flashes.
-    indicator.flash(MacTapFlash::kYellow, 1000);
-    check(indicator.visible(), "the square is on the screen during the flash");
-    check(!indicator.shows_numeral(), "the numeral disappears on the commit");
+
+    // Colored commit: the square flashes and the numeral keeps the committed count.
+    indicator.flash(MacTapFlash::kYellow, 3, 1000);
+    check(indicator.visible(), "the square stays on the screen during the flash");
+    check(indicator.count() == 3, "the numeral keeps the committed count during the flash");
     check(indicator.flash() == MacTapFlash::kYellow, "the square flashes yellow");
+    check(indicator.shows_transient_state(), "flash state is transient");
     indicator.tick(1999);
     check(indicator.flash() == MacTapFlash::kYellow, "the flash lasts one second");
+    check(indicator.count() == 3, "the committed count persists until flash ends");
     indicator.tick(2000);
     check(indicator.visible(), "the square stays on the screen after the flash");
-    check(!indicator.shows_numeral(), "the square carries no numeral after the flash");
+    check(indicator.count() == 0, "the numeral returns to 0 after the flash");
     check(indicator.flash() == MacTapFlash::kNone, "the square is white after the flash");
+    check(!indicator.shows_transient_state(), "idle after flash is not transient");
   }
 
   // The place of the indicator: the bottom right of the screen, and in the

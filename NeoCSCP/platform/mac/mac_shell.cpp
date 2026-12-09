@@ -851,14 +851,16 @@ struct MacShell::GuiOverlayState {
 
   // Appends the counter indicator of the tap gestures (TEM-0231): a
   // rounded square at the bottom right of the screen (in the landscape
-  // orientation below the lowest system icon).  While the count runs the
-  // square is white and carries the count in black numerals of the font of
-  // the menu (DotGothic16); when the sequence commits the numeral
-  // disappears and the square flashes the colour of the result.
+  // orientation below the lowest system icon).  TEM-0297: the square is on
+  // the screen from the first frame of the app and it never disappears;
+  // it always carries the count of the taps in black numerals of the font
+  // of the menu (DotGothic16), the count being zero while no tap runs.
+  // When a sequence commits, the square is filled with the colour of the
+  // result for one second (TEM-0256); the numeral stays black in every
+  // case.
   void append_tap_indicator(DrawList& combined, const Rect& viewport, bool has_atlas) {
     if (shell == nullptr) return;
     const MacTapIndicator& indicator = shell->tap_indicator();
-    if (!indicator.visible()) return;
     MacTapIndicatorLayout layout;
     const std::shared_ptr<const MacLayoutState> state = shell->layout_state();
     if (state) {
@@ -894,11 +896,18 @@ struct MacShell::GuiOverlayState {
         break;
     }
     append_rounded_rect(combined, box, box.width / 4, fill);
-    if (indicator.shows_numeral() && has_atlas && menu != nullptr) {
-      const MacFontAtlas& font_atlas = menu->atlas();
-      const double scale = mac_ui_scale_for_viewport(viewport);
-      append_grid_text(combined, font_atlas, atlas, std::to_string(indicator.count()),
-                       box, PackedRgba8{0x000000FF}, scale);
+    // The numeral of the count is always there and always black
+    // (TEM-0297).  It needs the atlas of the font: the atlas of the menu
+    // when the menu is there, the atlas of the quit dialog otherwise (the
+    // square is drawn even before the menu of the machine exists).
+    if (has_atlas) {
+      const MacFontAtlas* font_atlas = menu != nullptr ? &menu->atlas() : nullptr;
+      if (font_atlas == nullptr && quit_atlas) font_atlas = quit_atlas.get();
+      if (font_atlas != nullptr) {
+        const double scale = mac_ui_scale_for_viewport(viewport);
+        append_grid_text(combined, *font_atlas, atlas, std::to_string(indicator.count()),
+                         box, PackedRgba8{0x000000FF}, scale);
+      }
     }
   }
 
@@ -1867,6 +1876,12 @@ std::uint64_t MacShell::visual_state_hash() const {
   mix_u64(static_cast<std::uint64_t>(joystick_mode_));
   mix_u64(joystick_connected_ ? 0x4A01u : 0x4A00u);
   mix_u64(sound_muted_ ? 0xC1u : 0xC0u);
+  // TEM-0297: the tap counter indicator is always drawn into the presented
+  // surface; its count and flash colour participate in the fingerprint so
+  // idle frames still redraw whenever the count or flash changes.
+  mix_u64(0x54415049u);
+  mix_u64(static_cast<std::uint64_t>(tap_indicator_.count()));
+  mix_u64(static_cast<std::uint64_t>(tap_indicator_.flash()));
   if (media_ != nullptr) {
     mix_u64(media_->picker_open() ? 0xB1u : 0xB0u);
     mix_u64(static_cast<std::uint64_t>(media_->event_history().size()));
@@ -3690,15 +3705,18 @@ bool MacShell::undo_config_available() const {
 
 // TEM-0231: the tap gestures of the recovery.
 //
-// The taps are counted while the gap between two taps is at most half a
-// second.  The counts one and two are fully silent: the indicator shows
-// nothing and no toast is raised.
+// The taps are counted while the gap between two consecutive taps is at most
+// half a second.  The counts one and two are fully silent: no toast is
+// raised and no menu is opened.
+//
+// TEM-0297: the counter of the indicator is on the screen from the start of
+// the app, so the count of the taps is always visible (zero while no tap
+// runs).
 void MacShell::handle_tap_gesture_tap(std::int64_t now_ms) {
   tap_gestures_.tap(now_ms);
   const int count = tap_gestures_.count();
   if (count <= 1) {
-    // A new sequence starts: the indicator shows nothing while the count is
-    // below the threshold of three.
+    // A new sequence starts: the count of the indicator goes back to zero.
     tap_indicator_.begin_sequence();
   }
   tap_indicator_.set_count(count);
@@ -3711,9 +3729,11 @@ void MacShell::update_tap_gestures(std::int64_t now_ms) {
   int committed = 0;
   if (!tap_gestures_.tick(now_ms, &action, &committed)) return;
 
-  // The sequence committed: the numeral disappears and the square flashes
-  // the colour of the result for one second.
-  tap_indicator_.flash(MacTapGestureRecognizer::flash_of_count(committed), now_ms);
+  // The sequence committed: the square flashes the colour of the result for
+  // one second and the numeral carries the count that has just been
+  // committed (TEM-0297).
+  tap_indicator_.flash(MacTapGestureRecognizer::flash_of_count(committed), committed, now_ms);
+
   if (action != MacTapGestureAction::kMaximizeToggle) {
     const std::string toast = MacTapGestureRecognizer::toast_of_count(committed);
     if (!toast.empty()) show_toast(toast);
@@ -4641,7 +4661,7 @@ void MacShell::bind_presented_screenshot_reader() {
         // the atlas of the font too, so the presented frame is the frame to
         // read when they are open.
         if (joy_to_key_dialog_.is_open() || joystick_dialog_.is_open()) return true;
-        if (tap_indicator_.visible()) return true;
+        if (tap_indicator_.shows_transient_state()) return true;
         // TEM-0249: the picker of the media is a dialog of the app's own
         // GUI too, and it draws the names of the files of the media through
         // the font atlas, so it has to be readable from the mailbox (the

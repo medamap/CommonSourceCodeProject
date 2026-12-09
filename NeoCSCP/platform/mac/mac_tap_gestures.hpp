@@ -12,11 +12,17 @@
 //
 //   * the taps of a sequence are counted while the gap between two
 //     consecutive taps is at most 0.5 s; a longer gap resets the count;
-//   * a sequence commits when 1 second passes with no tap after the last
-//     tap of the sequence;
+//   * a sequence of three taps or fewer commits when 0.5 s passes with no
+//     tap after the last tap of the sequence; a sequence of four taps or
+//     more commits when 1 s passes with no tap (TEM-0297: the boss of
+//     2026-12-08 shortened the wait of the config menu to half a second
+//     and left the wait of the maximize of five taps and of the undo of
+//     ten taps at one second);
 //   * exactly three taps open the config menu, one or two taps and four to
 //     nine taps do nothing, ten taps or more undo the configuration;
-//   * one or two taps are fully silent: no indicator, no toast;
+//   * one or two taps are fully silent: no toast and no menu (TEM-0297:
+//     the counter of the indicator is on the screen from the start, so
+//     the count of the taps is visible, but nothing else happens);
 //   * until a sequence commits, no menu is shown and no tap is delivered to
 //     an item of a menu.
 //
@@ -58,73 +64,78 @@ enum class MacTapFlash {
 // The counter indicator of the tap gestures.
 //
 // The indicator is drawn by the GUI of the application: a rounded square at
-// the bottom right of the screen.  While the count is running the square is
-// white and carries the count in black numerals; when the sequence commits
-// the numeral disappears and the square flashes the colour of the result for
-// one second; after the flash the square is a plain white rounded square
-// again.
+// the bottom right of the screen.
+//
+// TEM-0297 (the boss of 2026-12-08): the square is on the screen from the
+// start of the application and it never disappears.  It always carries a
+// count in black numerals: the count of the running sequence, zero while no
+// tap runs, and the count of the sequence that has just committed while the
+// square flashes the colour of its result.
+//
+// The colours of the results (TEM-0256) stay on the square itself: when a
+// sequence commits, the square is filled with the colour of the result for
+// one second.  The numeral is always black: the colour of a result belongs
+// to the square, never to the numeral.
 class MacTapIndicator {
  public:
   // How long the flash of the result lasts.
   static constexpr std::int64_t kFlashDurationMs = 1000;
 
-  // The count that makes the indicator appear: the counts one and two show
-  // nothing at all.
-  static constexpr int kVisibleFromCount = 3;
-
-  // A new sequence starts: the indicator shows nothing while the count is
-  // below the visible threshold.
+  // A new sequence starts: the count is zero and the square is plain.
   void begin_sequence() {
-    phase_ = Phase::kIdle;
     count_ = 0;
     flash_ = MacTapFlash::kNone;
     flash_until_ms_ = 0;
   }
 
-  // The count of the running sequence.  The numeral is shown from the third
-  // tap on; the counts one and two are silent.
-  void set_count(int count) {
-    count_ = count;
-    if (count >= kVisibleFromCount) {
-      phase_ = Phase::kCounting;
-      flash_ = MacTapFlash::kNone;
-    } else {
-      phase_ = Phase::kIdle;
-    }
-  }
+  // The count of the running sequence.
+  void set_count(int count) { count_ = count; }
 
-  // The result of a committed sequence: the square flashes the colour of
-  // the result for one second.
-  void flash(MacTapFlash flash, std::int64_t now_ms) {
-    phase_ = Phase::kFlash;
-    count_ = 0;
+  // The result of a committed sequence: the square is filled with the
+  // colour of the result for one second and the numeral carries the count
+  // that has just been committed.  When there is no flash (one or two taps),
+  // the count returns to zero immediately.
+  void flash(MacTapFlash flash, int count, std::int64_t now_ms) {
+    if (flash == MacTapFlash::kNone) {
+      count_ = 0;
+      flash_ = MacTapFlash::kNone;
+      flash_until_ms_ = 0;
+      return;
+    }
+    count_ = count;
     flash_ = flash;
     flash_until_ms_ = now_ms + kFlashDurationMs;
   }
 
-  // The end of the flash: the square is a plain white rounded square again.
+  // The end of the flash: the square is plain white again and the count is
+  // zero (no sequence runs).
   void tick(std::int64_t now_ms) {
-    if (phase_ == Phase::kFlash && now_ms >= flash_until_ms_) {
-      phase_ = Phase::kPlain;
+    if (flash_ != MacTapFlash::kNone && now_ms >= flash_until_ms_) {
       flash_ = MacTapFlash::kNone;
+      flash_until_ms_ = 0;
+      count_ = 0;
     }
   }
 
-  // True when the square is on the screen.
-  bool visible() const { return phase_ != Phase::kIdle; }
+  // True when the square is on the screen.  TEM-0297: always.
+  bool visible() const { return true; }
 
-  // True when the square carries the count of the running sequence.
-  bool shows_numeral() const { return phase_ == Phase::kCounting; }
+  // The count that is shown (zero while no sequence runs).
+  int count() const { return count_; }
 
-  // The count that is shown (zero when no numeral is shown).
-  int count() const { return shows_numeral() ? count_ : 0; }
-
-  // The colour of the flash (kNone outside of a flash).
+  // The colour of the square (kNone outside of a flash).
   MacTapFlash flash() const { return flash_; }
 
+  // True while the indicator carries something that changes: the count of a
+  // running sequence or the flash of a result.  The plain square with the
+  // zero of the idle state is part of the chrome of the window (like the
+  // icon band), so the mailbox reads the presented frame only when the
+  // indicator is in one of these states.
+  bool shows_transient_state() const {
+    return count_ > 0 || flash_ != MacTapFlash::kNone;
+  }
+
  private:
-  enum class Phase { kIdle, kCounting, kFlash, kPlain };
-  Phase phase_ = Phase::kIdle;
   int count_ = 0;
   MacTapFlash flash_ = MacTapFlash::kNone;
   std::int64_t flash_until_ms_ = 0;
@@ -140,8 +151,18 @@ class MacTapGestureRecognizer {
   // The longest gap between two taps of the same sequence.
   static constexpr std::int64_t kMaxGapMs = 500;
 
-  // The pause after the last tap that commits the sequence.
+  // The pause after the last tap that commits a sequence of four taps or
+  // more: one second.  The maximize of five taps and the undo of ten taps
+  // wait this long (TEM-0231, TEM-0256).
   static constexpr std::int64_t kCommitDelayMs = 1000;
+
+  // The pause after the last tap that commits a sequence of three taps or
+  // fewer: half a second (TEM-0297: the boss of 2026-12-08 shortened the
+  // wait of the config menu to half a second).
+  static constexpr std::int64_t kShortCommitDelayMs = 500;
+
+  // The largest count that commits after the short pause.
+  static constexpr int kShortCommitMaxCount = 3;
 
   // The count that opens the config menu.
   static constexpr int kConfigMenuCount = 3;
@@ -155,6 +176,14 @@ class MacTapGestureRecognizer {
 
   // The count that undoes the configuration.
   static constexpr int kUndoConfigCount = 10;
+
+  // The pause that commits a sequence of the given count: half a second for
+  // the counts one, two and three (the config menu opens that fast), one
+  // second for the counts four and more (the maximize of five taps and the
+  // undo of ten taps keep the second of TEM-0231).
+  static std::int64_t commit_delay_ms(int count) {
+    return count <= kShortCommitMaxCount ? kShortCommitDelayMs : kCommitDelayMs;
+  }
 
   // A tap of the sequence.  A tap that comes after a longer pause than the
   // maximum gap starts a new sequence.
@@ -171,12 +200,31 @@ class MacTapGestureRecognizer {
   // The clock of the recognizer.  Returns true when a sequence committed at
   // this tick; the action of the commit is written to `action` and the count
   // that committed to `count_out`.
+  //
+  // The pause that commits a sequence depends on the count of the sequence
+  // (TEM-0297, the boss of 2026-12-08):
+  //
+  //   * a sequence of three taps or fewer commits after half a second of
+  //     silence: the menu of the recovery opens that fast;
+  //   * a sequence of four taps or more commits after a full second: the
+  //     maximize of five taps and the undo of ten taps keep the pause of
+  //     TEM-0231.
+  //
+  // A sequence can only grow while the gap between two taps is at most
+  // kMaxGapMs, so the short band commits on the first tick after the pause
+  // passed the gap limit: a tap that is exactly kMaxGapMs after the
+  // previous one still belongs to the sequence (the rule of TEM-0231).
   bool tick(std::int64_t now_ms, MacTapGestureAction* action, int* count_out = nullptr) {
     if (action != nullptr) *action = MacTapGestureAction::kNone;
     if (count_out != nullptr) *count_out = 0;
     if (count_ <= 0) return false;
     if (now_ms < last_tap_ms_) return false;
-    if (now_ms - last_tap_ms_ < kCommitDelayMs) return false;
+    const std::int64_t elapsed = now_ms - last_tap_ms_;
+    // The sequence can not grow any more once the pause passed the longest
+    // gap between two taps: the count of the sequence is final.
+    if (elapsed <= kMaxGapMs) return false;
+    const std::int64_t delay = commit_delay_ms(count_);
+    if (elapsed < delay) return false;
     const int committed = count_;
     count_ = 0;
     last_tap_ms_ = 0;
