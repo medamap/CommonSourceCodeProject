@@ -31,8 +31,12 @@
 // tap sequences.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "neo/types.hpp"
 
@@ -59,6 +63,102 @@ enum class MacTapFlash {
   kLightBlue,  // #00FFFF (TEM-0256: exactly 5 taps)
   kBlue,
   kRed,
+};
+
+// TEM-0296: Host-side UI audio feedback events for tap gestures.
+//
+// Emitted independently of the rendering path and independently of the
+// emulated sound device so the user receives audible feedback even when the
+// display path fails (e.g. Direct black screen).
+enum class MacTapSoundEvent {
+  kNone,
+  // Small tick emitted on every counted tap.
+  kTick,
+  // Distinct confirm sound for 3-tap Config Menu Open.
+  kConfirmConfigMenu,
+  // Distinct confirm sound for 5-tap Maximize Toggle.
+  kConfirmMaximize,
+  // Distinct confirm sound for 10+-tap Undo Config.
+  kConfirmUndoConfig,
+};
+
+// TEM-0296: Host-side tap audio event emitter and observer.
+//
+// Pure C++ event layer decoupled from AppKit NSSound, display rendering, and
+// the emulated sound device.  Records emitted events for tests and mailbox
+// observation, and forwards them to an optional host playback sink without
+// ever letting playback failure interrupt tap gesture handling.
+class MacTapAudioFeedback {
+ public:
+  using Sink = std::function<void(MacTapSoundEvent)>;
+  static constexpr std::size_t kMaxRecentEvents = 64;
+
+  void set_sink(Sink sink) { sink_ = std::move(sink); }
+
+  void emit(MacTapSoundEvent event) {
+    if (event == MacTapSoundEvent::kNone) return;
+    ++total_events_;
+    last_event_ = event;
+    switch (event) {
+      case MacTapSoundEvent::kTick:
+        ++tick_count_;
+        break;
+      case MacTapSoundEvent::kConfirmConfigMenu:
+        ++confirm_config_menu_count_;
+        break;
+      case MacTapSoundEvent::kConfirmMaximize:
+        ++confirm_maximize_count_;
+        break;
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        ++confirm_undo_config_count_;
+        break;
+      case MacTapSoundEvent::kNone:
+        break;
+    }
+    if (recent_events_.size() >= kMaxRecentEvents) {
+      recent_events_.erase(recent_events_.begin());
+    }
+    recent_events_.push_back(event);
+    if (sink_) {
+#if defined(__cpp_exceptions)
+      try {
+        sink_(event);
+      } catch (...) {
+        // Never allow audio playback failure to stop tap gesture handling.
+      }
+#else
+      sink_(event);
+#endif
+    }
+  }
+
+  std::uint64_t total_events() const { return total_events_; }
+  std::uint64_t tick_count() const { return tick_count_; }
+  std::uint64_t confirm_config_menu_count() const { return confirm_config_menu_count_; }
+  std::uint64_t confirm_maximize_count() const { return confirm_maximize_count_; }
+  std::uint64_t confirm_undo_config_count() const { return confirm_undo_config_count_; }
+  MacTapSoundEvent last_event() const { return last_event_; }
+  const std::vector<MacTapSoundEvent>& recent_events() const { return recent_events_; }
+
+  void reset_stats() {
+    total_events_ = 0;
+    tick_count_ = 0;
+    confirm_config_menu_count_ = 0;
+    confirm_maximize_count_ = 0;
+    confirm_undo_config_count_ = 0;
+    last_event_ = MacTapSoundEvent::kNone;
+    recent_events_.clear();
+  }
+
+ private:
+  Sink sink_;
+  std::uint64_t total_events_ = 0;
+  std::uint64_t tick_count_ = 0;
+  std::uint64_t confirm_config_menu_count_ = 0;
+  std::uint64_t confirm_maximize_count_ = 0;
+  std::uint64_t confirm_undo_config_count_ = 0;
+  MacTapSoundEvent last_event_ = MacTapSoundEvent::kNone;
+  std::vector<MacTapSoundEvent> recent_events_;
 };
 
 // The counter indicator of the tap gestures.
@@ -274,6 +374,81 @@ class MacTapGestureRecognizer {
     }
     if (count >= kUndoConfigCount) return "10+ TAP Undo Config";
     return std::string();
+  }
+
+  // TEM-0296: Host-side UI sound event for every counted tap.
+  static MacTapSoundEvent sound_of_tap() { return MacTapSoundEvent::kTick; }
+
+  // TEM-0296: Distinct host-side UI confirm sound for committed actions.
+  // Only 3 (Config Menu), 5 (Maximize), and 10+ (Undo Config) emit confirm
+  // sounds; 1-2 (kNone) and 4/6-9 (kNothing) emit no confirm sound.
+  static MacTapSoundEvent sound_of_action(MacTapGestureAction action) {
+    switch (action) {
+      case MacTapGestureAction::kConfigMenu:
+        return MacTapSoundEvent::kConfirmConfigMenu;
+      case MacTapGestureAction::kMaximizeToggle:
+        return MacTapSoundEvent::kConfirmMaximize;
+      case MacTapGestureAction::kUndoConfig:
+        return MacTapSoundEvent::kConfirmUndoConfig;
+      case MacTapGestureAction::kNone:
+      case MacTapGestureAction::kNothing:
+        return MacTapSoundEvent::kNone;
+    }
+    return MacTapSoundEvent::kNone;
+  }
+
+  static MacTapSoundEvent sound_of_count(int count) {
+    return sound_of_action(action_of_count(count));
+  }
+
+  // Stable event identifier for diagnostics, tests, and mailbox observation.
+  static const char* sound_event_name(MacTapSoundEvent event) {
+    switch (event) {
+      case MacTapSoundEvent::kNone:
+        return "none";
+      case MacTapSoundEvent::kTick:
+        return "tick";
+      case MacTapSoundEvent::kConfirmConfigMenu:
+        return "confirm_config_menu";
+      case MacTapSoundEvent::kConfirmMaximize:
+        return "confirm_maximize";
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        return "confirm_undo_config";
+    }
+    return "none";
+  }
+
+  // Standard macOS AppKit system sound name ([NSSound soundNamed:...]).
+  // Distinct per event so tick and 3/5/10+ confirms are audibly distinct.
+  static const char* sound_system_name(MacTapSoundEvent event) {
+    switch (event) {
+      case MacTapSoundEvent::kNone:
+        return "";
+      case MacTapSoundEvent::kTick:
+        return "Tink";
+      case MacTapSoundEvent::kConfirmConfigMenu:
+        return "Pop";
+      case MacTapSoundEvent::kConfirmMaximize:
+        return "Glass";
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        return "Submarine";
+    }
+    return "";
+  }
+
+  // Modest fixed playback volume (0.0 .. 1.0) for AppKit NSSound.
+  static float sound_volume(MacTapSoundEvent event) {
+    switch (event) {
+      case MacTapSoundEvent::kTick:
+        return 0.25f;
+      case MacTapSoundEvent::kConfirmConfigMenu:
+      case MacTapSoundEvent::kConfirmMaximize:
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        return 0.35f;
+      case MacTapSoundEvent::kNone:
+        return 0.0f;
+    }
+    return 0.0f;
   }
 
  private:

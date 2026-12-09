@@ -494,6 +494,13 @@ class MacShell {
   // The counter indicator of the tap gestures (the GUI of the app draws it).
   const MacTapIndicator& tap_indicator() const { return tap_indicator_; }
   const MacTapGestureRecognizer& tap_gestures() const { return tap_gestures_; }
+  // TEM-0296: Host-side tap audio feedback (tick per counted tap, distinct
+  // confirm sounds for 3/5/10+ commits), decoupled from rendering and
+  // emulated sound devices.
+  void set_tap_sound_sink(MacTapAudioFeedback::Sink sink) {
+    tap_audio_.set_sink(std::move(sink));
+  }
+  const MacTapAudioFeedback& tap_audio() const { return tap_audio_; }
   // Captures the current VM frame as a PNG in the snapshot folder
   // beside the state files and returns the saved path (TEM-0154).
   Result<std::string> take_screenshot();
@@ -899,6 +906,8 @@ class MacShell {
   // their counter indicator.
   MacTapGestureRecognizer tap_gestures_;
   MacTapIndicator tap_indicator_;
+  // TEM-0296: host-side tap audio feedback emitter/observer.
+  MacTapAudioFeedback tap_audio_;
   // TEM-0241: the home folder wizard of the app's own GUI.
   MacHomeWizard home_wizard_;
   HomeWizardContext home_context_;

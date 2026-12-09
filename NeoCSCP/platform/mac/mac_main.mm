@@ -98,6 +98,38 @@ struct MacHostState {
   std::function<void()> on_window_exit;
 };
 
+// TEM-0296: Host-side UI tap audio feedback via AppKit NSSound.
+// Independent of the emulated sound device (MacSound/CoreAudioDevice) and
+// independent of display presentation.  Missing system sounds or unavailable
+// audio devices are ignored without blocking or stopping tap gestures.
+static void play_host_tap_sound(neo::mac::MacTapSoundEvent event) {
+  const char* name = neo::mac::MacTapGestureRecognizer::sound_system_name(event);
+  const float volume = neo::mac::MacTapGestureRecognizer::sound_volume(event);
+  if (name == nullptr || name[0] == '\0' || volume <= 0.0f) return;
+
+  void (^play_block)(void) = ^{
+    @autoreleasepool {
+      @try {
+        NSString* ns_name = [NSString stringWithUTF8String:name];
+        if (ns_name == nil) return;
+        NSSound* sound = [NSSound soundNamed:ns_name];
+        if (sound == nil) return;
+        [sound stop];
+        [sound setVolume:volume];
+        (void)[sound play];
+      } @catch (NSException*) {
+        // Never allow host UI sound errors to interrupt tap gestures.
+      }
+    }
+  };
+
+  if ([NSThread isMainThread]) {
+    play_block();
+  } else {
+    dispatch_async(dispatch_get_main_queue(), play_block);
+  }
+}
+
 // The delegate of the host: it receives the ticks of the display
 // synchronization and the events of the window.
 @interface MacHostDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
@@ -1203,6 +1235,12 @@ Status MacMainHost::initialize() {
   impl_->state.shell->set_fullscreen_toggle_handler([this]() {
     return toggle_fullscreen_now();
   });
+  // TEM-0296: Host-side UI tap audio feedback (tick per counted tap + distinct
+  // 3/5/10+ confirm sounds) via AppKit NSSound, decoupled from rendering and
+  // emulated sound devices.
+  impl_->state.shell->set_tap_sound_sink([](neo::mac::MacTapSoundEvent event) {
+    play_host_tap_sound(event);
+  });
   const Status sleep_inhibit = impl_->sleep_inhibitor.set_enabled(
       impl_->state.shell->sleep_inhibit_enabled());
   if (!sleep_inhibit.ok()) return sleep_inhibit;
@@ -1319,12 +1357,60 @@ Status MacMainHost::initialize() {
             << ",\"tap_count\":" << pointer_shell->tap_gestures().count()
             << ",\"indicator_visible\":"
             << (pointer_shell->tap_indicator().visible() ? "true" : "false")
+            << ",\"tap_sound_total\":" << pointer_shell->tap_audio().total_events()
+            << ",\"tap_sound_last\":\""
+            << neo::mac::MacTapGestureRecognizer::sound_event_name(
+                   pointer_shell->tap_audio().last_event())
+            << "\""
             << "}";
         reply.payload = oss.str();
         if (!status.ok()) {
           reply.status_code = status.code;
           reply.status_detail = status.detail;
         }
+        return reply;
+      });
+      // TEM-0296: observe emitted host-side tap audio events without injecting
+      // another pointer event (allows verifying post-commit confirm sounds).
+      (void)control_plane->register_handler("observe.tap_audio",
+          [pointer_shell](const MacControlContext& ctx) {
+        MacControlEnvelope reply;
+        reply.request_id = ctx.request.request_id;
+        reply.command = ctx.request.command;
+        reply.sequence = ctx.request.sequence;
+        reply.frame_index = ctx.frame.index;
+        reply.is_reply = true;
+        if (pointer_shell == nullptr) {
+          reply.status_code = Status::Unavailable;
+          reply.status_detail = "shell is unavailable";
+          reply.payload = "{\"status\":\"error\"}";
+          return reply;
+        }
+        const auto& audio = pointer_shell->tap_audio();
+        std::ostringstream oss;
+        oss << "{\"status\":\"ok\""
+            << ",\"command\":\"observe.tap_audio\""
+            << ",\"request_id\":\"" << ctx.request.request_id << "\""
+            << ",\"total\":" << audio.total_events()
+            << ",\"ticks\":" << audio.tick_count()
+            << ",\"confirm_config_menu\":" << audio.confirm_config_menu_count()
+            << ",\"confirm_maximize\":" << audio.confirm_maximize_count()
+            << ",\"confirm_undo_config\":" << audio.confirm_undo_config_count()
+            << ",\"last_event\":\""
+            << neo::mac::MacTapGestureRecognizer::sound_event_name(audio.last_event()) << "\""
+            << ",\"last_system_sound\":\""
+            << neo::mac::MacTapGestureRecognizer::sound_system_name(audio.last_event()) << "\""
+            << ",\"last_volume\":"
+            << neo::mac::MacTapGestureRecognizer::sound_volume(audio.last_event())
+            << ",\"recent_events\":[";
+        const auto& recent = audio.recent_events();
+        for (std::size_t i = 0; i < recent.size(); ++i) {
+          if (i > 0) oss << ",";
+          oss << "\""
+              << neo::mac::MacTapGestureRecognizer::sound_event_name(recent[i]) << "\"";
+        }
+        oss << "]}";
+        reply.payload = oss.str();
         return reply;
       });
     }

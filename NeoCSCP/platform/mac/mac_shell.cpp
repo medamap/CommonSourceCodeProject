@@ -3720,6 +3720,9 @@ void MacShell::handle_tap_gesture_tap(std::int64_t now_ms) {
     tap_indicator_.begin_sequence();
   }
   tap_indicator_.set_count(count);
+  // TEM-0296: emit a small host-side tick for every counted tap,
+  // independent of display rendering and emulated sound devices.
+  tap_audio_.emit(MacTapGestureRecognizer::sound_of_tap());
 }
 
 void MacShell::update_tap_gestures(std::int64_t now_ms) {
@@ -3728,6 +3731,11 @@ void MacShell::update_tap_gestures(std::int64_t now_ms) {
   MacTapGestureAction action = MacTapGestureAction::kNone;
   int committed = 0;
   if (!tap_gestures_.tick(now_ms, &action, &committed)) return;
+
+  // TEM-0296: emit distinct host-side confirm sound for 3/5/10+ commits
+  // before visual/action updates, independent of display rendering and
+  // emulated sound devices.
+  tap_audio_.emit(MacTapGestureRecognizer::sound_of_action(action));
 
   // The sequence committed: the square flashes the colour of the result for
   // one second and the numeral carries the count that has just been

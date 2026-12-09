@@ -10,15 +10,20 @@
 #include <cassert>
 #include <cstdint>
 #include <iostream>
+#include <set>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
+using neo::mac::MacTapAudioFeedback;
 using neo::mac::MacTapFlash;
 using neo::mac::MacTapGestureAction;
 using neo::mac::MacTapGestureRecognizer;
 using neo::mac::MacTapIndicator;
 using neo::mac::MacTapIndicatorLayout;
+using neo::mac::MacTapSoundEvent;
 using neo::Rect;
 
 int g_failures = 0;
@@ -275,6 +280,110 @@ int main() {
     const Rect landscape_rect = neo::mac::tap_indicator_rect(viewport, landscape);
     check(landscape_rect.y == 356, "the indicator sits below the lowest system icon");
     check(landscape_rect.x == 880, "the indicator sits under the system icon");
+  }
+
+  // TEM-0296: Host-side tap audio feedback mapping, distinctness, fixed modest
+  // volume, and fault isolation (audio failure never stops tap handling).
+  {
+    check(MacTapGestureRecognizer::sound_of_tap() == MacTapSoundEvent::kTick,
+          "every counted tap maps to kTick");
+    check(MacTapGestureRecognizer::sound_of_count(1) == MacTapSoundEvent::kNone,
+          "one tap commit has no confirm sound");
+    check(MacTapGestureRecognizer::sound_of_count(2) == MacTapSoundEvent::kNone,
+          "two taps commit has no confirm sound");
+    check(MacTapGestureRecognizer::sound_of_count(3) == MacTapSoundEvent::kConfirmConfigMenu,
+          "three taps commit maps to kConfirmConfigMenu");
+    check(MacTapGestureRecognizer::sound_of_count(5) == MacTapSoundEvent::kConfirmMaximize,
+          "five taps commit maps to kConfirmMaximize");
+    for (int count = 4; count <= 9; ++count) {
+      if (count == 5) continue;
+      check(MacTapGestureRecognizer::sound_of_count(count) == MacTapSoundEvent::kNone,
+            "four and six to nine taps commit have no confirm sound");
+    }
+    for (int count = 10; count <= 12; ++count) {
+      check(MacTapGestureRecognizer::sound_of_count(count) == MacTapSoundEvent::kConfirmUndoConfig,
+            "ten or more taps commit maps to kConfirmUndoConfig");
+    }
+
+    // Distinct system sounds and modest fixed volumes for tick and 3/5/10+ confirms.
+    const MacTapSoundEvent audible_events[] = {
+        MacTapSoundEvent::kTick,
+        MacTapSoundEvent::kConfirmConfigMenu,
+        MacTapSoundEvent::kConfirmMaximize,
+        MacTapSoundEvent::kConfirmUndoConfig,
+    };
+    std::set<std::string> event_names;
+    std::set<std::string> system_names;
+    for (MacTapSoundEvent ev : audible_events) {
+      const std::string ev_name = MacTapGestureRecognizer::sound_event_name(ev);
+      const std::string sys_name = MacTapGestureRecognizer::sound_system_name(ev);
+      const float vol = MacTapGestureRecognizer::sound_volume(ev);
+      check(!ev_name.empty() && ev_name != "none", "audible event has non-empty event name");
+      check(!sys_name.empty(), "audible event has non-empty macOS system sound name");
+      check(vol > 0.0f && vol <= 0.5f, "audible event uses modest fixed volume (0 < v <= 0.5)");
+      event_names.insert(ev_name);
+      system_names.insert(sys_name);
+    }
+    check(event_names.size() == 4, "tick and 3/5/10 confirm event names are all distinct");
+    check(system_names.size() == 4, "tick and 3/5/10 macOS system sounds are all distinct");
+    check(std::string(MacTapGestureRecognizer::sound_system_name(MacTapSoundEvent::kNone)).empty(),
+          "kNone has no macOS system sound");
+    check(MacTapGestureRecognizer::sound_volume(MacTapSoundEvent::kNone) == 0.0f,
+          "kNone has zero volume");
+
+    // End-to-end recognizer -> audio event emission check (pure C++, no display/VM).
+    MacTapAudioFeedback audio;
+    std::vector<MacTapSoundEvent> captured;
+    audio.set_sink([&captured](MacTapSoundEvent ev) { captured.push_back(ev); });
+
+    auto run_gesture = [&audio](int taps, std::int64_t wait_ms) -> MacTapGestureAction {
+      MacTapGestureRecognizer r;
+      std::int64_t t = 0;
+      for (int i = 0; i < taps; ++i) {
+        r.tap(t);
+        audio.emit(MacTapGestureRecognizer::sound_of_tap());
+        t += 100;
+      }
+      MacTapGestureAction action = MacTapGestureAction::kNone;
+      int committed = 0;
+      const bool ok = r.tick((t - 100) + wait_ms, &action, &committed);
+      check(ok && committed == taps, "simulated gesture commits expected tap count");
+      audio.emit(MacTapGestureRecognizer::sound_of_action(action));
+      return action;
+    };
+
+    // 1 tap: 1 tick, no confirm.
+    check(run_gesture(1, 501) == MacTapGestureAction::kNone, "1-tap gesture action");
+    // 3 taps: 3 ticks + kConfirmConfigMenu.
+    check(run_gesture(3, 501) == MacTapGestureAction::kConfigMenu, "3-tap gesture action");
+    // 4 taps: 4 ticks, no confirm.
+    check(run_gesture(4, 1000) == MacTapGestureAction::kNothing, "4-tap gesture action");
+    // 5 taps: 5 ticks + kConfirmMaximize.
+    check(run_gesture(5, 1000) == MacTapGestureAction::kMaximizeToggle, "5-tap gesture action");
+    // 10 taps: 10 ticks + kConfirmUndoConfig.
+    check(run_gesture(10, 1000) == MacTapGestureAction::kUndoConfig, "10-tap gesture action");
+
+    check(audio.tick_count() == 23, "total ticks emitted equals total counted taps (1+3+4+5+10)");
+    check(audio.confirm_config_menu_count() == 1, "exactly one 3-tap confirm sound emitted");
+    check(audio.confirm_maximize_count() == 1, "exactly one 5-tap confirm sound emitted");
+    check(audio.confirm_undo_config_count() == 1, "exactly one 10-tap confirm sound emitted");
+    check(audio.total_events() == 26, "total audio events == 23 ticks + 3 distinct confirms");
+    check(audio.last_event() == MacTapSoundEvent::kConfirmUndoConfig,
+          "last emitted sound event tracks final 10-tap confirm");
+    check(captured.size() == 26, "sink received every emitted audio event");
+
+    // Audio unavailable (null sink) and failing sink (throws) never stop handling.
+    MacTapAudioFeedback resilient;
+    resilient.emit(MacTapSoundEvent::kNone);
+    check(resilient.total_events() == 0, "kNone is ignored by MacTapAudioFeedback");
+    resilient.emit(MacTapSoundEvent::kTick);
+    check(resilient.total_events() == 1, "null sink records event without failing");
+    resilient.set_sink([](MacTapSoundEvent) { throw std::runtime_error("audio device unavailable"); });
+    resilient.emit(MacTapSoundEvent::kConfirmConfigMenu);
+    check(resilient.total_events() == 2 &&
+              resilient.confirm_config_menu_count() == 1 &&
+              resilient.last_event() == MacTapSoundEvent::kConfirmConfigMenu,
+          "throwing audio sink is swallowed and never stops tap gesture flow");
   }
 
   if (g_failures != 0) {
