@@ -68,6 +68,11 @@ class MacX1Vm final : public IMacVm,
   // with, so no machine name is involved.
   MacSystemIconFeatures system_icon_features() const override;
 
+  // TEM-0308: one-board microcomputer detection and active VM draw ranges.
+  bool is_one_board_computer() const override;
+  std::string board_variant_name() const override;
+  int board_active_draw_ranges() const override;
+
   // State save/load through the core EMU::save_state / EMU::load_state
   // (FILEIO explicit serialization) without modifying core code.
   std::string state_config_name() const override;

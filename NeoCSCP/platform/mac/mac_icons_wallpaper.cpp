@@ -1,5 +1,6 @@
 #include "mac_icons_wallpaper.hpp"
 
+#include "mac_board_view.hpp"
 #include "osd_screen.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -357,26 +358,38 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
     vm_cmd.texture = vm_texture;
     vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(vm_width),
                          static_cast<std::int32_t>(vm_height)};
-    if (screen.fullscreen_stretch() == FullscreenStretch::Stretch) {
-      vm_cmd.destination = mac_layout->vm_screen_rect;
+    const Rect available{
+        mac_layout->safe_rect_px.x,
+        mac_layout->safe_rect_px.y +
+            static_cast<std::int32_t>(mac_layout->top_offset_system),
+        mac_layout->safe_rect_px.width,
+        std::max<std::int32_t>(
+            1, mac_layout->safe_rect_px.height -
+                   static_cast<std::int32_t>(mac_layout->top_offset_system) -
+                   static_cast<std::int32_t>(mac_layout->bottom_offset_system))};
+    if (board_view_ != nullptr && board_view_->ready()) {
+      const auto tr = board_view_->update_transform(metrics, available);
+      if (tr.status.ok() && tr.value.has_value()) {
+        vm_cmd.destination = tr.value->viewport;
+      } else {
+        vm_cmd.destination = mac_layout->vm_screen_rect;
+      }
+      vm_cmd.sampling = MacBoardViewLayer::select_board_sampling(
+          vm_cmd.destination, vm_width, vm_height, vm_sampling,
+          screen.backend_capabilities().bilinear);
     } else {
-      const auto& geom = screen.geometry();
-      const Rect available{
-          mac_layout->safe_rect_px.x,
-          mac_layout->safe_rect_px.y +
-              static_cast<std::int32_t>(mac_layout->top_offset_system),
-          mac_layout->safe_rect_px.width,
-          std::max<std::int32_t>(
-              1, mac_layout->safe_rect_px.height -
-                     static_cast<std::int32_t>(mac_layout->top_offset_system) -
-                     static_cast<std::int32_t>(mac_layout->bottom_offset_system))};
-      vm_cmd.destination = compute_stretched_vm_rect(
-          available, geom.window_width, geom.window_height,
-          geom.window_width_aspect, geom.window_height_aspect,
-          screen.fullscreen_stretch());
+      if (screen.fullscreen_stretch() == FullscreenStretch::Stretch) {
+        vm_cmd.destination = mac_layout->vm_screen_rect;
+      } else {
+        const auto& geom = screen.geometry();
+        vm_cmd.destination = compute_stretched_vm_rect(
+            available, geom.window_width, geom.window_height,
+            geom.window_width_aspect, geom.window_height_aspect,
+            screen.fullscreen_stretch());
+      }
+      vm_cmd.sampling = vm_sampling;
     }
     screen.set_last_vm_screen_rect(vm_cmd.destination);
-    vm_cmd.sampling = vm_sampling;
     list.commands.push_back(std::move(vm_cmd));
     return {Status{}, std::make_shared<const DrawList>(std::move(list))};
   }
@@ -423,13 +436,15 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
       (void)override_system_icon_color(*layout, entry.first, color, &list);
     }
   }
-  // TEM-0195: apply the selected stretch mode to the VM quad and record the
-  // effective destination rectangle for measurement/observation.
+  // TEM-0195 / TEM-0308: apply board_view's single affine BoardTransform for
+  // one-board machines, or the selected stretch mode for generic machines, and
+  // record the effective destination rectangle for measurement/observation.
   const auto mac_layout = screen.layout_state();
   for (DrawCommand& cmd : list.commands) {
     if (cmd.kind == DrawKind::Image && cmd.texture.slot == vm_texture.slot) {
-      if (screen.fullscreen_stretch() != FullscreenStretch::Stretch && mac_layout) {
-        const auto& geom = screen.geometry();
+      if (mac_layout &&
+          ((board_view_ != nullptr && board_view_->ready()) ||
+           screen.fullscreen_stretch() != FullscreenStretch::Stretch)) {
         const std::int32_t left_inset =
             mac_layout->is_landscape ? static_cast<std::int32_t>(mac_layout->file_band.band_px) : 0;
         const std::int32_t right_inset =
@@ -449,10 +464,28 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
                 1, mac_layout->safe_rect_px.width - left_inset - right_inset),
             std::max<std::int32_t>(
                 1, mac_layout->safe_rect_px.height - top_inset - bottom_inset)};
-        cmd.destination = compute_stretched_vm_rect(
-            available, geom.window_width, geom.window_height,
-            geom.window_width_aspect, geom.window_height_aspect,
-            screen.fullscreen_stretch());
+        if (board_view_ != nullptr && board_view_->ready()) {
+          // Use the overlay layout's actual non-overlapping VM rect (which
+          // accounts for both media_band and system_band widths on Retina).
+          const Rect board_available =
+              (layout && layout->vm_screen_rect.width > 0 &&
+               layout->vm_screen_rect.height > 0)
+                  ? layout->vm_screen_rect
+                  : available;
+          const auto tr = board_view_->update_transform(metrics, board_available);
+          if (tr.status.ok() && tr.value.has_value()) {
+            cmd.destination = tr.value->viewport;
+          }
+          cmd.sampling = MacBoardViewLayer::select_board_sampling(
+              cmd.destination, vm_width, vm_height, vm_sampling,
+              screen.backend_capabilities().bilinear);
+        } else {
+          const auto& geom = screen.geometry();
+          cmd.destination = compute_stretched_vm_rect(
+              available, geom.window_width, geom.window_height,
+              geom.window_width_aspect, geom.window_height_aspect,
+              screen.fullscreen_stretch());
+        }
       }
       screen.set_last_vm_screen_rect(cmd.destination);
       break;

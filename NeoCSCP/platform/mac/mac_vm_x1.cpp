@@ -1340,6 +1340,37 @@ MacSystemIconFeatures MacX1Vm::system_icon_features() const {
   return features;
 }
 
+bool MacX1Vm::is_one_board_computer() const {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+  return true;
+#else
+  return false;
+#endif
+}
+
+std::string MacX1Vm::board_variant_name() const {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+  return std::string(CONFIG_NAME);
+#else
+  return std::string();
+#endif
+}
+
+int MacX1Vm::board_active_draw_ranges() const {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+#ifdef MAX_DRAW_RANGES
+  return MAX_DRAW_RANGES;
+#else
+  if (impl_ != nullptr && impl_->emu != nullptr && impl_->emu->get_vm() != nullptr) {
+    return impl_->emu->get_vm()->max_draw_ranges();
+  }
+  return 0;
+#endif
+#else
+  return -1;
+#endif
+}
+
 // ---------------------------------------------------------------------------
 // TEM-0229: the VBlank edge seam of the X1 backend
 // ---------------------------------------------------------------------------

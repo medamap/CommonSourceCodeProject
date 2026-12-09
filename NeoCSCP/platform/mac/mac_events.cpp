@@ -78,6 +78,20 @@ WsObject* WsObject::add_child(std::unique_ptr<WsObject> child) {
   return raw;
 }
 
+WsObject* WsObject::replace_child(const std::string& id,
+                                  std::unique_ptr<WsObject> replacement) {
+  if (replacement == nullptr) return nullptr;
+  WsObject* raw = replacement.get();
+  for (auto& existing : children_) {
+    if (existing != nullptr && existing->id() == id) {
+      existing = std::move(replacement);
+      return raw;
+    }
+  }
+  children_.push_back(std::move(replacement));
+  return raw;
+}
+
 WsObject* WsObject::child(const std::string& id) const {
   for (const auto& candidate : children_) {
     if (candidate->id() == id) return candidate.get();

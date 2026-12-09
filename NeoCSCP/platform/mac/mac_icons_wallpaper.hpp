@@ -26,6 +26,7 @@
 
 namespace neo::mac {
 
+class MacBoardViewLayer;
 class MacScreen;
 
 // Optional host/machine callback receiving icon tap/click actions from the
@@ -80,6 +81,12 @@ class MacIconsWallpaperLayer final : public IWsObjectHandler {
   // Target notified on icon tap/click activation.
   void set_action_target(IMacIconActionTarget* target) { action_target_ = target; }
   IMacIconActionTarget* action_target() const { return action_target_; }
+
+  // Optional one-board view layer (TEM-0308). When attached and ready,
+  // compose_frame() places the board quad through neo::gui::compose_board_transform
+  // and applies board_view's sampling policy.
+  void set_board_view(MacBoardViewLayer* board_view) { board_view_ = board_view; }
+  MacBoardViewLayer* board_view() const { return board_view_; }
 
   // Action history recorded for verification and diagnostics.
   const std::vector<gui::OverlayActionEvent>& action_history() const { return action_history_; }
@@ -141,6 +148,7 @@ class MacIconsWallpaperLayer final : public IWsObjectHandler {
   gui::IconsWallpaperController controller_{};
   MacSurfacePolicy surface_policy_{};
   IMacIconActionTarget* action_target_ = nullptr;
+  MacBoardViewLayer* board_view_ = nullptr;
   std::vector<gui::OverlayActionEvent> action_history_;
   // TEM-0255: the explicit colors of the system icons.
   std::map<gui::SystemIconKind, PackedRgba8> system_colors_;

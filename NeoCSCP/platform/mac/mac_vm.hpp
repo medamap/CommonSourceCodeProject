@@ -80,6 +80,14 @@ class IMacVm : public IMacFrameProvider, public IVmFrameSource {
   // The backend reports the definitions the core was compiled with, so the
   // shell derives the icon set from the machine itself and not from a name.
   virtual MacSystemIconFeatures system_icon_features() const { return {}; }
+
+  // TEM-0308: build-time one-board microcomputer capabilities derived from
+  // ONE_BOARD_MICRO_COMPUTER / CONFIG_NAME / MAX_DRAW_RANGES in the core.
+  virtual bool is_one_board_computer() const { return false; }
+  virtual std::string board_variant_name() const { return {}; }
+  // Active number of vm_ranges[] drawn by the core (< 0 means all enabled
+  // vm-screen-buffer layers in the BoardDocument are active).
+  virtual int board_active_draw_ranges() const { return -1; }
 };
 
 // Optional state save/load capability of a Mac VM backend (TEM-0093).

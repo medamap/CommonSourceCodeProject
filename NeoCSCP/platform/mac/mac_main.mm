@@ -1650,6 +1650,7 @@ Status MacMainHost::initialize() {
     impl_->event_root->set_bounds(
         neo::Rect{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)});
     (void)sync_vm_keyboard_events();
+    (void)sync_board_events();
     (void)sync_icons_wallpaper_events();
     (void)sync_menu_events();
     (void)sync_media_events();
@@ -1975,6 +1976,7 @@ Status MacMainHost::open_window() {
         neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
                   static_cast<std::int32_t>(pixel_height)});
     (void)sync_vm_keyboard_events();
+    (void)sync_board_events();
     (void)sync_icons_wallpaper_events();
     (void)sync_menu_events();
     (void)sync_media_events();
@@ -2412,6 +2414,7 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
     if (WsObject* picker_obj = impl_->event_root->child("media_picker")) {
       picker_obj->set_bounds(viewport);
     }
+    (void)sync_board_events();
   }
   if (state.view != nil) {
     if (ISurfacePort* surface = state.shell->active_surface()) {
@@ -2431,6 +2434,32 @@ Status MacMainHost::sync_vm_keyboard_events() {
   impl_->event_root->own_handler(handler);
   impl_->event_root->set_interactive(true);
   impl_->event_root->set_key_enabled(true);
+  return Status{};
+}
+
+Status MacMainHost::sync_board_events() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized() || !impl_->event_root) {
+    return {Status::InvalidArgument, "the host is not initialized"};
+  }
+  MacBoardViewLayer* board_view = state.shell->board_view();
+  if (board_view == nullptr || !board_view->ready()) return Status{};
+
+  std::uint32_t w = state.shell->window_width();
+  std::uint32_t h = state.shell->window_height();
+  (void)state.shell->screen().draw_size(&w, &h);
+  if (!board_view->has_transform() && w > 0 && h > 0) {
+    SurfaceMetrics metrics{};
+    metrics.width_px = w;
+    metrics.height_px = h;
+    metrics.safe_rect_px = Rect{0, 0, static_cast<std::int32_t>(w),
+                                static_cast<std::int32_t>(h)};
+    metrics.orientation = Orientation::Portrait;
+    (void)board_view->update_transform(metrics, metrics.safe_rect_px);
+  }
+  std::unique_ptr<WsObject> board_obj = board_view->build_ws_object(nullptr);
+  if (!board_obj) return Status{};
+  impl_->event_root->replace_child("board", std::move(board_obj));
   return Status{};
 }
 
@@ -2750,6 +2779,48 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "mac_main: the display synchronization failed: %s\n",
                  sync.detail.c_str());
     return 1;
+  }
+  if (const char* capture_env = std::getenv("NEOCSCP_CAPTURE_PRESENTED_PNG");
+      capture_env != nullptr && capture_env[0] != '\0') {
+    const std::string capture_path(capture_env);
+    const char* quit_env = std::getenv("NEOCSCP_CAPTURE_QUIT");
+    const bool quit_after = (quit_env != nullptr && std::string(quit_env) == "1");
+    neo::mac::MacMainHost* raw_host = (*host.value).get();
+    neo::mac::MacShell* raw_shell = raw_host->shell();
+    const auto started = std::chrono::steady_clock::now();
+    (void)raw_host->pump_events([raw_host, raw_shell, started]() {
+      if (raw_host->quit_requested()) return true;
+      if (raw_shell != nullptr && raw_shell->presented_frames() >= 1u &&
+          raw_shell->step_count() >= 10u && raw_host->window_visible()) {
+        return true;
+      }
+      return std::chrono::steady_clock::now() - started >= std::chrono::seconds(8);
+    });
+    if (raw_shell != nullptr) {
+      const neo::Status cap = raw_shell->capture_presented_window_png(capture_path);
+      const neo::mac::MacBoardViewLayer* bv = raw_shell->board_view();
+      const neo::Rect vp = (bv != nullptr && bv->has_transform())
+                               ? bv->transform().viewport
+                               : raw_shell->last_vm_screen_rect();
+      std::printf(
+          "mac_main: presented_window_capture status=%s path=%s presented_frames=%llu "
+          "window_visible=%s board_ready=%s board_variant=%s board_source=%s "
+          "board_viewport=%d,%d,%d,%d\n",
+          cap.ok() ? "ok" : cap.detail.c_str(),
+          capture_path.c_str(),
+          static_cast<unsigned long long>(raw_shell->presented_frames()),
+          raw_host->window_visible() ? "true" : "false",
+          (bv != nullptr && bv->ready()) ? "true" : "false",
+          (bv != nullptr) ? bv->variant().c_str() : "",
+          (bv != nullptr) ? bv->paths().source.c_str() : "",
+          vp.x, vp.y, vp.width, vp.height);
+      std::fflush(stdout);
+      if (!cap.ok()) return 1;
+    }
+    if (quit_after) {
+      raw_host->request_quit();
+      return 0;
+    }
   }
   (*host.value)->run_until_quit();
   return 0;

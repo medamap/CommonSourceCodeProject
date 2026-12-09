@@ -1868,6 +1868,9 @@ std::uint64_t MacShell::visual_state_hash() const {
     // fingerprint of the presented picture.
     mix_u64(icons_wallpaper_->state_fingerprint());
   }
+  if (board_view_ != nullptr) {
+    mix_u64(board_view_->state_fingerprint());
+  }
   // TEM-0255: the joystick icon carries a color that depends on its mode and
   // on the connection state of the joypad.  The icon is drawn into the same
   // surface as the VM, so both are part of the fingerprint of the presented
@@ -1936,6 +1939,8 @@ Status MacShell::initialize() {
   init_trace_.clear();
   step_count_ = 0;
   last_error_.clear();
+  board_view_.reset();
+  board_view_error_.clear();
   initialized_ = false;
   if (vm_sound_ != nullptr) {
     vm_sound_->attach_sound_sink(nullptr);
@@ -2082,11 +2087,34 @@ Status MacShell::initialize() {
   }
   init_trace_.push_back(MacInitStep::Vm);
 
+  // TEM-0308: initialize board_view for ONE_BOARD_MICRO_COMPUTER targets so
+  // board assets and dynamic VM regions are composited through board_view.
+  if (vm_->is_one_board_computer()) {
+    std::string variant = vm_->board_variant_name();
+    if (variant.empty()) variant = config_.machine;
+    board_view_.reset(new MacBoardViewLayer());
+    const Status board_status =
+        board_view_->initialize(variant, home_folder_, vm_.get());
+    if (!board_status.ok()) {
+      board_view_error_ = board_status.detail;
+      std::fprintf(stderr, "mac_shell: board_view init failed for %s: %s\n",
+                   variant.c_str(), board_view_error_.c_str());
+    }
+  }
+  IMacFrameProvider* active_frame_provider =
+      (board_view_ != nullptr && board_view_->ready())
+          ? static_cast<IMacFrameProvider*>(board_view_.get())
+          : static_cast<IMacFrameProvider*>(vm_.get());
+  IVmFrameSource* active_frame_source =
+      (board_view_ != nullptr && board_view_->ready())
+          ? static_cast<IVmFrameSource*>(board_view_.get())
+          : static_cast<IVmFrameSource*>(vm_.get());
+
   // 3. The render chain.
   const std::uint32_t width = window_width();
   const std::uint32_t height = window_height();
   MacSwitchDeps deps;
-  deps.frames = vm_.get();
+  deps.frames = active_frame_provider;
   deps.continuity = &continuity_;
   deps.screen = &screen_;
   if (render_backend_requested_ == "metal") {
@@ -2110,7 +2138,7 @@ Status MacShell::initialize() {
   chain_ = std::move(*chain.value);
 
   ScreenConfig screen_config;
-  screen_config.source = vm_.get();
+  screen_config.source = active_frame_source;
   // TEM-0194: the surface of the render chain always mirrors the content of
   // the window, so the mode of the screen is always the mode of the window.
   // The native fullscreen of macOS enlarges the window, and the resize of
@@ -2274,7 +2302,8 @@ Status MacShell::initialize() {
   }
   state_.reset();
   if (auto* vm_state = dynamic_cast<IMacVmState*>(vm_.get())) {
-    auto created_state = MacStateController::create(vm_state, vm_.get(), MacStateOptions{});
+    auto created_state =
+        MacStateController::create(vm_state, active_frame_provider, MacStateOptions{});
     if (created_state.status.ok() && created_state.value.has_value()) {
       state_ = std::move(*created_state.value);
     }
@@ -2340,7 +2369,8 @@ Status MacShell::initialize() {
       obs_opts.semantic_provider = vm_semantic_->semantic_provider();
       obs_opts.semantic_generation = vm_semantic_->semantic_generation();
     }
-    auto created_observe = MacObserveController::create(vm_memory_, vm_.get(), obs_opts);
+    auto created_observe =
+        MacObserveController::create(vm_memory_, active_frame_provider, obs_opts);
     if (created_observe.status.ok() && created_observe.value.has_value()) {
       observe_ = std::move(*created_observe.value);
       bind_presented_screenshot_reader();
@@ -3170,6 +3200,7 @@ Status MacShell::shutdown() {
   }
   if (icons_wallpaper_ != nullptr) {
     icons_wallpaper_->set_action_target(nullptr);
+    icons_wallpaper_->set_board_view(nullptr);
   }
   state_.reset();
   media_.reset();
@@ -3181,6 +3212,8 @@ Status MacShell::shutdown() {
   }
   gui_overlay_.reset();
   icons_wallpaper_.reset();
+  board_view_.reset();
+  board_view_error_.clear();
   chain_.reset();
   menu_.reset();
   menu_actions_.reset();
@@ -3777,7 +3810,10 @@ Result<std::string> MacShell::take_screenshot() {
   if (state_ == nullptr) {
     return {Status{Status::Unavailable, "state is not enabled"}, std::nullopt};
   }
-  const IMacFrameProvider* provider = vm_.get();
+  const IMacFrameProvider* provider =
+      (board_view_ != nullptr && board_view_->ready())
+          ? static_cast<const IMacFrameProvider*>(board_view_.get())
+          : static_cast<const IMacFrameProvider*>(vm_.get());
   const Result<FramePacket> packet = provider->frame();
   if (!packet.status.ok() || !packet.value.has_value() ||
       packet.value->vm_frame == nullptr || packet.value->vm_frame->storage == nullptr) {
@@ -3852,6 +3888,56 @@ Result<std::string> MacShell::take_screenshot() {
   return {Status{}, path};
 }
 
+Status MacShell::capture_presented_window_png(const std::string& output_path) {
+  if (!initialized_ || vm_ == nullptr) {
+    return invalid("the shell is not initialized");
+  }
+  if (output_path.empty()) {
+    return invalid("the output path is empty");
+  }
+  ISurfacePort* surface = active_surface();
+  if (surface == nullptr) {
+    return Status{Status::NoSurface, "the render chain has no active surface"};
+  }
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  Result<ByteBuffer> readback{Status{Status::Unsupported, "surface has no readback"}, std::nullopt};
+  if (auto* metal = dynamic_cast<MetalSurface*>(surface)) {
+    readback = metal->read_back_last_present(&width, &height);
+  } else if (auto* cg = dynamic_cast<CoreGraphicsSurface*>(surface)) {
+    readback = cg->read_back_last_present(&width, &height);
+  } else if (auto* direct = dynamic_cast<SoftwareSurface*>(surface)) {
+    readback = direct->read_back_last_present(&width, &height);
+  }
+  if (!readback.status.ok() || !readback.value.has_value() || width == 0 || height == 0) {
+    return readback.status.ok()
+               ? Status{Status::NoSurface, "presented surface readback returned empty frame"}
+               : readback.status;
+  }
+  const auto png = encode_png_rgba8888(
+      width, height, Bytes{readback.value->data(), readback.value->size()});
+  if (!png.status.ok() || !png.value.has_value()) {
+    return png.status.ok() ? Status{Status::Unavailable, "PNG encoding produced no data"}
+                           : png.status;
+  }
+  const std::filesystem::path dest(output_path);
+  if (dest.has_parent_path()) {
+    std::error_code ec;
+    std::filesystem::create_directories(dest.parent_path(), ec);
+  }
+  std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return Status{Status::Unavailable, "could not open presented PNG path: " + output_path};
+  }
+  out.write(reinterpret_cast<const char*>(png.value->data()),
+            static_cast<std::streamsize>(png.value->size()));
+  out.flush();
+  if (!out) {
+    return Status{Status::Unavailable, "writing presented PNG failed: " + output_path};
+  }
+  return Status{};
+}
+
 Status MacShell::capture_screenshot_with_toast() {
   const auto shot = take_screenshot();
   if (shot.status.ok() && shot.value.has_value()) {
@@ -3909,6 +3995,7 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
   const Status pol_ok = icons_wallpaper_->set_layout_policy(layout_policy_);
   if (!pol_ok.ok()) return pol_ok;
   icons_wallpaper_->set_surface_policy(surface_policy_);
+  icons_wallpaper_->set_board_view(board_view_.get());
   attach_icons_wallpaper_to_screen(screen_, icons_wallpaper_.get());
 
   const auto geom = vm_->query_geometry();
@@ -4596,7 +4683,11 @@ Status MacShell::enable_state(const MacStateOptions& options) {
   if (vm_state == nullptr) {
     return Status{Status::Unsupported, "the active VM does not implement IMacVmState"};
   }
-  return enable_state(vm_state, vm_.get(), options);
+  const IMacFrameProvider* provider =
+      (board_view_ != nullptr && board_view_->ready())
+          ? static_cast<const IMacFrameProvider*>(board_view_.get())
+          : static_cast<const IMacFrameProvider*>(vm_.get());
+  return enable_state(vm_state, provider, options);
 }
 
 Status MacShell::enable_state(IMacVmState* vm_state,
@@ -4658,7 +4749,11 @@ Status MacShell::enable_observe(const MacObserveOptions& options) {
   if (!initialized_ || vm_ == nullptr) {
     return invalid("the shell is not initialized");
   }
-  auto created = MacObserveController::create(vm_memory_, vm_.get(), options);
+  const IMacFrameProvider* provider =
+      (board_view_ != nullptr && board_view_->ready())
+          ? static_cast<const IMacFrameProvider*>(board_view_.get())
+          : static_cast<const IMacFrameProvider*>(vm_.get());
+  auto created = MacObserveController::create(vm_memory_, provider, options);
   if (!created.status.ok() || !created.value.has_value()) {
     return created.status.ok()
                ? Status{Status::Unavailable, "observe controller creation failed"}

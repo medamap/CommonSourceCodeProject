@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mac_board_view.hpp"
 #include "mac_config.hpp"
 #include "mac_cp_base.hpp"
 #include "mac_cp_common_ops.hpp"
@@ -504,6 +505,9 @@ class MacShell {
   // Captures the current VM frame as a PNG in the snapshot folder
   // beside the state files and returns the saved path (TEM-0154).
   Result<std::string> take_screenshot();
+  // Captures the exact last presented window surface (Metal / CoreGraphics /
+  // Direct readback) as a PNG at `output_path` for real-window verification.
+  Status capture_presented_window_png(const std::string& output_path);
   // Runs the user-facing screenshot operation: capture the PNG and show the
   // same saved/failed toast used by every screenshot trigger (TEM-0189).
   Status capture_screenshot_with_toast();
@@ -518,6 +522,12 @@ class MacShell {
   Status enable_icons_wallpaper(const gui::MachineIconCapabilities& capabilities);
   MacIconsWallpaperLayer* icons_wallpaper() { return icons_wallpaper_.get(); }
   const MacIconsWallpaperLayer* icons_wallpaper() const { return icons_wallpaper_.get(); }
+
+  // TEM-0308: one-board microcomputer board_view wiring (non-null when the VM
+  // is compiled with ONE_BOARD_MICRO_COMPUTER).
+  MacBoardViewLayer* board_view() { return board_view_.get(); }
+  const MacBoardViewLayer* board_view() const { return board_view_.get(); }
+  const std::string& board_view_error() const { return board_view_error_; }
 
   // TEM-0255: the state of the joystick system icon.
   //
@@ -896,6 +906,8 @@ class MacShell {
   std::unique_ptr<MacMenuActionTarget> default_menu_target_;
   std::unique_ptr<IMacIconActionTarget> default_icon_target_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
+  std::unique_ptr<MacBoardViewLayer> board_view_;
+  std::string board_view_error_;
   std::string home_folder_;
   OpenFolderHandler open_folder_handler_;
   std::unique_ptr<MacMediaController> media_;

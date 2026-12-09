@@ -122,6 +122,7 @@ MAC_NEO_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/osd_input.cpp",
     "NeoCSCP/platform/mac/osd_sound.cpp",
     "NeoCSCP/platform/mac/mac_layout.cpp",
+    "NeoCSCP/platform/mac/mac_board_view.cpp",
     "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
     "NeoCSCP/platform/mac/osd_screen.cpp",
     "NeoCSCP/platform/mac/software_surface.cpp",
@@ -609,6 +610,66 @@ def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
     return record
 
 
+def install_bundle_board_assets(
+    machine: str, root: Path, resources_dir: Path
+) -> Dict[str, object]:
+    """Copy a one-board machine's BoardDocument and PNG assets into the bundle (TEM-0308).
+
+    When ``persistent_datas/neo/boards/{machine}.json`` exists, the document and
+    every PNG declared in its ``assets`` list are copied into
+    ``Contents/Resources`` preserving the repository-relative paths declared in
+    the JSON (``persistent_datas/neo/boards/{machine}.json`` and
+    ``src/res/{machine}/*.png``).  Each copied PNG is SHA-256 checked against
+    the document so the bundle is self-contained and verifiable at runtime by
+    ``neo::gui::build_board_view()``.
+    """
+    root = Path(root)
+    resources_dir = Path(resources_dir)
+    doc_rel = Path("persistent_datas") / "neo" / "boards" / f"{machine}.json"
+    doc_src = root / doc_rel
+    if not doc_src.is_file():
+        return {"bundled": False}
+
+    doc_data = json.loads(doc_src.read_text(encoding="utf-8"))
+    doc_dst = resources_dir / doc_rel
+    doc_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(doc_src, doc_dst)
+
+    copied_assets: List[Dict[str, str]] = []
+    for asset in doc_data.get("assets", []):
+        rel_path = str(asset.get("path", "")).strip()
+        if not rel_path:
+            continue
+        asset_src = root / rel_path
+        if not asset_src.is_file():
+            raise FileNotFoundError(
+                f"{machine}: missing board asset declared in {doc_rel}: {asset_src}"
+            )
+        asset_dst = resources_dir / rel_path
+        asset_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(asset_src, asset_dst)
+        actual_sha = sha256_file(asset_dst)
+        declared_sha = str(asset.get("sha256", "")).lower()
+        if declared_sha and actual_sha != declared_sha:
+            raise RuntimeError(
+                f"{machine}: board asset SHA-256 mismatch for {rel_path}: "
+                f"actual={actual_sha} declared={declared_sha}"
+            )
+        copied_assets.append({
+            "key": str(asset.get("key", "")),
+            "path": asset_dst.as_posix(),
+            "sha256": actual_sha,
+        })
+
+    return {
+        "bundled": True,
+        "document_path": doc_dst.as_posix(),
+        "document_sha256": sha256_file(doc_dst),
+        "asset_count": len(copied_assets),
+        "assets": copied_assets,
+    }
+
+
 def install_bundle_ini(machine: str, root: Path, resources_dir: Path) -> Dict[str, object]:
     """Write the unified ``{machine}.ini`` into the bundle (TEM-0242).
 
@@ -738,6 +799,7 @@ def package_mac_app(
     # file that may live outside the bundle is the {machine}.ini next to it
     # (the deployment writes it there) and the media files of the home.
     asset_record = install_bundle_assets(root, resources_dir)
+    board_asset_record = install_bundle_board_assets(machine, root, resources_dir)
     ini_record = install_bundle_ini(machine, root, resources_dir)
 
     # 5. Write Contents/Info.plist with CFBundleIconFile pointing to {icon_stem}.
@@ -813,6 +875,7 @@ def package_mac_app(
         },
         "icon": icon_record,
         "assets": asset_record,
+        "board_assets": board_asset_record,
         "ini": ini_record,
     }
 

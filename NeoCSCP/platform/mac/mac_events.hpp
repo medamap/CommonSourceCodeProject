@@ -153,6 +153,9 @@ class WsObject {
 
   // The children in paint order.  The last child is the topmost one.
   WsObject* add_child(std::unique_ptr<WsObject> child);
+  // Replaces the child with the given id in place (preserving paint order),
+  // or appends it when no child with `id` exists yet.
+  WsObject* replace_child(const std::string& id, std::unique_ptr<WsObject> replacement);
   const std::vector<std::unique_ptr<WsObject>>& children() const { return children_; }
 
   // The child with the given id, or null.

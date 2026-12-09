@@ -186,6 +186,10 @@ class MacMainHost {
   std::uint64_t move_saves() const;
   std::uint64_t exit_saves() const;
 
+  // Attaches/syncs the shell's TEM-0308 one-board WsObject hit-testing subtree
+  // (built via make_board_object()) in event_root under icons/menu/media.
+  Status sync_board_events();
+
   // Attaches/syncs the shell's TEM-0090 icons/wallpaper WsObject hit-testing
   // layer in event_root (under the menu overlay, above the bare surface).
   Status sync_icons_wallpaper_events();
