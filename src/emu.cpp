@@ -1879,10 +1879,10 @@ void EMU::write_bitmap_to_file(bitmap_t *bitmap, const _TCHAR *file_path)
 // ----------------------------------------------------------------------------
 
 #ifdef USE_SOCKET
-#if defined(__ANDROID__)
-int EMU::get_socket(int ch)
-#else
+#if defined(_WIN32)
 SOCKET EMU::get_socket(int ch)
+#else
+int EMU::get_socket(int ch)
 #endif
 {
 	return osd->get_socket(ch);

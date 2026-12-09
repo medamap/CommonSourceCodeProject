@@ -456,6 +456,21 @@ public:
 	void send_to_midi(uint8_t data);
 	bool recv_from_midi(uint8_t* data);
 
+	// common socket
+	void update_socket();
+	int get_socket(int ch);
+	void notify_socket_connected(int ch);
+	void notify_socket_disconnected(int ch);
+	bool initialize_socket_tcp(int ch);
+	bool initialize_socket_udp(int ch);
+	bool connect_socket(int ch, uint32_t ipaddr, int port);
+	void disconnect_socket(int ch);
+	bool listen_socket(int ch);
+	void send_socket_data_tcp(int ch);
+	void send_socket_data_udp(int ch, uint32_t ipaddr, int port);
+	void send_socket_data(int ch);
+	void recv_socket_data(int ch);
+
 	// The screen buffer of the core, in the native encoding of the core.
 	scrntype_t* screen_buffer() const { return vm_screen_buffer; }
 	int screen_width() const { return vm_screen_buffer_width; }

@@ -573,6 +573,53 @@ bool OSD::recv_from_midi(uint8_t* data) {
   return false;
 }
 
+void OSD::update_socket() {}
+
+int OSD::get_socket(int ch) {
+  (void)ch;
+  return -1;
+}
+
+void OSD::notify_socket_connected(int ch) { (void)ch; }
+
+void OSD::notify_socket_disconnected(int ch) { (void)ch; }
+
+bool OSD::initialize_socket_tcp(int ch) {
+  (void)ch;
+  return false;
+}
+
+bool OSD::initialize_socket_udp(int ch) {
+  (void)ch;
+  return false;
+}
+
+bool OSD::connect_socket(int ch, uint32_t ipaddr, int port) {
+  (void)ch;
+  (void)ipaddr;
+  (void)port;
+  return false;
+}
+
+void OSD::disconnect_socket(int ch) { (void)ch; }
+
+bool OSD::listen_socket(int ch) {
+  (void)ch;
+  return false;
+}
+
+void OSD::send_socket_data_tcp(int ch) { (void)ch; }
+
+void OSD::send_socket_data_udp(int ch, uint32_t ipaddr, int port) {
+  (void)ch;
+  (void)ipaddr;
+  (void)port;
+}
+
+void OSD::send_socket_data(int ch) { (void)ch; }
+
+void OSD::recv_socket_data(int ch) { (void)ch; }
+
 int neo_mac_vswprintf(wchar_t* buffer, const wchar_t* format, va_list ap) {
   if (buffer == nullptr || format == nullptr) return -1;
   char narrow_format[512];
