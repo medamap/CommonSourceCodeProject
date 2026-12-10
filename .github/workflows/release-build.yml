@@ -12,13 +12,25 @@
 # excluded from the ZIP). The package job fails if the .app count is
 # not exactly 128.
 #
+# Artifact transport (fixed 2026-12-11): actions/upload-artifact and
+# download-artifact do NOT preserve Unix file permissions, so the first
+# CI-built ZIP (run 48532894363) shipped .app bundles whose executables
+# had lost +x and could not launch. Each built .app is therefore wrapped
+# in a tar file before upload and unwrapped in the package job.
+#
 # SHA256SUMS: one line per .app, "<sha256>  <name>.app", where the hash
-# is taken over a deterministic tar stream of the bundle:
-#   tar -cf - <name>.app | shasum -a 256
+# is a content digest that anyone can reproduce after transfer:
+# the sha256 of the sorted list of per-file sha256 lines of the bundle
+# (relative paths, file contents only; no tar metadata involved).
 name: release-build
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version used in the ZIP file name"
+        required: true
+        default: "V20261210A"
 
 jobs:
   build:
@@ -171,6 +183,17 @@ jobs:
           python3 --version
       - name: Build one machine
         run: bash NeoCSCP/BuildBatch/build --platform mac --machine ${{ matrix.machine }} --out-dir "$GITHUB_WORKSPACE/build-out"
+      - name: Wrap the built app in tar (artifact upload drops permissions)
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/build-out"
+          for app in *.app; do
+            [ -d "$app" ] || continue
+            tar -cf "${app%.app}.tar" "$app"
+            rm -rf "$app"
+          done
+          ls -la
       - name: Upload the built app
         if: always()
         uses: actions/upload-artifact@v4
@@ -194,20 +217,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir release
-          find artifacts-in -maxdepth 3 -name '*.app' -type d -print0 |
-            while IFS= read -r -d '' app; do cp -R "$app" release/; done
+          find artifacts-in -name '*.tar' -print0 |
+            while IFS= read -r -d '' t; do tar -xf "$t" -C release/; done
           count=$(find release -maxdepth 1 -name '*.app' -type d | wc -l | tr -d ' ')
           echo "app count: $count"
           test "$count" = "128"
           cd release
           for app in *.app; do
-            printf '%s  %s\n' "$(tar -cf - "$app" | shasum -a 256 | cut -d' ' -f1)" "$app"
+            digest=$(find "$app" -type f | LC_ALL=C sort |
+              while IFS= read -r f; do shasum -a 256 "$f"; done |
+              shasum -a 256 | cut -d' ' -f1)
+            printf '%s  %s\n' "$digest" "$app"
           done > SHA256SUMS
-          zip -qr -y NeoCSCP-V20261210A-mac.zip ./*.app SHA256SUMS
-          ls -la NeoCSCP-V20261210A-mac.zip
+          zip -qr -y "NeoCSCP-${{ inputs.version }}-mac.zip" ./*.app SHA256SUMS
+          ls -la "NeoCSCP-${{ inputs.version }}-mac.zip"
       - name: Upload the release ZIP
         uses: actions/upload-artifact@v4
         with:
           name: release-zip
-          path: release/NeoCSCP-V20261210A-mac.zip
+          path: release/NeoCSCP-${{ inputs.version }}-mac.zip
           if-no-files-found: error
