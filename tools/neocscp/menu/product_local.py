@@ -95,3 +95,59 @@ PRODUCT_LOCAL_NODES = [
         "comment": "TEM-0194: the native fullscreen of the window of the host.",
     },
 ]
+
+#: The product-local menu actions of the Mac version (TEM-0291, TEM-0300).
+#:
+#: In the persistent Android handler dataset (`persistent/menu/draft-v7/menu-draft.json`),
+#: the three items of Host > Input (`ID_INPUT_JOYSTICK0`, `ID_INPUT_JOYSTICK1`,
+#: `ID_INPUT_JOYTOKEY`) are not wired for Android, so the generator emits
+#: `kUnsupported` for them.  TEM-0291 wired them on Mac; declaring them here
+#: keeps the dataset untouched while allowing `generate_macos_menu_actions.py`
+#: to reproduce `mac_menu_actions_data.cpp` faithfully.
+PRODUCT_LOCAL_ACTIONS = {
+    "ID_INPUT_JOYSTICK0": {
+        "kind": "kCommand",
+        "group": "",
+        "value": 0,
+        "field": "",
+        "predicate": "kNonZero",
+        "rule": "kNone",
+        "modulus": 0,
+        "action": "kNone",
+        "argument": 0,
+        "effects": [],
+        "comments": [
+            "TEM-0291: the three items of the Host > Input popup are wired.",
+            '"Joystick To Keyboard" is a check item: its check mark follows',
+            "`use_joy_to_key` of the core config, and the click opens the in-app",
+            "dialog of the conversion (the shape of the original, which opens the",
+            "dialog IDD_JOYTOKEY).",
+        ],
+    },
+    "ID_INPUT_JOYSTICK1": {
+        "kind": "kCommand",
+        "group": "",
+        "value": 0,
+        "field": "",
+        "predicate": "kNonZero",
+        "rule": "kNone",
+        "modulus": 0,
+        "action": "kNone",
+        "argument": 0,
+        "effects": [],
+        "comments": [],
+    },
+    "ID_INPUT_JOYTOKEY": {
+        "kind": "kCheck",
+        "group": "",
+        "value": 0,
+        "field": "use_joy_to_key",
+        "predicate": "kNonZero",
+        "rule": "kToggle",
+        "modulus": 0,
+        "action": "kNone",
+        "argument": 0,
+        "effects": ["kUpdateConfig"],
+        "comments": [],
+    },
+}

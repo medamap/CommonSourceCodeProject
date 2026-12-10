@@ -317,6 +317,10 @@ def build_entries() -> tuple[list[dict], list[dict]]:
     groups = android_groups(handler_unit)
     states = android_queries(handler_unit)
 
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from tools.neocscp.menu.product_local import PRODUCT_LOCAL_ACTIONS
+
     entries: list[dict] = []
     radio_groups: dict[str, dict] = {}
 
@@ -336,7 +340,15 @@ def build_entries() -> tuple[list[dict], list[dict]]:
             "action": "kNone",
             "argument": 0,
             "effects": [],
+            "comments": [],
         }
+        if command in PRODUCT_LOCAL_ACTIONS:
+            override = PRODUCT_LOCAL_ACTIONS[command]
+            entry.update(override)
+            entry["effects"] = list(override.get("effects", []))
+            entry["comments"] = list(override.get("comments", []))
+            entries.append(entry)
+            continue
         if group is None:
             entries.append(entry)
             continue
@@ -439,6 +451,8 @@ def render(entries: list[dict], groups: list[dict]) -> str:
     lines.append("// The commands of the menu of the Mac version.")
     lines.append("const neo::MenuActionSpec kMenuActionSpecs[] = {")
     for entry in entries:
+        for comment in entry.get("comments", []):
+            lines.append(f"    // {comment}")
         effects = ", ".join(f"MenuEffect::{effect}" for effect in entry["effects"])
         if not effects:
             effects = "MenuEffect::kNone"
