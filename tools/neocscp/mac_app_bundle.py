@@ -690,6 +690,12 @@ def install_bundle_ini(machine: str, root: Path, resources_dir: Path) -> Dict[st
     }
 
 
+def _default_internal_version(now: Optional[datetime] = None) -> str:
+    """Return the build-time internal app version in ``Vyyyymmdd_hhmmss`` local time."""
+    stamp = now if now is not None else datetime.now()
+    return stamp.strftime("V%Y%m%d_%H%M%S")
+
+
 def package_mac_app(
     machine: str,
     binary: Path,
@@ -700,8 +706,8 @@ def package_mac_app(
     bundle_id: Optional[str] = None,
     display_name: Optional[str] = None,
     icns_file: Optional[Path] = None,
-    version: str = "1.0",
-    build_version: str = "1",
+    version: Optional[str] = None,
+    build_version: Optional[str] = None,
     png_out: Optional[Path] = None,
     manifest_out: Optional[Path] = None,
     launcher_binary: Optional[Path] = None,
@@ -716,6 +722,16 @@ def package_mac_app(
     """
     if not binary.is_file():
         raise FileNotFoundError(f"bare executable not found: {binary}")
+
+    default_version = (
+        _default_internal_version()
+        if (version is None or build_version is None)
+        else None
+    )
+    resolved_version = version if version is not None else default_version
+    resolved_build_version = (
+        build_version if build_version is not None else default_version
+    )
 
     app_base = app_name or machine
     exec_name = executable_name or machine
@@ -812,8 +828,8 @@ def package_mac_app(
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": device_name,
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": version,
-        "CFBundleVersion": build_version,
+        "CFBundleShortVersionString": resolved_version,
+        "CFBundleVersion": resolved_build_version,
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "© Takeda.Toshiya and contributors — Common Source Code Project",
         "NSPrincipalClass": "NSApplication",
