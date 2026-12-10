@@ -4200,10 +4200,20 @@ Status MacShell::toggle_pcg() {
   // to the running VM and persisted in {machine}.ini.
   (void)vm_config_->apply_core_config();
   (void)save_machine_config();
+  const bool on = (next & bit) != 0;
   if (icons_wallpaper_ != nullptr) {
-    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Pcg,
-                                               (next & bit) != 0);
+    (void)icons_wallpaper_->set_system_toggle(gui::SystemIconKind::Pcg, on);
   }
+  std::string toast_text = mac_ui_string("toast.pcg", ui_locale());
+  const std::string mode_token = "{state}";
+  if (const std::size_t at = toast_text.find(mode_token);
+      at != std::string::npos) {
+    const std::string mode_id = std::string("pcg.state.") +
+                                (on ? "on" : "off") + "." +
+                                (ui_locale() == "ja" ? "ja" : "en");
+    toast_text.replace(at, mode_token.size(), mac_ui_string(mode_id, ui_locale()));
+  }
+  show_toast(toast_text);
   return Status{};
 }
 
