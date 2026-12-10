@@ -62,6 +62,14 @@ const UiString kUiStrings[] = {
      "スクリーンショットを保存しました: {file}"},
     {"toast.screenshot_failed", "Screenshot failed",
      "スクリーンショットに失敗しました"},
+    // TEM-0323: unimplemented system icons (Keyboard / Wallpaper / Midi)
+    // remain gray from startup and show a localized not-implemented toast.
+    {"toast.keyboard.unimplemented", "Keyboard: Not implemented yet",
+     "キーボード: 現在未実装です"},
+    {"toast.wallpaper.unimplemented", "Wallpaper: Not implemented yet",
+     "壁紙: 現在未実装です"},
+    {"toast.midi.unimplemented", "MIDI: Not implemented yet",
+     "MIDI: 現在未実装です"},
     {"wizard.ask.title", "Choose the home folder for {machine}",
      "{machine} のホームフォルダを選んでください"},
     {"wizard.done.info",

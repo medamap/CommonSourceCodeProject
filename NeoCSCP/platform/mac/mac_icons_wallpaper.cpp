@@ -510,12 +510,25 @@ bool MacIconsWallpaperLayer::pointer(const MacPointerEvent& event,
   pe.phase = to_overlay_phase(event.phase);
   pe.layout_generation = gen;
 
+  const auto keyboard_before =
+      controller_.system_state(gui::SystemIconKind::Keyboard);
+
   const auto outcome = controller_.handle_pointer(pe);
   if (!outcome.status.ok() || !outcome.value.has_value()) return false;
   if (outcome.value->action.has_value()) {
-    action_history_.push_back(*outcome.value->action);
+    gui::OverlayActionEvent action = *outcome.value->action;
+    // TEM-0323: Keyboard is not yet implemented on Mac; tapping it must not
+    // flip its toggle state in the controller or in the emitted action.
+    if (action.band == gui::IconBandKind::System &&
+        action.system_kind == gui::SystemIconKind::Keyboard &&
+        keyboard_before.has_value() && keyboard_before->is_toggle) {
+      (void)controller_.set_system_toggle(gui::SystemIconKind::Keyboard,
+                                          keyboard_before->toggle_on);
+      action.toggle_on = keyboard_before->toggle_on;
+    }
+    action_history_.push_back(action);
     if (action_target_ != nullptr) {
-      action_target_->on_icon_action(*outcome.value->action);
+      action_target_->on_icon_action(action);
     }
   }
   return outcome.value->consumed;

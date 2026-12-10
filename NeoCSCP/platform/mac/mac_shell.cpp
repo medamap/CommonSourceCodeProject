@@ -431,6 +431,24 @@ class MacShell::DefaultIconActionTarget final : public IMacIconActionTarget {
         (void)shell_->toggle_pcg();
         break;
       }
+      case gui::SystemIconKind::Keyboard:
+        // TEM-0323: unimplemented on Mac; show localized toast only without
+        // toggling icon state or changing VM behavior.
+        shell_->show_toast(mac_ui_string("toast.keyboard.unimplemented",
+                                         shell_->ui_locale()));
+        break;
+      case gui::SystemIconKind::Wallpaper:
+        // TEM-0323: unimplemented on Mac; show localized toast only without
+        // changing icon state or VM behavior.
+        shell_->show_toast(mac_ui_string("toast.wallpaper.unimplemented",
+                                         shell_->ui_locale()));
+        break;
+      case gui::SystemIconKind::Midi:
+        // TEM-0323: unimplemented on Mac; show localized toast only without
+        // changing icon state or VM behavior.
+        shell_->show_toast(mac_ui_string("toast.midi.unimplemented",
+                                         shell_->ui_locale()));
+        break;
       case gui::SystemIconKind::Exit:
         shell_->request_exit();
         break;
@@ -4003,6 +4021,15 @@ Status MacShell::enable_icons_wallpaper(const gui::MachineIconCapabilities& capa
     }
   }
   refresh_joystick_icon();
+  // TEM-0323: Keyboard, Wallpaper, and Midi are not yet implemented on Mac;
+  // display them gray from startup via set_system_color regardless of initial
+  // toggle state.
+  (void)icons_wallpaper_->set_system_color(gui::SystemIconKind::Keyboard,
+                                           gui::kColorIconDimGray);
+  (void)icons_wallpaper_->set_system_color(gui::SystemIconKind::Wallpaper,
+                                           gui::kColorIconDimGray);
+  (void)icons_wallpaper_->set_system_color(gui::SystemIconKind::Midi,
+                                           gui::kColorIconDimGray);
   const Status pol_ok = icons_wallpaper_->set_layout_policy(layout_policy_);
   if (!pol_ok.ok()) return pol_ok;
   icons_wallpaper_->set_surface_policy(surface_policy_);
