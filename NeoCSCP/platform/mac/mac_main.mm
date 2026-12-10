@@ -1773,6 +1773,13 @@ Status MacMainHost::rebind_present_view() {
   const Status rebound = rebind_mac_present_view(state.window, *surface, &view);
   if (!rebound.ok()) return rebound;
   state.view = view;
+  // TEM-0325: Reinstall the AppKit event layer onto the newly bound content
+  // view so hit-testing (is_canvas_point / surface_point) never stays attached
+  // to the detached previous view after a Draw Method switch.
+  if (impl_->event_layer != nullptr && state.view != nil) {
+    const Status reinstalled = impl_->event_layer->install((__bridge void*)state.view);
+    if (!reinstalled.ok()) return reinstalled;
+  }
   return Status{};
 }
 

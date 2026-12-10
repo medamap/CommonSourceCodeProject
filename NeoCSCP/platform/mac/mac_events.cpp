@@ -250,8 +250,26 @@ bool MacEventRouter::deliver_key(const MacHostKeyEvent& event, WsObject** consum
       return true;
     }
   }
-  for (WsObject* node : candidates(pointer_.x, pointer_.y)) {
+  const std::vector<WsObject*> hits = candidates(pointer_.x, pointer_.y);
+  for (WsObject* node : hits) {
     if (node == focused_) continue;
+    if (!node->key_enabled() || node->handler() == nullptr) continue;
+    ++delivered_;
+    trace_.push_back(key_trace(event, node->id()));
+    if (node->handler()->key(event, node->id())) {
+      ++consumed_;
+      if (consumer != nullptr) *consumer = node;
+      return true;
+    }
+  }
+  // TEM-0325: Keyboard delivery must not vanish when the pointer rests outside
+  // the surface bounds (e.g. after a drag or at a border pixel).  Fall back to
+  // the full tree in topmost-first order, skipping nodes already tried above.
+  const std::vector<WsObject*> order = paint_order();
+  for (auto it = order.rbegin(); it != order.rend(); ++it) {
+    WsObject* node = *it;
+    if (node == focused_) continue;
+    if (std::find(hits.begin(), hits.end(), node) != hits.end()) continue;
     if (!node->key_enabled() || node->handler() == nullptr) continue;
     ++delivered_;
     trace_.push_back(key_trace(event, node->id()));
