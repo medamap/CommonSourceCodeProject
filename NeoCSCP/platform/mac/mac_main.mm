@@ -14,6 +14,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/CADisplayLink.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "mac_main.hpp"
 #include "mac_cp_base.hpp"
@@ -31,6 +32,7 @@
 #include "mac_locale_appkit.hpp"
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
+#include "software_surface.hpp"
 #include "mac_sleep_inhibitor.hpp"
 
 #include <atomic>
@@ -45,6 +47,7 @@
 #include <mach-o/dyld.h>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -65,6 +68,7 @@ struct MacHostState {
   std::atomic<bool> cv_tick_pending{false};
   std::uint64_t ticks = 0;
   std::uint64_t step_failures = 0;
+  std::string last_step_error;
   // The measured frame rate and the throttle of the title updates
   // (TEM-0192).  The meter counts the frames the machine produced; the
   // window title is refreshed at most once per update interval.
@@ -461,7 +465,10 @@ void mac_host_tick(MacHostState* state) {
                      (picker_open && state->shell->dialog_stops(false, 2));
   state->shell->set_gui_dialog_paused(pause);
   const Status status = state->shell->tick();
-  if (!status.ok()) ++state->step_failures;
+  if (!status.ok()) {
+    ++state->step_failures;
+    state->last_step_error = status.detail;
+  }
   // The frame rate of the machine is measured on the ticks of the display
   // synchronization, and the title of the window is refreshed when the
   // update interval of the meter elapsed.
@@ -1780,6 +1787,48 @@ Status MacMainHost::rebind_present_view() {
     const Status reinstalled = impl_->event_layer->install((__bridge void*)state.view);
     if (!reinstalled.ok()) return reinstalled;
   }
+  // TEM-0230: A macOS 15+ view-bound CADisplayLink stops firing once its
+  // owning NSView is detached by [window setContentView:]. Invalidate the old
+  // link and re-attach a fresh CADisplayLink to the new content view (falling
+  // back to CVDisplayLink if unavailable).
+  if (state.display_link != nil) {
+    if ([state.display_link respondsToSelector:@selector(invalidate)]) {
+      [state.display_link invalidate];
+    }
+    state.display_link = nil;
+    if (state.delegate == nil) {
+      state.delegate = [[MacHostDelegate alloc] init];
+      state.delegate.state = &state;
+    }
+    if (@available(macOS 15.0, *)) {
+      if (state.view != nil &&
+          [state.view respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
+        CADisplayLink* link = [state.view displayLinkWithTarget:state.delegate
+                                                        selector:@selector(displayTick:)];
+        if (link != nil) {
+          [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+          state.display_link = link;
+        }
+      }
+    }
+    if (state.display_link == nil && state.cv_display_link == nullptr) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      CVDisplayLinkRef link = nullptr;
+      if (CVDisplayLinkCreateWithActiveCGDisplays(&link) == kCVReturnSuccess && link != nullptr) {
+        CVDisplayLinkSetOutputCallback(link, mac_cv_display_link, &state);
+        if (CVDisplayLinkStart(link) == kCVReturnSuccess) {
+          state.cv_display_link = link;
+        } else {
+          CVDisplayLinkRelease(link);
+        }
+      }
+#pragma clang diagnostic pop
+    }
+    if (state.display_link == nil && state.cv_display_link == nullptr) {
+      return {Status::Unavailable, "no display synchronization is available after presentation rebind"};
+    }
+  }
   return Status{};
 }
 
@@ -2328,6 +2377,176 @@ std::string MacMainHost::render_backend_summary() const {
   return shell != nullptr ? shell->render_backend_summary() : std::string("active=Direct requested=auto source=auto fallback_reasons=0");
 }
 
+std::string MacMainHost::probe_window_content_json() const {
+  const MacHostState& state = impl_->state;
+  const MacShell* shell = state.shell.get();
+  NSWindow* window = state.window;
+  NSView* content_view = window != nil ? window.contentView : nil;
+  CALayer* layer = content_view != nil ? content_view.layer : nil;
+
+  auto escape_json = [](const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+      if (c == '"' || c == '\\') out.push_back('\\');
+      if (static_cast<unsigned char>(c) >= 0x20) out.push_back(c);
+    }
+    return out;
+  };
+
+  std::uint32_t shell_draw_w = 0, shell_draw_h = 0;
+  if (shell != nullptr) {
+    (void)shell->screen().draw_size(&shell_draw_w, &shell_draw_h);
+  }
+  std::uint32_t surf_metrics_w = 0, surf_metrics_h = 0;
+  if (shell != nullptr && shell->active_surface() != nullptr) {
+    const auto m = shell->active_surface()->metrics();
+    if (m.status.ok() && m.value.has_value()) {
+      surf_metrics_w = m.value->width_px;
+      surf_metrics_h = m.value->height_px;
+    }
+  }
+
+  const std::string view_class =
+      content_view != nil ? std::string([NSStringFromClass([content_view class]) UTF8String]) : "";
+  const std::string layer_class =
+      layer != nil ? std::string([NSStringFromClass([layer class]) UTF8String]) : "";
+  const double backing_scale =
+      window != nil ? static_cast<double>(window.backingScaleFactor) : 0.0;
+  const double view_w = content_view != nil ? static_cast<double>(content_view.bounds.size.width) : 0.0;
+  const double view_h = content_view != nil ? static_cast<double>(content_view.bounds.size.height) : 0.0;
+  const double layer_w = layer != nil ? static_cast<double>(layer.bounds.size.width) : 0.0;
+  const double layer_h = layer != nil ? static_cast<double>(layer.bounds.size.height) : 0.0;
+  const double layer_scale = layer != nil ? static_cast<double>(layer.contentsScale) : 0.0;
+  const bool layer_opaque = layer != nil && layer.opaque;
+  const bool wants_layer = content_view != nil && content_view.wantsLayer;
+  const bool view_needs_display = content_view != nil && [content_view needsDisplay];
+  const bool layer_needs_display = layer != nil && [layer needsDisplay];
+  const bool view_matches = (content_view != nil && content_view == state.view);
+
+  bool layer_has_contents = false;
+  bool layer_contents_is_cgimage = false;
+  std::uint32_t cg_w = 0, cg_h = 0;
+  std::uint64_t cg_non_black = 0, cg_total = 0;
+
+  if (layer != nil && layer.contents != nil) {
+    layer_has_contents = true;
+    CFTypeRef ref = (__bridge CFTypeRef)layer.contents;
+    if (ref != nullptr && CFGetTypeID(ref) == CGImageGetTypeID()) {
+      layer_contents_is_cgimage = true;
+      CGImageRef img = (CGImageRef)ref;
+      cg_w = static_cast<std::uint32_t>(CGImageGetWidth(img));
+      cg_h = static_cast<std::uint32_t>(CGImageGetHeight(img));
+      if (cg_w > 0 && cg_h > 0) {
+        std::vector<std::uint8_t> buf(static_cast<std::size_t>(cg_w) * cg_h * 4, 0);
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        if (cs != nullptr) {
+          CGContextRef ctx = CGBitmapContextCreate(
+              buf.data(), cg_w, cg_h, 8, static_cast<std::size_t>(cg_w) * 4, cs,
+              static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+          if (ctx != nullptr) {
+            CGContextDrawImage(ctx, CGRectMake(0, 0, cg_w, cg_h), img);
+            CGContextRelease(ctx);
+            cg_total = static_cast<std::uint64_t>(cg_w) * cg_h;
+            for (std::size_t i = 0; i + 3 < buf.size(); i += 4) {
+              if (buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 0) ++cg_non_black;
+            }
+          }
+          CGColorSpaceRelease(cs);
+        }
+      }
+    }
+  }
+
+  std::uint32_t render_w = 0, render_h = 0;
+  std::uint64_t render_non_black = 0, render_total = 0;
+  if (layer != nil && layer_w > 0.0 && layer_h > 0.0) {
+    render_w = static_cast<std::uint32_t>(layer_w);
+    render_h = static_cast<std::uint32_t>(layer_h);
+    if (render_w > 0 && render_h > 0) {
+      std::vector<std::uint8_t> buf(static_cast<std::size_t>(render_w) * render_h * 4, 0);
+      CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+      if (cs != nullptr) {
+        CGContextRef ctx = CGBitmapContextCreate(
+            buf.data(), render_w, render_h, 8, static_cast<std::size_t>(render_w) * 4, cs,
+            static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+        if (ctx != nullptr) {
+          [layer renderInContext:ctx];
+          CGContextRelease(ctx);
+          render_total = static_cast<std::uint64_t>(render_w) * render_h;
+          for (std::size_t i = 0; i + 3 < buf.size(); i += 4) {
+            if (buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 0) ++render_non_black;
+          }
+        }
+        CGColorSpaceRelease(cs);
+      }
+    }
+  }
+
+  std::uint64_t sw_presented_frames = 0;
+  std::uint32_t sw_w = 0, sw_h = 0;
+  std::uint64_t sw_non_black = 0, sw_total = 0;
+  bool sw_active = false;
+  bool sw_readback_ok = false;
+  if (shell != nullptr) {
+    if (auto* sw = dynamic_cast<SoftwareSurface*>(shell->active_surface())) {
+      sw_active = true;
+      sw_presented_frames = sw->presented_frames();
+      auto rb = sw->read_back_last_present(&sw_w, &sw_h);
+      if (rb.status.ok() && rb.value.has_value()) {
+        sw_readback_ok = true;
+        sw_total = static_cast<std::uint64_t>(sw_w) * sw_h;
+        const auto& px = *rb.value;
+        for (std::size_t i = 0; i + 3 < px.size(); i += 4) {
+          if (px[i] != 0 || px[i + 1] != 0 || px[i + 2] != 0) ++sw_non_black;
+        }
+      }
+    }
+  }
+
+  std::ostringstream oss;
+  oss << "{"
+      << "\"window_open\":" << (state.window_opened ? "true" : "false") << ","
+      << "\"window_visible\":" << ((window != nil && [window isVisible]) ? "true" : "false") << ","
+      << "\"window_backing_scale\":" << backing_scale << ","
+      << "\"display_link_attached\":" << (state.display_link != nil ? "true" : "false") << ","
+      << "\"cv_display_link_attached\":" << (state.cv_display_link != nullptr ? "true" : "false") << ","
+      << "\"ticks\":" << state.ticks << ","
+      << "\"step_failures\":" << state.step_failures << ","
+      << "\"last_step_error\":\"" << escape_json(state.last_step_error) << "\","
+      << "\"shell_presented_frames\":" << (shell != nullptr ? shell->presented_frames() : 0ull) << ","
+      << "\"shell_draw_size\":[" << shell_draw_w << "," << shell_draw_h << "],"
+      << "\"surface_metrics_size\":[" << surf_metrics_w << "," << surf_metrics_h << "],"
+      << "\"active_backend\":\"" << to_string(active_render_backend()) << "\","
+      << "\"render_backend_summary\":\"" << escape_json(render_backend_summary()) << "\","
+      << "\"content_view_class\":\"" << escape_json(view_class) << "\","
+      << "\"state_view_matches_content_view\":" << (view_matches ? "true" : "false") << ","
+      << "\"wants_layer\":" << (wants_layer ? "true" : "false") << ","
+      << "\"view_needs_display\":" << (view_needs_display ? "true" : "false") << ","
+      << "\"view_bounds\":[" << view_w << "," << view_h << "],"
+      << "\"layer_class\":\"" << escape_json(layer_class) << "\","
+      << "\"layer_bounds\":[" << layer_w << "," << layer_h << "],"
+      << "\"layer_contents_scale\":" << layer_scale << ","
+      << "\"layer_opaque\":" << (layer_opaque ? "true" : "false") << ","
+      << "\"layer_needs_display\":" << (layer_needs_display ? "true" : "false") << ","
+      << "\"layer_has_contents\":" << (layer_has_contents ? "true" : "false") << ","
+      << "\"layer_contents_is_cgimage\":" << (layer_contents_is_cgimage ? "true" : "false") << ","
+      << "\"layer_cgimage_size\":[" << cg_w << "," << cg_h << "],"
+      << "\"layer_cgimage_non_black\":" << cg_non_black << ","
+      << "\"layer_cgimage_total\":" << cg_total << ","
+      << "\"layer_render_size\":[" << render_w << "," << render_h << "],"
+      << "\"layer_render_non_black\":" << render_non_black << ","
+      << "\"layer_render_total\":" << render_total << ","
+      << "\"software_surface_active\":" << (sw_active ? "true" : "false") << ","
+      << "\"software_surface_readback_ok\":" << (sw_readback_ok ? "true" : "false") << ","
+      << "\"software_surface_presented_frames\":" << sw_presented_frames << ","
+      << "\"software_surface_size\":[" << sw_w << "," << sw_h << "],"
+      << "\"software_surface_non_black\":" << sw_non_black << ","
+      << "\"software_surface_total\":" << sw_total
+      << "}";
+  return oss.str();
+}
+
 bool MacMainHost::sound_streaming() const {
   MacShell* shell = impl_->state.shell.get();
   return shell != nullptr && shell->sound_streaming();
@@ -2824,6 +3043,75 @@ int main(int argc, char** argv) {
       std::fflush(stdout);
       if (!cap.ok()) return 1;
     }
+    if (quit_after) {
+      raw_host->request_quit();
+      return 0;
+    }
+  }
+  if (const char* probe_env = std::getenv("NEOCSCP_WINDOW_PROBE_JSON");
+      probe_env != nullptr && probe_env[0] != '\0') {
+    const std::string probe_path(probe_env);
+    const char* switch_env = std::getenv("NEOCSCP_WINDOW_PROBE_SWITCH_TO");
+    const std::string switch_to = (switch_env != nullptr) ? std::string(switch_env) : std::string();
+    const char* quit_env = std::getenv("NEOCSCP_WINDOW_PROBE_QUIT");
+    const bool quit_after = (quit_env != nullptr && std::string(quit_env) == "1");
+    neo::mac::MacMainHost* raw_host = (*host.value).get();
+    neo::mac::MacShell* raw_shell = raw_host->shell();
+
+    const auto initial_start = std::chrono::steady_clock::now();
+    (void)raw_host->pump_events([raw_host, raw_shell, initial_start]() {
+      if (raw_host->quit_requested()) return true;
+      if (raw_host->display_sync_ticks() >= 20u && raw_shell != nullptr &&
+          raw_shell->presented_frames() >= 3u) {
+        return true;
+      }
+      return std::chrono::steady_clock::now() - initial_start >= std::chrono::seconds(3);
+    });
+    const std::string initial_json = raw_host->probe_window_content_json();
+
+    std::ostringstream report_oss;
+    report_oss << "{\"initial\":" << initial_json;
+    if (!switch_to.empty() && raw_shell != nullptr) {
+      const neo::Status sw_st = raw_shell->set_draw_method(switch_to);
+      const std::uint64_t ticks_at_switch = raw_host->display_sync_ticks();
+      const std::uint64_t frames_at_switch = raw_shell->presented_frames();
+      const auto switch_start = std::chrono::steady_clock::now();
+      (void)raw_host->pump_events([raw_host, raw_shell, ticks_at_switch, frames_at_switch, switch_start]() {
+        if (raw_host->quit_requested()) return true;
+        if (raw_host->display_sync_ticks() >= ticks_at_switch + 20u &&
+            raw_shell->presented_frames() >= frames_at_switch + 3u) {
+          return true;
+        }
+        return std::chrono::steady_clock::now() - switch_start >= std::chrono::seconds(3);
+      });
+      const std::string after_json = raw_host->probe_window_content_json();
+      std::string sw_detail;
+      for (char c : sw_st.detail) {
+        if (c == '"' || c == '\\') sw_detail.push_back('\\');
+        if (static_cast<unsigned char>(c) >= 0x20) sw_detail.push_back(c);
+      }
+      report_oss << ",\"switch_to\":\"" << switch_to << "\""
+                 << ",\"switch_ok\":" << (sw_st.ok() ? "true" : "false")
+                 << ",\"switch_detail\":\"" << sw_detail << "\""
+                 << ",\"ticks_at_switch\":" << ticks_at_switch
+                 << ",\"frames_at_switch\":" << frames_at_switch
+                 << ",\"after_switch\":" << after_json;
+    }
+    report_oss << "}\n";
+    const std::string report_str = report_oss.str();
+    if (probe_path == "-") {
+      std::fputs(report_str.c_str(), stdout);
+    } else {
+      std::ofstream out(probe_path, std::ios::binary | std::ios::trunc);
+      if (!out.is_open()) {
+        std::fprintf(stderr, "mac_main: could not open probe output: %s\n", probe_path.c_str());
+        return 1;
+      }
+      out.write(report_str.data(), static_cast<std::streamsize>(report_str.size()));
+      out.close();
+    }
+    std::printf("mac_main: window_probe_written path=%s\n", probe_path.c_str());
+    std::fflush(stdout);
     if (quit_after) {
       raw_host->request_quit();
       return 0;

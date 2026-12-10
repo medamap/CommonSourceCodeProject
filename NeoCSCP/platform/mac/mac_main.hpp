@@ -143,6 +143,10 @@ class MacMainHost {
   PresentationPath active_render_backend() const;
   std::string render_backend_summary() const;
 
+  // Samples the real NSWindow / contentView / CALayer presented content and
+  // surface readback statistics as a JSON object for verification.
+  std::string probe_window_content_json() const;
+
   // Active sound wiring status and metrics (TEM-0134).
   bool sound_streaming() const;
   SoundMetrics sound_metrics() const;

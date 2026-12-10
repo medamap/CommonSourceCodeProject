@@ -259,8 +259,18 @@ Status attach_mac_present_view(ISurfacePort& surface, NSView* view) {
     if (!view_pixel_size(view, &width, &height)) {
       return status(Status::InvalidArgument, "the view has no size");
     }
-    const auto resized = software->resize(width, height);
-    if (!resized.ok()) return resized;
+    // TEM-0230: Only resize when the surface pixel dimensions actually differ
+    // from the view's pixel size; an unconditional same-size resize clears
+    // SoftwareSurface's last presented frame (such as the warm-up frame
+    // presented during a runtime Draw Method switch before view rebinding).
+    const auto current = software->metrics();
+    const bool needs_resize =
+        !current.status.ok() || !current.value.has_value() ||
+        current.value->width_px != width || current.value->height_px != height;
+    if (needs_resize) {
+      const auto resized = software->resize(width, height);
+      if (!resized.ok()) return resized;
+    }
     [(NeoSoftwareView*)view setSurface:software];
     [view setNeedsDisplay:YES];
     return Status{};
