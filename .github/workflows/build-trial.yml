@@ -1,0 +1,56 @@
+# build-trial.yml — GitHub Actions 試験ワークフロー（下書き、未コミット）
+#
+# 目的: GitHub の macOS ランナーで BuildBatch が数機種ビルドできるかを試す。
+# 手動トリガー（workflow_dispatch）だけ。push / PR では絶対に走らない。
+# 置き場所（採用時）: .github/workflows/build-trial.yml
+#
+# 実測済みの前提（2026-12-10 冬木が PoppoMac チェックアウトで確認）:
+# - 入口は NeoCSCP/BuildBatch/build --platform mac --machine <機種>（複数指定可）
+# - 署名: 既定 identity「NeoCSCP Local Code Signing」が無い環境では
+#   ad-hoc 署名へ自動フォールバックし、その旨がランの台帳に残る
+#   （tools/neocscp/signing_identity.py / allexecute.py の TEM-0283 実装）。
+#   つまり CI では証明書を持ち込まなくてもビルドは通る形になっている。
+# - menu-draft.json の自動復元は TEM-0302 で新規クローン動作を確認済み。
+# - ローカルの Xcode は 26.4.1。ランナー側の Xcode 版数はこの試験で実測する
+#   （下の "Show toolchain" ステップ）。版数差で落ちたら macos-26 イメージへ切替検討。
+
+name: build-trial
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build ${{ matrix.machine }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [x1turbo, mz700, pc8801ma]
+    steps:
+      - name: Checkout milestone/M6
+        uses: actions/checkout@v4
+        with:
+          ref: milestone/M6
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          python3 --version
+
+      - name: Build one machine (ad-hoc signing on the runner)
+        run: |
+          bash NeoCSCP/BuildBatch/build \
+            --platform mac \
+            --machine "${{ matrix.machine }}" \
+            --out-dir "$GITHUB_WORKSPACE/build-out"
+
+      - name: Upload app and ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-trial-${{ matrix.machine }}
+          path: build-out/
+          if-no-files-found: warn
