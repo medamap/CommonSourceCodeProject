@@ -15,6 +15,10 @@ void PCM1BIT::initialize()
 	on = true;
 	mute = false;
 	realtime = false;
+	decay_enabled = false;
+	decay_speaker_on = false;
+	decay_active = false;
+	decay_gain = 0.0f;
 	changed = 0;
 	last_vol_l = last_vol_r = 0;
 	
@@ -25,6 +29,10 @@ void PCM1BIT::reset()
 {
 	prev_clock = get_current_clock();
 	positive_clocks = negative_clocks = 0;
+	decay_enabled = false;
+	decay_speaker_on = false;
+	decay_active = false;
+	decay_gain = 0.0f;
 }
 
 void PCM1BIT::write_signal(int id, uint32_t data, uint32_t mask)
@@ -51,19 +59,43 @@ void PCM1BIT::write_signal(int id, uint32_t data, uint32_t mask)
 		touch_sound();
 		mute = ((data & mask) != 0);
 		update_realtime_render();
+	} else if(id == SIG_PCM1BIT_DECAY) {
+		touch_sound();
+		bool next = ((data & mask) != 0);
+		decay_enabled = true;
+		if(next) {
+			decay_gain = 1.0f;
+			decay_active = false;
+		} else if(decay_speaker_on) {
+			decay_active = true;
+		}
+		decay_speaker_on = next;
+		update_realtime_render();
 	}
 }
 
 void PCM1BIT::event_frame()
 {
+	bool update = false;
 	if(changed > 0 && --changed == 0) {
+		update = true;
+	}
+	if(decay_active) {
+		decay_gain *= 0.847f;
+		if(decay_gain < 0.0001f) {
+			decay_gain = 0.0f;
+			decay_active = false;
+		}
+		update = true;
+	}
+	if(update) {
 		update_realtime_render();
 	}
 }
 
 void PCM1BIT::update_realtime_render()
 {
-	bool value = (on && !mute && changed != 0);
+	bool value = (on && !mute && changed != 0 && (!decay_enabled || decay_gain > 0.0f));
 	
 	if(realtime != value) {
 		set_realtime_render(this, value);
@@ -73,7 +105,7 @@ void PCM1BIT::update_realtime_render()
 
 void PCM1BIT::mix(int32_t* buffer, int cnt)
 {
-	if(on && !mute && changed) {
+	if(on && !mute && changed && (!decay_enabled || decay_gain > 0.0f)) {
 		if(signal) {
 			positive_clocks += get_passed_clock(prev_clock);
 		} else {
@@ -81,7 +113,10 @@ void PCM1BIT::mix(int32_t* buffer, int cnt)
 		}
 		int clocks = positive_clocks + negative_clocks;
 		int sample = clocks ? (max_vol * positive_clocks - max_vol * negative_clocks) / clocks : signal ? max_vol : -max_vol;
-		
+		if(decay_enabled) {
+			sample = (int)(sample * decay_gain);
+		}
+
 		last_vol_l = apply_volume(sample, volume_l);
 		last_vol_r = apply_volume(sample, volume_r);
 		
@@ -122,7 +157,7 @@ void PCM1BIT::initialize_sound(int rate, int volume)
 	max_vol = volume;
 }
 
-#define STATE_VERSION	3
+#define STATE_VERSION	4
 
 bool PCM1BIT::process_state(FILEIO* state_fio, bool loading)
 {
@@ -136,6 +171,10 @@ bool PCM1BIT::process_state(FILEIO* state_fio, bool loading)
 	state_fio->StateValue(on);
 	state_fio->StateValue(mute);
 	state_fio->StateValue(realtime);
+	state_fio->StateValue(decay_enabled);
+	state_fio->StateValue(decay_speaker_on);
+	state_fio->StateValue(decay_active);
+	state_fio->StateValue(decay_gain);
 	state_fio->StateValue(changed);
 	state_fio->StateValue(prev_clock);
 	state_fio->StateValue(positive_clocks);

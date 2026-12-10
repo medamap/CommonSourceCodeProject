@@ -50,6 +50,7 @@ private:
 	uint8_t cc;
 	int wai_state;
 	int int_state;
+	bool nmi_state;
 	
 #ifdef USE_DEBUGGER
 	uint64_t total_icount;
@@ -73,6 +74,13 @@ private:
 	// timer
 	pair32_t counter;
 	pair32_t output_compare;
+#ifdef HAS_MC6801U4
+	pair32_t output_compare2;
+	pair32_t output_compare3;
+	uint8_t tcr2;
+	uint8_t tsr;
+	uint8_t pending_tsr;
+#endif
 	pair32_t timer_over;
 	uint8_t tcsr;
 	uint8_t pending_tcsr;
@@ -356,6 +364,7 @@ private:
 public:
 	MC6800(VM_TEMPLATE* parent_vm, EMU* parent_emu) : DEVICE(parent_vm, parent_emu)
 	{
+		nmi_state = false;
 #ifdef USE_DEBUGGER
 		total_icount = prev_total_icount = 0;
 #endif

@@ -124,24 +124,60 @@ void MC6800::WM16(uint32_t Addr, pair32_t *p)
 #define OC	output_compare.w.l
 #define OCH	output_compare.w.h
 #define OCD	output_compare.d
+#ifdef HAS_MC6801U4
+#define OC2	output_compare2.w.l
+#define OC2H	output_compare2.w.h
+#define OC2D	output_compare2.d
+#define OC3	output_compare3.w.l
+#define OC3H	output_compare3.w.h
+#define OC3D	output_compare3.d
+#endif
 #define TOH	timer_over.w.l
 #define TOD	timer_over.d
 
+#ifdef HAS_MC6801U4
+#define SET_TIMER_EVENT { \
+	timer_next = (OCD - CTD < TOD - CTD) ? OCD : TOD; \
+	if(OC2D - CTD < timer_next - CTD) timer_next = OC2D; \
+	if(OC3D - CTD < timer_next - CTD) timer_next = OC3D; \
+}
+#else
 #define SET_TIMER_EVENT { \
 	timer_next = (OCD - CTD < TOD - CTD) ? OCD : TOD; \
 }
+#endif
 
+#ifdef HAS_MC6801U4
+#define CLEANUP_COUNTERS() { \
+	OCH -= CTH; \
+	OC2H -= CTH; \
+	OC3H -= CTH; \
+	TOH -= CTH; \
+	CTH = 0; \
+	SET_TIMER_EVENT; \
+}
+#else
 #define CLEANUP_COUNTERS() { \
 	OCH -= CTH; \
 	TOH -= CTH; \
 	CTH = 0; \
 	SET_TIMER_EVENT; \
 }
+#endif
 
+#ifdef HAS_MC6801U4
+#define MODIFIED_counters { \
+	OCH = (OC >= CT) ? CTH : CTH + 1; \
+	OC2H = (OC2 >= CT) ? CTH : CTH + 1; \
+	OC3H = (OC3 >= CT) ? CTH : CTH + 1; \
+	SET_TIMER_EVENT; \
+}
+#else
 #define MODIFIED_counters { \
 	OCH = (OC >= CT) ? CTH : CTH + 1; \
 	SET_TIMER_EVENT; \
 }
+#endif
 
 #define TCSR_OLVL	0x01
 #define TCSR_IEDG	0x02
@@ -151,6 +187,15 @@ void MC6800::WM16(uint32_t Addr, pair32_t *p)
 #define TCSR_TOF	0x20
 #define TCSR_OCF	0x40
 #define TCSR_ICF	0x80
+
+#ifdef HAS_MC6801U4
+#define TSR_TOF	0x04
+#define TSR_OCF1	0x08
+#define TSR_OCF2	0x10
+#define TSR_OCF3	0x20
+#define TSR_ICF1	0x40
+#define TSR_ICF2	0x80
+#endif
 
 #define TRCSR_WU	0x01
 #define TRCSR_TE	0x02
@@ -278,6 +323,25 @@ uint32_t MC6800::mc6801_io_r(uint32_t offset)
 	case 0x14:
 		// ram control register
 		return (ram_ctrl & 0x40) | 0x3f;
+#ifdef HAS_MC6801U4
+	case 0x18:
+		return tcr2 | 0x03;
+	case 0x19:
+		pending_tcsr &= ~(TCSR_ICF | TCSR_OCF | TCSR_TOF);
+		pending_tsr = 0;
+		return tsr | 0x03 |
+			((tcsr & TCSR_ICF) ? TSR_ICF1 : 0) |
+			((tcsr & TCSR_TOF) ? TSR_TOF : 0) |
+			((tcsr & TCSR_OCF) ? TSR_OCF1 : 0);
+	case 0x1a:
+		return output_compare2.b.h;
+	case 0x1b:
+		return output_compare2.b.l;
+	case 0x1c:
+		return output_compare3.b.h;
+	case 0x1d:
+		return output_compare3.b.l;
+#endif
 	}
 	return 0;
 }
@@ -399,6 +463,47 @@ void MC6800::mc6801_io_w(uint32_t offset, uint32_t data)
 		// ram control register
 		ram_ctrl = data;
 		break;
+#ifdef HAS_MC6801U4
+	case 0x18:
+		tcr2 = data & 0xfc;
+		break;
+	case 0x1a:
+		if(!(pending_tsr & TSR_OCF2)) {
+			tsr &= ~TSR_OCF2;
+		}
+		if(output_compare2.b.h != data) {
+			output_compare2.b.h = data;
+			MODIFIED_counters;
+		}
+		break;
+	case 0x1b:
+		if(!(pending_tsr & TSR_OCF2)) {
+			tsr &= ~TSR_OCF2;
+		}
+		if(output_compare2.b.l != data) {
+			output_compare2.b.l = data;
+			MODIFIED_counters;
+		}
+		break;
+	case 0x1c:
+		if(!(pending_tsr & TSR_OCF3)) {
+			tsr &= ~TSR_OCF3;
+		}
+		if(output_compare3.b.h != data) {
+			output_compare3.b.h = data;
+			MODIFIED_counters;
+		}
+		break;
+	case 0x1d:
+		if(!(pending_tsr & TSR_OCF3)) {
+			tsr &= ~TSR_OCF3;
+		}
+		if(output_compare3.b.l != data) {
+			output_compare3.b.l = data;
+			MODIFIED_counters;
+		}
+		break;
+#endif
 	}
 }
 #endif
@@ -419,6 +524,18 @@ void MC6800::increment_counter(int amount)
 			tcsr |= TCSR_OCF;
 			pending_tcsr |= TCSR_OCF;
 		}
+#ifdef HAS_MC6801U4
+		if(CTD >= OC2D) {
+			OC2H++;
+			tsr |= TSR_OCF2;
+			pending_tsr |= TSR_OCF2;
+		}
+		if(CTD >= OC3D) {
+			OC3H++;
+			tsr |= TSR_OCF3;
+			pending_tsr |= TSR_OCF3;
+		}
+#endif
 		/* TOI */
 		if( CTD >= TOD) {
 			TOH++;	// next IRQ point
@@ -677,6 +794,7 @@ void MC6800::reset()
 	
 	wai_state = 0;
 	int_state = 0;
+	nmi_state = false;
 	
 	icount = 0;
 	
@@ -693,6 +811,10 @@ void MC6800::reset()
 	tcsr = pending_tcsr = 0x00;
 	CTD = 0x0000;
 	OCD = 0xffff;
+#ifdef HAS_MC6801U4
+	tcr2 = tsr = pending_tsr = 0;
+	OC2D = OC3D = 0xffff;
+#endif
 	TOD = 0xffff;
 	
 	recv_buffer->clear();
@@ -716,10 +838,12 @@ void MC6800::write_signal(int id, uint32_t data, uint32_t mask)
 		}
 		break;
 	case SIG_CPU_NMI:
-		if(data & mask) {
-			int_state |= NMI_REQ_BIT;
-		} else {
-			int_state &= ~NMI_REQ_BIT;
+		{
+			bool new_nmi_state = ((data & mask) != 0);
+			if(!nmi_state && new_nmi_state) {
+				int_state |= NMI_REQ_BIT;
+			}
+			nmi_state = new_nmi_state;
 		}
 		break;
 #if defined(HAS_MC6801) || defined(HAS_HD6301)
@@ -858,6 +982,13 @@ void MC6800::run_one_opecode()
 		if(!(CC & 0x10)) {
 			TAKE_ICI;
 		}
+#ifdef HAS_MC6801U4
+	} else if((tcr2 & tsr & (TSR_OCF2 | TSR_OCF3)) != 0) {
+		wai_state &= ~HD6301_SLP;
+		if(!(CC & 0x10)) {
+			TAKE_OCI;
+		}
+#endif
 	} else if((tcsr & (TCSR_EOCI | TCSR_OCF)) == (TCSR_EOCI | TCSR_OCF)) {
 		wai_state &= ~HD6301_SLP;
 		if(!(CC & 0x10)) {
@@ -4032,7 +4163,7 @@ void MC6800::stx_ex()
 	WM16(EAD,&pX);
 }
 
-#define STATE_VERSION	2
+#define STATE_VERSION	4
 
 bool MC6800::process_state(FILEIO* state_fio, bool loading)
 {
@@ -4051,6 +4182,7 @@ bool MC6800::process_state(FILEIO* state_fio, bool loading)
 	state_fio->StateValue(cc);
 	state_fio->StateValue(wai_state);
 	state_fio->StateValue(int_state);
+	state_fio->StateValue(nmi_state);
 #ifdef USE_DEBUGGER
 	state_fio->StateValue(total_icount);
 #endif
@@ -4070,6 +4202,13 @@ bool MC6800::process_state(FILEIO* state_fio, bool loading)
 	state_fio->StateValue(sc2_state);
 	state_fio->StateValue(counter.d);
 	state_fio->StateValue(output_compare.d);
+#ifdef HAS_MC6801U4
+	state_fio->StateValue(output_compare2.d);
+	state_fio->StateValue(output_compare3.d);
+	state_fio->StateValue(tcr2);
+	state_fio->StateValue(tsr);
+	state_fio->StateValue(pending_tsr);
+#endif
 	state_fio->StateValue(timer_over.d);
 	state_fio->StateValue(tcsr);
 	state_fio->StateValue(pending_tcsr);

@@ -34,9 +34,6 @@ void MEMORY::initialize()
 	SET_BANK(0x1000, 0x1fff, vram, vram);
 	SET_BANK(0x2000, 0xefff, wdmy, rdmy);
 	SET_BANK(0xf000, 0xffff, wdmy, rom );
-	// register event
-	register_event_by_clock(this, 0, 256, true, NULL);
-	event = false;
 	inserted = false;
 }
 
@@ -84,36 +81,42 @@ uint32_t MEMORY::read_data8(uint32_t addr)
 
 void MEMORY::write_signal(int id, uint32_t data, uint32_t mask)
 {
+	if(id == SIG_MEMORY_HSYNC) {
+		d_cpu->write_signal(SIG_MC6801_PORT_1, (data & mask) ? 0x80 : 0, 0x80);
+		return;
+	}
+	if(id == SIG_MEMORY_VSYNC) {
+		if((data & mask) == 0) {
+			d_cpu->write_signal(SIG_CPU_IRQ, 1, 1);
+			register_event(this, 0, 15.0, false, NULL);
+		}
+		return;
+	}
 	d_cpu->write_signal(SIG_MC6801_PORT_2, 0x1E, 0x1E);
-	if (shot2==1 && d_cpu->port[0].wreg==1) {
+	uint8_t port1 = data;
+	if (shot2 == 1 && (port1 & 0x01) == 0) {
 		d_cpu->write_signal(SIG_MC6801_PORT_2, 0x00, 0x04);
 	}
-	if (down==1 && d_cpu->port[0].wreg==2) {
+	if (shot1 == 1 && (port1 & 0x01) == 0) {
+		d_cpu->write_signal(SIG_MC6801_PORT_2, 0x00, 0x02);
+	}
+	if (down == 1 && (port1 & 0x02) == 0) {
 		d_cpu->write_signal(SIG_MC6801_PORT_2, 0x00, 0x04);
 	}
-	if (shot1==1 && d_cpu->port[0].wreg==1) {
+	if (up == 1 && (port1 & 0x02) == 0) {
 		d_cpu->write_signal(SIG_MC6801_PORT_2, 0x00, 0x02);
 	}
-	if (up==1 && d_cpu->port[0].wreg==2) {
-		d_cpu->write_signal(SIG_MC6801_PORT_2, 0x00, 0x02);
-	}
-	if (left==1 && d_cpu->port[0].wreg==2) {
+	if (left == 1 && (port1 & 0x02) == 0) {
 		d_cpu->write_signal(SIG_MC6801_PORT_2, 0x00, 0x08);
 	}
-	if (right==1 && d_cpu->port[0].wreg==2) {
+	if (right == 1 && (port1 & 0x02) == 0) {
 		d_cpu->write_signal(SIG_MC6801_PORT_2, 0x00, 0x10);
 	}
 }
 
 void MEMORY::event_callback(int event_id, int err)
 {
-	if (event)	{
-		d_cpu->write_signal(SIG_CPU_IRQ, 1, 1);
-		event = false;
-	} else {
-		d_cpu->write_signal(SIG_CPU_IRQ, 0, 1);
-		event = true;
-	}
+	d_cpu->write_signal(SIG_CPU_IRQ, 0, 1);
 }
 
 void MEMORY::key_down(int code)

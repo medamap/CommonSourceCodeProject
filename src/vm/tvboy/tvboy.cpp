@@ -42,7 +42,7 @@ VM::VM(EMU* parent_emu) : VM_TEMPLATE(parent_emu)
 
 	pcm = new PCM1BIT(this, emu);
 
-	cpu->set_context_port1(pcm, SIG_PCM1BIT_SIGNAL, 0x20, 0);
+	cpu->set_context_port1(pcm, SIG_PCM1BIT_DECAY, 0x20, 0);
 	cpu->set_context_port1(pcm, SIG_PCM1BIT_SIGNAL, 0x40, 0);
 	cpu->set_context_port1(memory, SIG_MEMORY_PORT_1, 0x0F, 0);
 
@@ -52,13 +52,14 @@ VM::VM(EMU* parent_emu) : VM_TEMPLATE(parent_emu)
 	
 	vdp->set_vram_ptr(memory->get_vram(), 0x800);
 	vdp->set_context_cpu(cpu);
-		
+	vdp->set_context_vsync(memory, SIG_MEMORY_VSYNC, 1);
+	vdp->set_context_hsync(memory, SIG_MEMORY_HSYNC, 1);
+
 	// cpu bus
 	cpu->set_context_mem(memory);
 #ifdef USE_DEBUGGER
 	cpu->set_context_debugger(new DEBUGGER(this, emu));
 #endif
-	pcm = new PCM1BIT(this, emu);
 
 	// initialize all devices
 	for(DEVICE* device = first_device; device; device = device->next_device) {
