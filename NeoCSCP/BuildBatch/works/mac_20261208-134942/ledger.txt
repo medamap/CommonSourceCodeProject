@@ -1,0 +1,1 @@
+PASS	x07	123.58s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/MewMew/Staging/TEM-0294/scratch/out-x07/x07.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing

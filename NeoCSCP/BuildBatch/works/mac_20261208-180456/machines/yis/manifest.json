@@ -1,0 +1,295 @@
+{
+  "schema": "neocscp-mac-universal2/1",
+  "machine": "yis",
+  "plan": {
+    "machine": "yis",
+    "device_name": "YAMAHA YIS",
+    "config_name": "yis",
+    "defines": [
+      "-D_YIS=1",
+      "-D_ftprintf=fprintf",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "bridge_defines": [
+      "-D_YIS=1",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "undefines": [
+      "-U_USE_AGAR",
+      "-U_USE_QT",
+      "-UUSE_SHARED_DLL",
+      "-U__ANDROID__",
+      "-U_WIN32"
+    ],
+    "core_sources": [
+      "src/common.cpp",
+      "src/debugger.cpp",
+      "src/emu.cpp",
+      "src/fifo.cpp",
+      "src/fileio.cpp",
+      "src/vm/am9511.cpp",
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/m6502.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/mc6820.cpp",
+      "src/vm/mc6844.cpp",
+      "src/vm/mc6850.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/yis/calendar.cpp",
+      "src/vm/yis/display.cpp",
+      "src/vm/yis/floppy.cpp",
+      "src/vm/yis/keyboard.cpp",
+      "src/vm/yis/mapper.cpp",
+      "src/vm/yis/membus.cpp",
+      "src/vm/yis/sound.cpp",
+      "src/vm/yis/yis.cpp"
+    ],
+    "vm_sources": [
+      "src/vm/am9511.cpp",
+      "src/vm/beep.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/m6502.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/mc6820.cpp",
+      "src/vm/mc6844.cpp",
+      "src/vm/mc6850.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/yis/calendar.cpp",
+      "src/vm/yis/display.cpp",
+      "src/vm/yis/floppy.cpp",
+      "src/vm/yis/keyboard.cpp",
+      "src/vm/yis/mapper.cpp",
+      "src/vm/yis/membus.cpp",
+      "src/vm/yis/sound.cpp",
+      "src/vm/yis/yis.cpp"
+    ],
+    "config": {
+      "mode": "generated",
+      "source": "NeoCSCP/src/wasm/yis/src/config.cpp",
+      "header": "NeoCSCP/src/wasm/yis/src/config.h",
+      "include_dir": "NeoCSCP/src/wasm/yis/src",
+      "prelude": null,
+      "generated_prelude": null,
+      "device_header": "NeoCSCP/src/wasm/yis/src/machine_devices.h",
+      "device_keys": [
+        "am9511",
+        "beep",
+        "disk",
+        "event",
+        "io",
+        "m6502",
+        "mb8877",
+        "mc6820",
+        "mc6844",
+        "mc6850",
+        "memory",
+        "msm58321",
+        "noise",
+        "yis/calendar",
+        "yis/display",
+        "yis/floppy",
+        "yis/keyboard",
+        "yis/mapper",
+        "yis/membus",
+        "yis/sound",
+        "yis/yis"
+      ]
+    },
+    "frontend_sources": [
+      "NeoCSCP/render/pixel.cpp",
+      "NeoCSCP/render/backend.cpp",
+      "NeoCSCP/render/direct.cpp",
+      "NeoCSCP/render/switch.cpp",
+      "NeoCSCP/src/media/media_catalog.cpp",
+      "NeoCSCP/src/media/media_manager.cpp",
+      "NeoCSCP/src/mailbox/mailbox_ops.cpp",
+      "NeoCSCP/src/semantic/semantic_decoder.cpp",
+      "NeoCSCP/gui/menu_view.cpp",
+      "NeoCSCP/gui/paint.cpp",
+      "NeoCSCP/gui/board_view.cpp",
+      "NeoCSCP/gui/board_input.cpp",
+      "NeoCSCP/gui/input.cpp",
+      "NeoCSCP/gui/layout.cpp",
+      "NeoCSCP/gui/icons_wallpaper.cpp",
+      "NeoCSCP/gui/media_picker.cpp",
+      "NeoCSCP/src/menu/menu_actions.cpp",
+      "NeoCSCP/src/input/input_router.cpp",
+      "NeoCSCP/src/input/legacy_key_bridge.cpp",
+      "NeoCSCP/platform/mac/osd_input.cpp",
+      "NeoCSCP/platform/mac/osd_sound.cpp",
+      "NeoCSCP/platform/mac/mac_layout.cpp",
+      "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
+      "NeoCSCP/platform/mac/osd_screen.cpp",
+      "NeoCSCP/platform/mac/software_surface.cpp",
+      "NeoCSCP/platform/mac/mac_config.cpp",
+      "NeoCSCP/platform/mac/mac_home.cpp",
+      "NeoCSCP/platform/mac/mac_locale_appkit.mm",
+      "NeoCSCP/platform/mac/mac_strings.cpp",
+      "NeoCSCP/platform/mac/mac_home_appkit.mm",
+      "NeoCSCP/platform/mac/mac_home_assets.cpp",
+      "NeoCSCP/platform/mac/mac_assets_appkit.mm",
+      "NeoCSCP/platform/mac/mac_vm.cpp",
+      "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+      "NeoCSCP/platform/mac/mac_joystick.cpp",
+      "NeoCSCP/platform/mac/mac_core_osd.cpp",
+      "NeoCSCP/platform/mac/mac_step.cpp",
+      "NeoCSCP/platform/mac/mac_cp_base.cpp",
+      "NeoCSCP/platform/mac/mac_cp_common_ops.cpp",
+      "NeoCSCP/platform/mac/mac_cp_observe.cpp",
+      "NeoCSCP/platform/mac/mac_cp_control.cpp",
+      "NeoCSCP/platform/mac/mac_cp_media.cpp",
+      "NeoCSCP/platform/mac/mac_cp_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_raw_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_vblank.cpp",
+      "NeoCSCP/platform/mac/mac_events.cpp",
+      "NeoCSCP/platform/mac/mac_events_gui.cpp",
+      "NeoCSCP/platform/mac/mac_events_board.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "NeoCSCP/platform/mac/mac_menu_config.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_view.cpp",
+      "NeoCSCP/platform/mac/mac_media.cpp",
+      "NeoCSCP/platform/mac/mac_state.cpp",
+      "NeoCSCP/platform/mac/mac_shell.cpp"
+    ],
+    "frontend_excluded": {},
+    "objcxx_sources": [
+      "NeoCSCP/render/metal.mm",
+      "NeoCSCP/platform/mac/metal_present.mm",
+      "NeoCSCP/platform/mac/cg_present.mm",
+      "NeoCSCP/platform/mac/present_chain.mm",
+      "NeoCSCP/platform/mac/present_host_appkit.mm",
+      "NeoCSCP/platform/mac/mac_switch.mm",
+      "NeoCSCP/platform/mac/mac_events_appkit.mm",
+      "NeoCSCP/platform/mac/mac_menu_font.mm",
+      "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+      "NeoCSCP/platform/mac/mac_main.mm"
+    ],
+    "resource_script": "src/res/yis.rc"
+  },
+  "slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/slices/yis-x86_64",
+      "sha256": "832d1bae5f0a33a79488df97b74ac0d0eb2b99aa2670a3491d3f018446bcd9cd"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/slices/yis-arm64",
+      "sha256": "e4ac9edf5fe244489cadc5813cff243c7d305c389ea0a0e7dfb3de1671b842c6"
+    }
+  ],
+  "fat_binary": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/bin/yis",
+    "sha256": "dc048b24d139ee54231ebc62ae2fe267d0e9f9c2b75c3f239f0fb2623141ae31",
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/bin/yis are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ]
+  },
+  "bundle": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app",
+    "executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/MacOS/yis",
+    "executable_sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "app_executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/MacOS/yis-real",
+    "app_executable_sha256": "dc048b24d139ee54231ebc62ae2fe267d0e9f9c2b75c3f239f0fb2623141ae31",
+    "launcher_binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/bin/yis-launcher",
+    "info_plist_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/Info.plist",
+    "info_plist_sha256": "7fb76d2e4db2387b62635a4ebaf7243839753dd2678bafc31480c0f30e4d7e0e",
+    "pkginfo_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/PkgInfo",
+    "icns_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/Resources/yis.icns",
+    "icns_sha256": "685fb1624fb2e9ecdef3e851e3bc3c8564c427f3291ecf0267375db75b227acc",
+    "CFBundleExecutable": "yis",
+    "CFBundleIconFile": "yis",
+    "CFBundleIdentifier": "jp.neocscp.mac.yis",
+    "CFBundleDisplayName": "YAMAHA YIS",
+    "CFBundleName": "YAMAHA YIS",
+    "plutil_lint": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/Info.plist: OK"
+  },
+  "codesign": {
+    "bundle": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app",
+    "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+    "nested_signed": [
+      "yis-real"
+    ],
+    "verified": true,
+    "detail": "Executable=/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/MacOS/yis\nIdentifier=jp.neocscp.mac.yis\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=331 flags=0x0(none) hashes=4+3 location=embedded\nSignature size=1783\nAuthority=NeoCSCP Local Code Signing\nSigned Time=Dec 8, 2026 at 21:56:37\nInfo.plist entries=13\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=26\nInternal requirements count=1 size=96"
+  },
+  "verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/MacOS/yis-real",
+    "sha256": "856fbe40b2d05c390413827b054a3cf38c9a62b89a5ff491798b795d784bd2ee",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/yis.app/Contents/MacOS/yis-real are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  },
+  "launcher_slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/slices/launcher-x86_64"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/slices/launcher-arm64"
+    }
+  ],
+  "launcher_verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/bin/yis-launcher",
+    "sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/yis/bin/yis-launcher are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  }
+}

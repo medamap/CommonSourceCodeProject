@@ -1,0 +1,268 @@
+{
+  "schema": "neocscp-mac-universal2/1",
+  "machine": "rx78",
+  "plan": {
+    "machine": "rx78",
+    "device_name": "BANDAI RX-78",
+    "config_name": "rx78",
+    "defines": [
+      "-D_RX78=1",
+      "-D_ftprintf=fprintf",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "bridge_defines": [
+      "-D_RX78=1",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "undefines": [
+      "-U_USE_AGAR",
+      "-U_USE_QT",
+      "-UUSE_SHARED_DLL",
+      "-U__ANDROID__",
+      "-U_WIN32"
+    ],
+    "core_sources": [
+      "src/common.cpp",
+      "src/debugger.cpp",
+      "src/emu.cpp",
+      "src/fifo.cpp",
+      "src/fileio.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/rx78/cmt.cpp",
+      "src/vm/rx78/keyboard.cpp",
+      "src/vm/rx78/memory.cpp",
+      "src/vm/rx78/printer.cpp",
+      "src/vm/rx78/rx78.cpp",
+      "src/vm/rx78/vdp.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/z80.cpp"
+    ],
+    "vm_sources": [
+      "src/vm/datarec.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/rx78/cmt.cpp",
+      "src/vm/rx78/keyboard.cpp",
+      "src/vm/rx78/memory.cpp",
+      "src/vm/rx78/printer.cpp",
+      "src/vm/rx78/rx78.cpp",
+      "src/vm/rx78/vdp.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/z80.cpp"
+    ],
+    "config": {
+      "mode": "generated",
+      "source": "NeoCSCP/src/wasm/rx78/src/config.cpp",
+      "header": "NeoCSCP/src/wasm/rx78/src/config.h",
+      "include_dir": "NeoCSCP/src/wasm/rx78/src",
+      "prelude": null,
+      "generated_prelude": null,
+      "device_header": "NeoCSCP/src/wasm/rx78/src/machine_devices.h",
+      "device_keys": [
+        "datarec",
+        "event",
+        "io",
+        "noise",
+        "rx78/cmt",
+        "rx78/keyboard",
+        "rx78/memory",
+        "rx78/printer",
+        "rx78/rx78",
+        "rx78/vdp",
+        "sn76489an",
+        "z80"
+      ]
+    },
+    "frontend_sources": [
+      "NeoCSCP/render/pixel.cpp",
+      "NeoCSCP/render/backend.cpp",
+      "NeoCSCP/render/direct.cpp",
+      "NeoCSCP/render/switch.cpp",
+      "NeoCSCP/src/media/media_catalog.cpp",
+      "NeoCSCP/src/media/media_manager.cpp",
+      "NeoCSCP/src/mailbox/mailbox_ops.cpp",
+      "NeoCSCP/src/semantic/semantic_decoder.cpp",
+      "NeoCSCP/gui/menu_view.cpp",
+      "NeoCSCP/gui/paint.cpp",
+      "NeoCSCP/gui/board_view.cpp",
+      "NeoCSCP/gui/board_input.cpp",
+      "NeoCSCP/gui/input.cpp",
+      "NeoCSCP/gui/layout.cpp",
+      "NeoCSCP/gui/icons_wallpaper.cpp",
+      "NeoCSCP/gui/media_picker.cpp",
+      "NeoCSCP/src/menu/menu_actions.cpp",
+      "NeoCSCP/src/input/input_router.cpp",
+      "NeoCSCP/src/input/legacy_key_bridge.cpp",
+      "NeoCSCP/platform/mac/osd_input.cpp",
+      "NeoCSCP/platform/mac/osd_sound.cpp",
+      "NeoCSCP/platform/mac/mac_layout.cpp",
+      "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
+      "NeoCSCP/platform/mac/osd_screen.cpp",
+      "NeoCSCP/platform/mac/software_surface.cpp",
+      "NeoCSCP/platform/mac/mac_config.cpp",
+      "NeoCSCP/platform/mac/mac_home.cpp",
+      "NeoCSCP/platform/mac/mac_locale_appkit.mm",
+      "NeoCSCP/platform/mac/mac_strings.cpp",
+      "NeoCSCP/platform/mac/mac_home_appkit.mm",
+      "NeoCSCP/platform/mac/mac_home_assets.cpp",
+      "NeoCSCP/platform/mac/mac_assets_appkit.mm",
+      "NeoCSCP/platform/mac/mac_vm.cpp",
+      "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+      "NeoCSCP/platform/mac/mac_joystick.cpp",
+      "NeoCSCP/platform/mac/mac_core_osd.cpp",
+      "NeoCSCP/platform/mac/mac_step.cpp",
+      "NeoCSCP/platform/mac/mac_cp_base.cpp",
+      "NeoCSCP/platform/mac/mac_cp_common_ops.cpp",
+      "NeoCSCP/platform/mac/mac_cp_observe.cpp",
+      "NeoCSCP/platform/mac/mac_cp_control.cpp",
+      "NeoCSCP/platform/mac/mac_cp_media.cpp",
+      "NeoCSCP/platform/mac/mac_cp_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_raw_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_vblank.cpp",
+      "NeoCSCP/platform/mac/mac_events.cpp",
+      "NeoCSCP/platform/mac/mac_events_gui.cpp",
+      "NeoCSCP/platform/mac/mac_events_board.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "NeoCSCP/platform/mac/mac_menu_config.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_view.cpp",
+      "NeoCSCP/platform/mac/mac_media.cpp",
+      "NeoCSCP/platform/mac/mac_state.cpp",
+      "NeoCSCP/platform/mac/mac_shell.cpp"
+    ],
+    "frontend_excluded": {},
+    "objcxx_sources": [
+      "NeoCSCP/render/metal.mm",
+      "NeoCSCP/platform/mac/metal_present.mm",
+      "NeoCSCP/platform/mac/cg_present.mm",
+      "NeoCSCP/platform/mac/present_chain.mm",
+      "NeoCSCP/platform/mac/present_host_appkit.mm",
+      "NeoCSCP/platform/mac/mac_switch.mm",
+      "NeoCSCP/platform/mac/mac_events_appkit.mm",
+      "NeoCSCP/platform/mac/mac_menu_font.mm",
+      "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+      "NeoCSCP/platform/mac/mac_main.mm"
+    ],
+    "resource_script": "src/res/rx78.rc"
+  },
+  "slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/slices/rx78-x86_64",
+      "sha256": "38e8f22423530e7ec611dcb5060d083d4b323777cd39d6beb1b4a0583a64ca65"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/slices/rx78-arm64",
+      "sha256": "941c2368cd7eb17df544015205e0da5b84d868cfa6ac807b00805c4e91099c5d"
+    }
+  ],
+  "fat_binary": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/bin/rx78",
+    "sha256": "8177a0ca3fb2278f7e7b6959a04cca1c7d4fcfc39cb4eecb25e45bf3a81180ed",
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/bin/rx78 are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ]
+  },
+  "bundle": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app",
+    "executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/MacOS/rx78",
+    "executable_sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "app_executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/MacOS/rx78-real",
+    "app_executable_sha256": "8177a0ca3fb2278f7e7b6959a04cca1c7d4fcfc39cb4eecb25e45bf3a81180ed",
+    "launcher_binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/bin/rx78-launcher",
+    "info_plist_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/Info.plist",
+    "info_plist_sha256": "d8acbbebe45116368e31e481429bf164fa6d914b3d1c33b79b94ba5c5ad87472",
+    "pkginfo_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/PkgInfo",
+    "icns_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/Resources/rx78.icns",
+    "icns_sha256": "595209cede1b793d4f3ecc981cafb99e593727badb88002e6649886917b02794",
+    "CFBundleExecutable": "rx78",
+    "CFBundleIconFile": "rx78",
+    "CFBundleIdentifier": "jp.neocscp.mac.rx78",
+    "CFBundleDisplayName": "BANDAI RX-78",
+    "CFBundleName": "BANDAI RX-78",
+    "plutil_lint": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/Info.plist: OK"
+  },
+  "codesign": {
+    "bundle": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app",
+    "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+    "nested_signed": [
+      "rx78-real"
+    ],
+    "verified": true,
+    "detail": "Executable=/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/MacOS/rx78\nIdentifier=jp.neocscp.mac.rx78\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=332 flags=0x0(none) hashes=4+3 location=embedded\nSignature size=1783\nAuthority=NeoCSCP Local Code Signing\nSigned Time=Dec 8, 2026 at 21:28:16\nInfo.plist entries=13\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=26\nInternal requirements count=1 size=96"
+  },
+  "verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/MacOS/rx78-real",
+    "sha256": "0d19c22e7ef208eb25e39068aeb43dbd51465252636f50fef00a101e23b0020d",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/rx78.app/Contents/MacOS/rx78-real are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  },
+  "launcher_slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/slices/launcher-x86_64"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/slices/launcher-arm64"
+    }
+  ],
+  "launcher_verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/bin/rx78-launcher",
+    "sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/rx78/bin/rx78-launcher are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  }
+}

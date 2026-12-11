@@ -1,0 +1,2 @@
+PASS	x1turbo	89.53s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/x1turbo.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	tk80bs	80.79s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/tk80bs.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing

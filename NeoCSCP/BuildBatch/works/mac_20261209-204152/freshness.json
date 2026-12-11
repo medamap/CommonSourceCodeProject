@@ -1,0 +1,46 @@
+{
+  "menu": {
+    "machines": {
+      "x1turbo": {
+        "sources": "fresh",
+        "differences": []
+      }
+    },
+    "sources": {
+      "state": "fresh",
+      "drift": [],
+      "missing_data": []
+    },
+    "menu-code": {
+      "path": "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "state": "fresh",
+      "differences": []
+    },
+    "stopped": false
+  },
+  "i18n": {
+    "labels": {
+      "path": "persistent/resource-labels/labels.json",
+      "state": "fresh",
+      "sha256": "c7a6ed332effa2cc21406a00b729c4e7509bd91188efa590155a8971b0d1c3e1"
+    },
+    "actions": {
+      "path": "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "state": "fresh",
+      "differences": []
+    },
+    "font": {
+      "path": "persistent/font/dotgothic16/DotGothic16-Regular.ttf",
+      "state": "fresh",
+      "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1"
+    },
+    "strings": {
+      "path": "NeoCSCP/platform/mac/mac_strings.cpp",
+      "state": "fresh",
+      "sha256": "51aa6ad12dd14f7656d45794376ad368b4a0ebb02a5bfeb540c162aa6a304522",
+      "note": "the per-language string table is written by hand and has no generator in this checkout; the chain carries its digest instead of a generated stage"
+    }
+  },
+  "stopped": false,
+  "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-204152"
+}

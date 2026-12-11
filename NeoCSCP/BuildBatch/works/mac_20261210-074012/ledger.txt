@@ -1,0 +1,1 @@
+FAIL	mz2500	5.66s	src/vm/mz2500/crtc.cpp:2068:13: error: no matching member function for call to 'StateValue'

@@ -1,0 +1,1 @@
+PASS	pc8801ma	79.25s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261207/pc8801ma.app

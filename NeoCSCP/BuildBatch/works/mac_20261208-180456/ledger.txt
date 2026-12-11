@@ -1,0 +1,132 @@
+FAIL	babbage2nd	1.55s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+PASS	bmjr	106.89s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/bmjr.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	bubcom80	121.82s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/bubcom80.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	bx1	2.05s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+PASS	cefucom21	121.95s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/cefucom21.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	colecovision	107.84s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/colecovision.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	crc80	0.47s	NeoCSCP/src/wasm/crc80/src/../../../../../src/vm/crc80/crc80.h:128:7: error: expected member name or ';' after declaration specifiers
+FAIL	ex80bs	1.49s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+PASS	familybasic	116.87s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/familybasic.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	fm16beta_i186	6.71s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fm16beta_i286	6.1s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fm16pi	4.17s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fm7	7.44s	src/vm/fm7/keyboard_tables.h:20:10: error: use of undeclared identifier 'VK_KANJI'
+FAIL	fm77	8.55s	src/vm/fm7/keyboard_tables.h:20:10: error: use of undeclared identifier 'VK_KANJI'
+FAIL	fm77av	7.96s	src/vm/fm7/keyboard_tables.h:20:10: error: use of undeclared identifier 'VK_KANJI'
+FAIL	fm77av40	6.8s	src/vm/fm7/hd6844.cpp:76:15: error: use of undeclared identifier 'osd'
+FAIL	fm77av40ex	6.63s	src/vm/fm7/hd6844.cpp:76:15: error: use of undeclared identifier 'osd'
+FAIL	fm77l4	7.61s	src/vm/fm7/keyboard_tables.h:20:10: error: use of undeclared identifier 'VK_KANJI'
+FAIL	fm8	7.6s	src/vm/fm7/keyboard_tables.h:20:10: error: use of undeclared identifier 'VK_KANJI'
+FAIL	fmr30_i286	7.74s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fmr30_i86	7.16s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fmr50_i286	7.11s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fmr50_i386	6.45s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fmr50_i486	6.47s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fmr60	7.39s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fmr70	6.91s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	fmr80	6.87s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	fp1100	112.03s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/fp1100.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fp200	110.27s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/fp200.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fsa1	119.65s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/fsa1.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fx9000p	110.89s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/fx9000p.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	gamegear	112.68s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/gamegear.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	hc20	110.02s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/hc20.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	hc40	109.93s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/hc40.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	hc80	107.72s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/hc80.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	hux883	4.29s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	hx20	118.95s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/hx20.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	j3100gt	4.89s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	j3100sl	3.49s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	jr100	115.46s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/jr100.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	jr800	107.19s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/jr800.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	jx	3.78s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	m23	118.65s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/m23.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	m5	115.74s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/m5.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	m68	136.96s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/m68.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	map1010	122.24s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/map1010.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mastersystem	107.97s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mastersystem.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	micom_mahjong	110.02s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/micom_mahjong.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	mp85	1.73s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+PASS	msx1	129.22s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/msx1.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	msx2	120.4s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/msx2.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	msx2p	124.27s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/msx2p.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	multi8	118.07s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/multi8.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mycomz80a	118.02s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mycomz80a.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mz1200	116.63s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz1200.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mz1500	121.82s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz1500.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	mz2200	3.97s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	mz2500	1.21s	src/vm/../emu.h:418:2: error: unknown type name 'SOCKET'
+FAIL	mz2800	5.87s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	mz3500	117.59s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz3500.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	mz5500	5.19s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	mz6500	5.04s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	mz6550	5.28s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	mz700	118.95s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz700.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mz700pal	132.06s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz700pal.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mz800	121.17s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz800.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mz80a	121.89s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz80a.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mz80b	119.45s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz80b.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	mz80k	116.68s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/mz80k.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	n5200	3.78s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	pasopia	128.43s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pasopia.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pasopia7	120.23s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pasopia7.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pasopia7lcd	170.91s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pasopia7lcd.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	pc100	5.21s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	pc2001	129.43s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc2001.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pc6001	120.67s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc6001.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	pc6001mk2	7.45s	src/vm/pc6001/pc6001.cpp:370:10: error: no member named 'draw_screen' in 'MEMORY'
+FAIL	pc6001mk2sr	7.03s	src/vm/pc6001/pc6001.cpp:370:10: error: no member named 'draw_screen' in 'MEMORY'
+FAIL	pc6601	7.22s	src/vm/pc6001/pc6001.cpp:48:10: fatal error: 'floppy.h' file not found
+FAIL	pc6601sr	7.02s	src/vm/pc6001/pc6001.cpp:48:10: fatal error: 'floppy.h' file not found
+PASS	pc8001	116.35s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc8001.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pc8001mk2	118.03s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc8001mk2.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pc8001mk2sr	123.4s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc8001mk2sr.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pc8201	110.75s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc8201.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pc8201a	144.18s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc8201a.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	pc8801	6.77s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	pc8801ma	142.64s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pc8801ma.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	pc8801mk2	5.6s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc9801	4.95s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc9801e	5.26s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc9801ra	5.18s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc9801u	4.93s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc9801vf	4.86s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc9801vm	5.09s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc9801vx	5.56s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc98do	5.27s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc98ha	3.56s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc98lt	3.82s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc98rl	5.51s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc98xa	7.29s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+FAIL	pc98xl	9.0s	src/vm/mame/emu/cpu/i386/i386dasm.c:2796:3: error: use of undeclared identifier '_sntprintf'
+PASS	pcengine	120.22s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pcengine.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	phc20	107.02s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/phc20.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	phc25	120.56s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/phc25.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pv1000	137.04s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pv1000.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	pv2000	130.49s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pv2000.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	px7	1.98s	src/emu.cpp:1698:7: error: no member named 'get_video_buffer' in 'OSD'
+PASS	pyuta	119.57s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/pyuta.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	qc10	116.93s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/qc10.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	qc10cms	124.23s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/qc10cms.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	rx78	112.95s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/rx78.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	sc3000	114.69s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/sc3000.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	scv	108.31s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/scv.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	smb80te	1.98s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+PASS	smc70	112.29s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/smc70.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	smc777	119.54s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/smc777.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	svi3x8	8.19s	src/vm/svi3x8/memory_ex.h:56:2: error: unknown type name 'byte'; did you mean 'std::byte'?
+PASS	t250	113.71s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/t250.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	tk80bs	1.61s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+FAIL	tk85	1.38s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+FAIL	trnjr	1.41s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+PASS	tvboy	118.76s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/tvboy.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	x07	124.14s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/x07.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	x1	150.75s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/x1.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	x1turbo	162.48s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/x1turbo.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	x1turboz	154.42s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/x1turboz.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	x1twin	158.84s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/x1twin.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	yalky	116.97s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/yalky.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	yis	131.38s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/yis.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+FAIL	ys6464a	1.51s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'
+PASS	z80tvgame_i8255	119.01s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/z80tvgame_i8255.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	z80tvgame_z80pio	124.87s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261208-r1/z80tvgame_z80pio.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing

@@ -1,0 +1,190 @@
+{
+  "menu": {
+    "machines": {
+      "fm16beta_i186": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fm16beta_i286": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fm16pi": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr30_i286": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr30_i86": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr50_i286": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr50_i386": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr50_i486": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr60": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr70": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "fmr80": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "hux883": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "j3100gt": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "j3100sl": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "jx": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "mz2200": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "mz2800": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "mz5500": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "mz6500": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "mz6550": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "n5200": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc100": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc8801": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc8801mk2": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc9801": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc9801e": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc9801ra": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc9801u": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc9801vf": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc9801vm": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc9801vx": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc98do": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc98ha": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc98lt": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc98rl": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc98xa": {
+        "sources": "fresh",
+        "differences": []
+      },
+      "pc98xl": {
+        "sources": "fresh",
+        "differences": []
+      }
+    },
+    "sources": {
+      "state": "fresh",
+      "drift": [],
+      "missing_data": []
+    },
+    "menu-code": {
+      "path": "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "state": "fresh",
+      "differences": []
+    },
+    "stopped": false
+  },
+  "i18n": {
+    "labels": {
+      "path": "persistent/resource-labels/labels.json",
+      "state": "fresh",
+      "sha256": "c7a6ed332effa2cc21406a00b729c4e7509bd91188efa590155a8971b0d1c3e1"
+    },
+    "actions": {
+      "path": "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "state": "fresh",
+      "differences": []
+    },
+    "font": {
+      "path": "persistent/font/dotgothic16/DotGothic16-Regular.ttf",
+      "state": "fresh",
+      "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1"
+    },
+    "strings": {
+      "path": "NeoCSCP/platform/mac/mac_strings.cpp",
+      "state": "fresh",
+      "sha256": "51aa6ad12dd14f7656d45794376ad368b4a0ebb02a5bfeb540c162aa6a304522",
+      "note": "the per-language string table is written by hand and has no generator in this checkout; the chain carries its digest instead of a generated stage"
+    }
+  },
+  "stopped": false,
+  "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427"
+}

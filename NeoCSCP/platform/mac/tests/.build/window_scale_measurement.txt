@@ -1,0 +1,4 @@
+window scale measurement (base window 960x640 points, screen of the machine 640x400 pixels)
+scale 1x: window = 960x640 points, surface = 960x640 pixels, drawn screen = 904x490 pixels, drawing rate = 98/81, menu glyph scale = 1.5
+scale 2x: window = 1920x1280 points, surface = 1920x1280 pixels, drawn screen = 1920x1039 pixels, drawing rate = 480/187, menu glyph scale = 3
+scale 3x: window = 2880x1920 points, surface = 2880x1920 pixels, drawn screen = 2880x1559 pixels, drawing rate = 720/187, menu glyph scale = 4.5

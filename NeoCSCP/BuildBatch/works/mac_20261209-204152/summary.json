@@ -1,0 +1,128 @@
+{
+  "schema": "neocscp-allexecute/2",
+  "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261209",
+  "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-204152",
+  "platform": "mac",
+  "stamp": "mac_20261209",
+  "artifact_stamp": "mac_20261209",
+  "works_stamp": "mac_20261209-204152",
+  "machines": [
+    "x1turbo"
+  ],
+  "machine_count": 1,
+  "started_at": "2026-12-09T20:41:52",
+  "duration_seconds": 131.61,
+  "stages": {
+    "freshness": {
+      "menu": {
+        "machines": {
+          "x1turbo": {
+            "sources": "fresh",
+            "differences": []
+          }
+        },
+        "sources": {
+          "state": "fresh",
+          "drift": [],
+          "missing_data": []
+        },
+        "menu-code": {
+          "path": "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+          "state": "fresh",
+          "differences": []
+        },
+        "stopped": false
+      },
+      "i18n": {
+        "labels": {
+          "path": "persistent/resource-labels/labels.json",
+          "state": "fresh",
+          "sha256": "c7a6ed332effa2cc21406a00b729c4e7509bd91188efa590155a8971b0d1c3e1"
+        },
+        "actions": {
+          "path": "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+          "state": "fresh",
+          "differences": []
+        },
+        "font": {
+          "path": "persistent/font/dotgothic16/DotGothic16-Regular.ttf",
+          "state": "fresh",
+          "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1"
+        },
+        "strings": {
+          "path": "NeoCSCP/platform/mac/mac_strings.cpp",
+          "state": "fresh",
+          "sha256": "51aa6ad12dd14f7656d45794376ad368b4a0ebb02a5bfeb540c162aa6a304522",
+          "note": "the per-language string table is written by hand and has no generator in this checkout; the chain carries its digest instead of a generated stage"
+        }
+      },
+      "stopped": false,
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-204152"
+    },
+    "generation": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "x1turbo"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "run_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-204152/generation",
+      "out_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm",
+      "started_at": "2026-12-09T20:41:52",
+      "duration_seconds": 0.36,
+      "targets": 132
+    },
+    "precheck": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "x1turbo"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-204152/precheck",
+      "started_at": "2026-12-09T20:42:24",
+      "duration_seconds": 31.43
+    },
+    "build": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "x1turbo"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261209",
+      "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-204152",
+      "platform": "mac",
+      "started_at": "2026-12-09T20:42:24",
+      "duration_seconds": 99.28,
+      "signing": {
+        "requested": null,
+        "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+        "sha1": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+        "mode": "certificate",
+        "found": true,
+        "note": "signed with the local certificate: NeoCSCP Local Code Signing"
+      },
+      "artifact_checksums": {
+        "checksum_file": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261209/SHA256SUMS",
+        "bundles": [
+          "x1turbo.app"
+        ]
+      }
+    }
+  },
+  "total": 1,
+  "succeeded": 1,
+  "failed": 0,
+  "succeeded_machines": [
+    "x1turbo"
+  ],
+  "failed_machines": [],
+  "reason_histogram": {}
+}

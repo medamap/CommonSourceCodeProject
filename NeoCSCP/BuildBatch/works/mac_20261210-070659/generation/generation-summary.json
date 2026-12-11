@@ -1,0 +1,15 @@
+{
+  "total": 1,
+  "succeeded": 1,
+  "failed": 0,
+  "succeeded_machines": [
+    "svi3x8"
+  ],
+  "failed_machines": [],
+  "reason_histogram": {},
+  "run_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-070659/generation",
+  "out_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm",
+  "started_at": "2026-12-10T07:06:59",
+  "duration_seconds": 0.36,
+  "targets": 132
+}

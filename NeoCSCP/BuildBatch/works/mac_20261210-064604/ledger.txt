@@ -1,0 +1,1 @@
+PASS	tk80bs	77.75s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/tk80bs.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing

@@ -1,0 +1,9 @@
+PASS	fm7	86.45s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/fm7.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fm77	89.58s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/fm77.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fm77av	87.6s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/fm77av.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fm77l4	87.11s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/fm77l4.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fm8	87.31s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/fm8.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fm16beta_i186	80.37s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/fm16beta_i186.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	fm16beta_i286	80.12s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/fm16beta_i286.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	x1turbo	89.53s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/x1turbo.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	tk80bs	76.36s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/tk80bs.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing

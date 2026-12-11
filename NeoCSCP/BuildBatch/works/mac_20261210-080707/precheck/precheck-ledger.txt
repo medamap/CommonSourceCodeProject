@@ -1,0 +1,3 @@
+OK	mz2500	26.58s	59 sources
+OK	x1turbo	25.93s	59 sources
+OK	tk80bs	25.64s	59 sources

@@ -1,0 +1,4 @@
+OK	fm77av40	26.27s	59 sources
+OK	fm77av40ex	27.11s	59 sources
+OK	x1turbo	26.44s	59 sources
+OK	tk80bs	25.94s	59 sources

@@ -1,0 +1,1 @@
+FAIL	babbage2nd	1.6s	src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'

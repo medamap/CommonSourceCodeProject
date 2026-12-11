@@ -1,0 +1,1 @@
+PASS	svi3x8	79.83s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/svi3x8.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
