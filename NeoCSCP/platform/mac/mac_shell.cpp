@@ -724,6 +724,7 @@ struct MacShell::GuiOverlayState {
   // TEM-0241: the home folder wizard of the app's own GUI.
   MacHomeWizard* home_wizard = nullptr;
   // TEM-0291: the in-app dialogs of the Host > Input items.
+  MacScreenMarginDialog* screen_margin_dialog = nullptr;
   MacJoyToKeyDialog* joy_to_key_dialog = nullptr;
   MacJoystickDialog* joystick_dialog = nullptr;
   const std::string* ui_locale = nullptr;
@@ -956,13 +957,14 @@ struct MacShell::GuiOverlayState {
     const bool draw_quit = quit_confirmation != nullptr && quit_confirmation->is_open();
     // TEM-0291: the in-app dialogs of the Host > Input items.
     const bool draw_joy_to_key = joy_to_key_dialog != nullptr && joy_to_key_dialog->is_open();
+    const bool draw_margin = screen_margin_dialog != nullptr && screen_margin_dialog->is_open();
     const bool draw_joystick = joystick_dialog != nullptr && joystick_dialog->is_open();
     const bool draw_wizard = home_wizard != nullptr && home_wizard->is_open();
     const bool draw_indicator =
         shell != nullptr && shell->tap_indicator().visible();
     if (screen == nullptr ||
         (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard &&
-         !draw_indicator && !draw_joy_to_key && !draw_joystick)) {
+         !draw_indicator && !draw_joy_to_key && !draw_joystick && !draw_margin)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -1159,7 +1161,7 @@ struct MacShell::GuiOverlayState {
                          PackedRgba8{0xFFFFFFFF}, layout.content_scale);
       }
     }
-    if (draw_joy_to_key || draw_joystick) {
+    if (draw_joy_to_key || draw_joystick || draw_margin) {
       // TEM-0291: the in-app dialogs of the Host > Input items.
       combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
                                    Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
@@ -1188,6 +1190,54 @@ struct MacShell::GuiOverlayState {
         if (at != std::string::npos) out.replace(at, token.size(), value);
         return out;
       };
+      if (draw_margin) {
+        const auto layout = MacScreenMarginDialog::layout(viewport);
+        const auto fill = [&](const Rect& rect, PackedRgba8 color) {
+          combined->commands.push_back({DrawKind::FillRect, rect, {}, {},
+                                       Sampling::Nearest, color, {}});
+        };
+        fill(layout.panel, PackedRgba8{0x20283AFF});
+        border(layout.panel, idle_border);
+        const double scale = mac_dialog_content_scale(viewport);
+        const auto text = [&](const std::string& value, const Rect& box) {
+          if (has_atlas && overlay_font != nullptr)
+            append_grid_text(*combined, *overlay_font, atlas, value, box,
+                             PackedRgba8{0xFFFFFFFF}, scale);
+        };
+        text(mac_ui_string("margin.title", locale), layout.title);
+        const char* names[] = {"margin.top", "margin.bottom", "margin.left", "margin.right"};
+        for (int i = 0; i < 4; ++i) {
+          const bool selected = screen_margin_dialog->selected() == i;
+          fill(layout.rows[i], selected ? selected_fill : idle_fill);
+          border(layout.rows[i], selected ? selected_border : idle_border);
+          Rect label = layout.rows[i]; label.width = layout.panel.width / 4;
+          text(mac_ui_string(names[i], locale) + " " +
+               std::to_string(screen_margin_dialog->values()[i]), label);
+          const Rect& track = layout.tracks[i];
+          fill(track, idle_border);
+          const int knob_width = std::max(2, layout.panel.width / 100);
+          const int knob_height = std::max(2, layout.rows[i].height / 2);
+          for (int tick = 0; tick <= 9; ++tick) {
+            const int x = track.x + track.width * tick / 9;
+            fill({x, track.y - knob_height / 4, 1, knob_height / 2}, idle_border);
+          }
+          const int x = track.x + track.width * screen_margin_dialog->values()[i] / 270;
+          fill({x - knob_width / 2, track.y - knob_height / 2,
+                knob_width, knob_height}, selected ? selected_border : PackedRgba8{0xFFFFFFFF});
+        }
+        for (int i = 0; i < 2; ++i) {
+          const bool selected = screen_margin_dialog->selected() == 4 + i;
+          fill(layout.buttons[i], selected ? selected_fill : idle_fill);
+          border(layout.buttons[i], selected ? selected_border : idle_border);
+          text(mac_ui_string(i == 0 ? "margin.ok" : "margin.cancel", locale), layout.buttons[i]);
+        }
+        if (has_atlas && overlay_font != nullptr) {
+          const std::string legend = screen_margin_dialog->error().empty()
+              ? mac_ui_string("settings.legend", locale) : screen_margin_dialog->error();
+          append_wrapped_grid_text(*combined, *overlay_font, atlas, legend,
+                                   layout.footer, 2, PackedRgba8{0xFFFFFFFF}, scale);
+        }
+      }
       if (draw_joy_to_key && joy_to_key_dialog != nullptr) {
         const auto layout =
             MacJoyToKeyDialog::layout(viewport, joy_to_key_dialog->first_visible());
@@ -2345,6 +2395,7 @@ Status MacShell::initialize() {
   gui_overlay_->quit_confirmation = &quit_confirmation_;
   gui_overlay_->home_wizard = &home_wizard_;
   // TEM-0291: the in-app dialogs of the Host > Input items.
+  gui_overlay_->screen_margin_dialog = &screen_margin_dialog_;
   gui_overlay_->joy_to_key_dialog = &joy_to_key_dialog_;
   gui_overlay_->joystick_dialog = &joystick_dialog_;
   gui_overlay_->ui_locale = &ui_locale_;
@@ -2867,7 +2918,25 @@ Status MacShell::open_joystick_dialog(int pad) {
   return Status{};
 }
 
+Status MacShell::finish_screen_margin_dialog(MacScreenMarginDialog::Result result) {
+  if (!screen_margin_dialog_.is_open()) return Status{Status::Unavailable, "screen margin dialog is closed"};
+  Status status{};
+  if (result == MacScreenMarginDialog::Result::Cancel) screen_margin_dialog_.close();
+  if (result == MacScreenMarginDialog::Result::Commit) {
+    status = screen_margin_dialog_.commit(menu_actions_->config(),
+        [this]() { return apply_menu_layout_config(); },
+        [this]() { return menu_actions_->save(); });
+  }
+  if (!screen_margin_dialog_.is_open() && menu_ != nullptr) menu_->set_visible(true);
+  mark_visual_dirty();
+  return status;
+}
+
 bool MacShell::handle_input_dialog_key(const MacHostKeyEvent& event) {
+  if (screen_margin_dialog_.is_open()) {
+    (void)finish_screen_margin_dialog(screen_margin_dialog_.key(event));
+    return true;
+  }
   if (joy_to_key_dialog_.is_open()) {
     const bool owned = joy_to_key_dialog_.owns_key(event);
     const MacJoyToKeyDialog::Result result = joy_to_key_dialog_.key(event);
@@ -2897,6 +2966,10 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
   if (!screen_.draw_size(&width, &height).ok()) return true;
   const Rect viewport{0, 0, static_cast<std::int32_t>(width),
                       static_cast<std::int32_t>(height)};
+  if (screen_margin_dialog_.is_open()) {
+    (void)finish_screen_margin_dialog(screen_margin_dialog_.pointer(event, viewport));
+    return true;
+  }
   if (joy_to_key_dialog_.is_open()) {
     const MacJoyToKeyDialog::Result result = joy_to_key_dialog_.pointer(event, viewport);
     if (result == MacJoyToKeyDialog::Result::Committed) {
@@ -2917,7 +2990,9 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
 }
 
 bool MacShell::handle_input_dialog_scroll(const MacScrollIntent& intent) {
-  (void)intent;
+  if (screen_margin_dialog_.is_open()) {
+    screen_margin_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
+  }
   return joy_to_key_dialog_.is_open() || joystick_dialog_.is_open();
 }
 
@@ -4395,6 +4470,25 @@ Status MacShell::invoke_menu_command(const std::string& command,
     // The mailbox reaches it through the same path (menu.invoke).
     return undo_config();
   }
+  if (command == "screen_margin_dialog") {
+    if (menu_actions_ == nullptr) return Status{Status::Unavailable, "menu actions unavailable"};
+    if (home_wizard_.is_open() || quit_confirmation_.is_open() ||
+        joy_to_key_dialog_.is_open() || joystick_dialog_.is_open() ||
+        (media_ != nullptr && media_->picker_open())) {
+      return Status{Status::Unavailable, "another canvas dialog is open"};
+    }
+    screen_margin_dialog_.open(menu_actions_->config());
+    mark_visual_dirty(); return Status{};
+  }
+  if (command == "screen_margin_ok" || command == "screen_margin_cancel") {
+    const auto before = menu_actions_ != nullptr
+        ? MacScreenMarginDialog::current(menu_actions_->config()) : MacScreenMarginDialog::Values{};
+    const Status status = finish_screen_margin_dialog(command == "screen_margin_ok"
+        ? MacScreenMarginDialog::Result::Commit : MacScreenMarginDialog::Result::Cancel);
+    if (status.ok() && config_changed_out != nullptr && menu_actions_ != nullptr)
+      *config_changed_out = before != MacScreenMarginDialog::current(menu_actions_->config());
+    return status;
+  }
   if (command == "screen_maximize_toggle") {
     // TEM-0256: Mac-local Host > Screen maximize toggle (fixed policy 2).
     // Shares the exact same state and toast as the 5-tap gesture.
@@ -4553,6 +4647,12 @@ Status MacShell::invoke_menu_command_id(std::int32_t command_id,
 bool MacShell::query_menu_command(const std::string& command,
                                   std::int32_t* id_out,
                                   bool* checked_out) const {
+  if (command == "screen_margin_dialog" || command == "screen_margin_ok" ||
+      command == "screen_margin_cancel") {
+    if (id_out != nullptr) *id_out = 0;
+    if (checked_out != nullptr) *checked_out = false;
+    return true;
+  }
   if (command == "undo_config") {
     // TEM-0231: the recovery item of the menu (a Mac-only command).
     if (id_out != nullptr) *id_out = 0;
@@ -4827,7 +4927,8 @@ void MacShell::bind_presented_screenshot_reader() {
         // TEM-0291: the dialogs of the Host > Input items are drawn through
         // the atlas of the font too, so the presented frame is the frame to
         // read when they are open.
-        if (joy_to_key_dialog_.is_open() || joystick_dialog_.is_open()) return true;
+        if (joy_to_key_dialog_.is_open() || joystick_dialog_.is_open() ||
+            screen_margin_dialog_.is_open()) return true;
         if (tap_indicator_.shows_transient_state()) return true;
         // TEM-0249: the picker of the media is a dialog of the app's own
         // GUI too, and it draws the names of the files of the media through

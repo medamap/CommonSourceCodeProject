@@ -1,3 +1,4 @@
+#include "mac_screen_margin_menu.hpp"
 // The menu of the Mac version.
 //
 // The model of the menu is built by the builder of the GUI
@@ -164,50 +165,20 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   std::vector<MacMenuNodeData> nodes = mac_menu_nodes_per_machine(machine);
   const auto& roots = mac_menu_root_indices_per_machine(machine);
 
-  // TEM-0256: attach Mac-local Host > Screen items (Maximize Screen toggle,
-  // Screen Left Margin, Screen Right Margin) without modifying generated menu
-  // data (fixed policy 2).
-  int screen_popup_index = -1;
-  for (const auto& node : nodes) {
-    if (node.label == "Screen Top Margin" && node.parent >= 0) {
-      screen_popup_index = node.parent;
-      break;
+  mac_project_screen_margin_menu(nodes);
+  // Detached generated margin subtrees must also be absent from the state
+  // snapshot: the GUI builder rejects states for nodes outside its tree.
+  std::vector<bool> reachable(nodes.size(), false);
+  std::function<void(int)> visit = [&](int parent) {
+    reachable[static_cast<std::size_t>(parent)] = true;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+      if (nodes[i].parent == parent) visit(static_cast<int>(i));
     }
-  }
-  if (screen_popup_index >= 0) {
-    nodes.push_back(MacMenuNodeData{
-        "mac-menu-node:screen-maximize", "Maximize Screen",
-        MacMenuNodeKind::Command, "screen_maximize_toggle",
-        screen_popup_index, 10, true});
-
-    const int left_popup_index = static_cast<int>(nodes.size());
-    nodes.push_back(MacMenuNodeData{
-        "mac-menu-node:screen-left-margin", "Screen Left Margin",
-        MacMenuNodeKind::Popup, "", screen_popup_index, 11, true});
-    for (int i = 0; i <= 9; ++i) {
-      const int px = i * 30;
-      const std::string px_str = std::to_string(px);
-      nodes.push_back(MacMenuNodeData{
-          "mac-menu-node:screen-left-margin-" + px_str, px_str,
-          MacMenuNodeKind::Command, "screen_left_margin_" + px_str,
-          left_popup_index, i, true});
-    }
-
-    const int right_popup_index = static_cast<int>(nodes.size());
-    nodes.push_back(MacMenuNodeData{
-        "mac-menu-node:screen-right-margin", "Screen Right Margin",
-        MacMenuNodeKind::Popup, "", screen_popup_index, 12, true});
-    for (int i = 0; i <= 9; ++i) {
-      const int px = i * 30;
-      const std::string px_str = std::to_string(px);
-      nodes.push_back(MacMenuNodeData{
-          "mac-menu-node:screen-right-margin-" + px_str, px_str,
-          MacMenuNodeKind::Command, "screen_right_margin_" + px_str,
-          right_popup_index, i, true});
-    }
-  }
+  };
+  for (const int root : roots) visit(root);
   std::vector<neo::gui::MenuNode> built(nodes.size());
   for (std::size_t index = 0; index < nodes.size(); ++index) {
+    if (!reachable[index]) continue;
     const MacMenuNodeData& node = nodes[index];
     built[index].id = node.id;
     built[index].label = node.label;
@@ -226,6 +197,7 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
     controller->impl_->commands[node.id] = node.command;
   }
   for (std::size_t index = 0; index < nodes.size(); ++index) {
+    if (!reachable[index]) continue;
     const MacMenuNodeData& node = nodes[index];
     if (node.parent < 0) continue;
     controller->impl_->children[nodes[static_cast<std::size_t>(node.parent)].id].push_back(node.id);
@@ -471,7 +443,7 @@ bool MacMenuController::activate_item(const std::string& id) {
   // An item that carries a state changes the state of the configuration and
   // the menu stays open, so that the new state is seen in place.  A command
   // is performed and the menu is closed, as before.
-  if (item_is_stateful(id)) return true;
+  if (item_is_stateful(id) || command_of(id) == "screen_margin_dialog") return true;
   cancel();
   return false;
 }

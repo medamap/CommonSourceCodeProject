@@ -1675,14 +1675,16 @@ Status MacMainHost::initialize() {
     impl_->router->set_modal_handlers(
         [raw_shell]() {
           return raw_shell->home_wizard_open() || raw_shell->quit_confirmation_open() ||
-                 raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open();
+                 raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open();
         },
         [raw_shell](const MacHostKeyEvent& event) {
           if (raw_shell->home_wizard_open()) {
             return raw_shell->handle_home_wizard_key(event);
           }
           // TEM-0291: the dialogs of the Host > Input items.
-          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open()) {
             return raw_shell->handle_input_dialog_key(event);
           }
           return raw_shell->handle_quit_confirmation_key(event);
@@ -1692,7 +1694,8 @@ Status MacMainHost::initialize() {
             return raw_shell->handle_home_wizard_pointer(event);
           }
           // TEM-0291: the dialogs of the Host > Input items.
-          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open()) {
             return raw_shell->handle_input_dialog_pointer(event);
           }
           return raw_shell->handle_quit_confirmation_pointer(event);
@@ -1702,7 +1705,8 @@ Status MacMainHost::initialize() {
             return raw_shell->handle_home_wizard_scroll(intent);
           }
           // TEM-0291: the dialogs of the Host > Input items.
-          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open()) {
             return raw_shell->handle_input_dialog_scroll(intent);
           }
           return raw_shell->handle_quit_confirmation_scroll(intent);
@@ -1714,7 +1718,8 @@ Status MacMainHost::initialize() {
         return raw_shell->handle_home_wizard_key(event);
       }
       // TEM-0291: the dialogs of the Host > Input items.
-      if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+      if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open()) {
         return raw_shell->handle_input_dialog_key(event);
       }
       if (raw_shell->media() != nullptr && raw_shell->media()->create_dialog_open()) {

@@ -186,6 +186,12 @@ const ParamSpec kParamSpecs[] = {
      "Ids of the system icons of the machine, comma separated (read-only)"},
     // TEM-0256: the state of the maximized rendering (the five taps of the
     // canvas and the Host > Screen item toggle the same state).
+    {"screen_margin_dialog_state", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Screen margin dialog (open | closed)"},
+    {"screen_margin_dialog_values", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Staged Top,Bottom,Left,Right margins, comma separated"},
+    {"screen_margin_dialog_focus", "shell", ParamValueType::Int, false, false, false, 0, 5,
+     "Screen margin focus (0..3 sliders, 4 OK, 5 Cancel)"},
     {"screen_maximized", "shell", ParamValueType::Bool, false, false, false, 0, 1,
      "Maximized rendering inside the window (read-only)"},
     // TEM-0290: blank-disk creation dialog and overwrite warning state.
@@ -395,6 +401,20 @@ class MacParameterPortAdapter final : public IParameterPort {
       return res;
     }
 
+    if (key == "screen_margin_dialog_state" || key == "screen_margin_dialog_values" ||
+        key == "screen_margin_dialog_focus") {
+      const auto& dialog = shell_->screen_margin_dialog();
+      if (key == "screen_margin_dialog_state") res.value = dialog.is_open() ? "open" : "closed";
+      else if (key == "screen_margin_dialog_focus") res.value = std::to_string(dialog.selected());
+      else {
+        res.value = "";
+        for (const auto value : dialog.values()) {
+          if (!res.value.empty()) res.value += ",";
+          res.value += std::to_string(value);
+        }
+      }
+      res.found = true; return res;
+    }
     if (key == "screen_maximized") {
       // TEM-0256: the state of the maximized rendering (the five taps of the
       // canvas and the Host > Screen item toggle the same state).
