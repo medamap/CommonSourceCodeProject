@@ -11,6 +11,8 @@
 #ifndef _MB8877_H_ 
 #define _MB8877_H_
 
+#if !defined(_MB8877_COMPAT)
+
 #include "vm.h"
 #include "../emu.h"
 #include "device.h"
@@ -231,5 +233,9 @@ public:
 	void set_track_size(int drv, int size);
 	uint8_t fdc_status();
 };
+
+#else
+#include "mb8877_compat.h"
+#endif // !defined(_MB8877_COMPAT)
 
 #endif

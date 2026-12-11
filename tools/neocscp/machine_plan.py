@@ -21,6 +21,7 @@ sources belong to that machine.
 
 from __future__ import annotations
 
+import os
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -491,8 +492,15 @@ def build_machine_plan(
     mac_undefines: Sequence[str] = (),
     mac_defines: Sequence[str] = (),
     compat_include: str = "NeoCSCP/platform/mac/compat/include",
+    mb8877_compat: Optional[bool] = None,
 ) -> MachinePlan:
     """Derive the build plan of a machine from the vcxproj and src/vm."""
+    if mb8877_compat is None:
+        mb8877_compat = (
+            os.environ.get("NEOCSCP_MB8877_COMPAT", "").strip().lower()
+            in ("1", "true", "yes", "on")
+            or any(d in ("-D_MB8877_COMPAT", "-D_MB8877_COMPAT=1") for d in mac_defines)
+        )
     device_name, config_name = _device_name(root, machine)
     raw_defines = vcxproj_definitions(root, machine)
     machine_defines = [d for d in raw_defines if d.split("=", 1)[0] not in WINDOWS_ONLY_DEFINES]
@@ -524,7 +532,19 @@ def build_machine_plan(
     # has no plan, and the reason goes to the ledger.
     config = _generated_config(root, machine)
     defines = defines + list(mac_defines) + ["-DNEO_MAC_GENERATED_CONFIG=1"]
+    if mb8877_compat and "src/vm/mb8877.cpp" in core_sources:
+        compat_source = "src/vm/mb8877_compat.cpp"
+        if (root / compat_source).is_file():
+            core_sources = [
+                compat_source if source == "src/vm/mb8877.cpp" else source
+                for source in core_sources
+            ]
+        if not any(d in ("-D_MB8877_COMPAT", "-D_MB8877_COMPAT=1") for d in defines):
+            defines.append("-D_MB8877_COMPAT=1")
     bridge_defines = [d for d in defines if d not in mac_defines]
+    if mb8877_compat and "src/vm/mb8877_compat.cpp" in core_sources:
+        if not any(d in ("-D_MB8877_COMPAT", "-D_MB8877_COMPAT=1") for d in bridge_defines):
+            bridge_defines.append("-D_MB8877_COMPAT=1")
 
     # The frontend selection (TEM-0238).  A frontend file is dropped only
     # when it *unconditionally* reaches into a core device that the machine

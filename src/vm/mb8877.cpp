@@ -8,6 +8,8 @@
 	[ MB8877 / MB8876 / MB8866 / MB89311 ]
 */
 
+#if !defined(_MB8877_COMPAT)
+
 #include "mb8877.h"
 #include "disk.h"
 #include "noise.h"
@@ -1789,3 +1791,5 @@ bool MB8877::process_state(FILEIO* state_fio, bool loading)
 	state_fio->StateValue(seekend_clock);
 	return true;
 }
+
+#endif // !defined(_MB8877_COMPAT)
