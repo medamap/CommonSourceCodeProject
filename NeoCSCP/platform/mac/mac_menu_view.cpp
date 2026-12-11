@@ -1,4 +1,5 @@
 #include "mac_screen_margin_menu.hpp"
+#include "mac_mouse_settings_menu.hpp"
 // The menu of the Mac version.
 //
 // The model of the menu is built by the builder of the GUI
@@ -166,6 +167,7 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   const auto& roots = mac_menu_root_indices_per_machine(machine);
 
   mac_project_screen_margin_menu(nodes);
+  mac_project_mouse_settings_menu(nodes);
   // Detached generated margin subtrees must also be absent from the state
   // snapshot: the GUI builder rejects states for nodes outside its tree.
   std::vector<bool> reachable(nodes.size(), false);
@@ -443,7 +445,7 @@ bool MacMenuController::activate_item(const std::string& id) {
   // An item that carries a state changes the state of the configuration and
   // the menu stays open, so that the new state is seen in place.  A command
   // is performed and the menu is closed, as before.
-  if (item_is_stateful(id) || command_of(id) == "screen_margin_dialog") return true;
+  if (item_is_stateful(id) || (command_of(id) == "screen_margin_dialog" || command_of(id) == "mouse_settings_dialog")) return true;
   cancel();
   return false;
 }

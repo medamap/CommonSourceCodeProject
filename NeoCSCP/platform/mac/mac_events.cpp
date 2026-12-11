@@ -391,6 +391,21 @@ Status MacEventRouter::wheel(std::int32_t delta_x, std::int32_t delta_y, bool pr
     dx /= config_.pixels_per_line;
     dy /= config_.pixels_per_line;
   }
+  const int sensitivity = std::clamp(wheel_sensitivity_reader_ ? wheel_sensitivity_reader_() : 5, 0, 10);
+  if (sensitivity != wheel_sensitivity_) {
+    // A new setting starts a new accumulation; disabled wheel cannot leak
+    // a remainder from an earlier setting. Swipe never touches these fields.
+    wheel_sensitivity_ = sensitivity;
+    wheel_remainder_x_ = wheel_remainder_y_ = 0;
+  }
+  const auto scale = [sensitivity](std::int32_t delta, std::int64_t& remainder) {
+    const std::int64_t numerator = static_cast<std::int64_t>(delta) * sensitivity + remainder;
+    remainder = numerator % 5; // signed remainder preserves negative deltas too
+    return static_cast<std::int32_t>(std::clamp<std::int64_t>(numerator / 5,
+        INT32_MIN, INT32_MAX));
+  };
+  dx = scale(dx, wheel_remainder_x_);
+  dy = scale(dy, wheel_remainder_y_);
   if (dx == 0 && dy == 0 && !modal_active()) return Status{};
   return emit_scroll(dx, dy, MacScrollIntent::Source::Wheel, pointer_.pointer_id);
 }

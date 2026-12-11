@@ -224,6 +224,10 @@ class MacEventRouter {
   WsObject* root() const { return root_; }
 
   const MacEventRouterConfig& config() const { return config_; }
+  // Read the current Mac config at delivery; dialog drafts never reach it.
+  void set_wheel_sensitivity_reader(std::function<int()> reader) {
+    wheel_sensitivity_reader_ = std::move(reader);
+  }
 
   // Installs a modal input layer. While active, events are delivered here
   // before the object tree and consumed regardless of the callback result.
@@ -298,6 +302,9 @@ class MacEventRouter {
   void cancel_modal_inputs();
 
   MacEventRouterConfig config_{};
+  std::function<int()> wheel_sensitivity_reader_;
+  int wheel_sensitivity_ = 5;
+  std::int64_t wheel_remainder_x_ = 0, wheel_remainder_y_ = 0;
   WsObject* root_ = nullptr;
   WsObject* captured_ = nullptr;
   WsObject* focused_ = nullptr;

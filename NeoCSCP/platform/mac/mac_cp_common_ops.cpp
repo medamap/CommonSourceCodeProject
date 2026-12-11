@@ -90,6 +90,8 @@ const ParamSpec kParamSpecs[] = {
     // Common shell / frontend menu parameters (persisted in {machine}.ini or runtime)
     {"mouse_sensitivity", "shell", ParamValueType::Int, true, true, true, 0, 10,
      "Mouse sensitivity index (0..10)"},
+    {"wheel_sensitivity", "shell", ParamValueType::Int, true, true, true, 0, 10,
+     "Wheel sensitivity index (0..10)"},
     {"shader_type", "shell", ParamValueType::Int, true, true, true, 0, 3,
      "Screen filter shader type (0..3)"},
     {"shader_dot", "shell", ParamValueType::Int, true, true, true, 0, 1,
@@ -192,6 +194,14 @@ const ParamSpec kParamSpecs[] = {
      "Staged Top,Bottom,Left,Right margins, comma separated"},
     {"screen_margin_dialog_focus", "shell", ParamValueType::Int, false, false, false, 0, 5,
      "Screen margin focus (0..3 sliders, 4 OK, 5 Cancel)"},
+    {"mouse_settings_dialog_state", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Mouse settings dialog (open | closed)"},
+    {"mouse_settings_dialog_values", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Staged mouse,wheel sensitivity, comma separated"},
+    {"mouse_settings_dialog_focus", "shell", ParamValueType::Int, false, false, false, 0, 3,
+     "Mouse settings focus (0..1 sliders, 2 OK, 3 Cancel)"},
+    {"mouse_settings_dialog_error", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Mouse settings apply/save error"},
     {"screen_maximized", "shell", ParamValueType::Bool, false, false, false, 0, 1,
      "Maximized rendering inside the window (read-only)"},
     // TEM-0290: blank-disk creation dialog and overwrite warning state.
@@ -406,6 +416,21 @@ class MacParameterPortAdapter final : public IParameterPort {
       const auto& dialog = shell_->screen_margin_dialog();
       if (key == "screen_margin_dialog_state") res.value = dialog.is_open() ? "open" : "closed";
       else if (key == "screen_margin_dialog_focus") res.value = std::to_string(dialog.selected());
+      else {
+        res.value = "";
+        for (const auto value : dialog.values()) {
+          if (!res.value.empty()) res.value += ",";
+          res.value += std::to_string(value);
+        }
+      }
+      res.found = true; return res;
+    }
+    if (key == "mouse_settings_dialog_state" || key == "mouse_settings_dialog_values" ||
+        key == "mouse_settings_dialog_focus" || key == "mouse_settings_dialog_error") {
+      const auto& dialog = shell_->mouse_settings_dialog();
+      if (key == "mouse_settings_dialog_state") res.value = dialog.is_open() ? "open" : "closed";
+      else if (key == "mouse_settings_dialog_error") res.value = dialog.error();
+      else if (key == "mouse_settings_dialog_focus") res.value = std::to_string(dialog.selected());
       else {
         res.value = "";
         for (const auto value : dialog.values()) {

@@ -41,6 +41,8 @@ struct MacMenuConfig {
   // The sensitivity of the mouse: the index of the member of the radio
   // group of the mouse.
   std::int32_t mouse_sensitivity = 5;
+  // Mac wheel-only multiplier: index / 5.
+  std::int32_t wheel_sensitivity = 5;
   // The filter of the screen: the value of the OSD of the Android build.
   std::int32_t shader_type = 0;
   // The dot of the filter of the screen: one when the dot is drawn.
@@ -114,7 +116,7 @@ void sync_mac_menu_config_from_core(const IMacVmConfig& core_config,
 void sync_mac_menu_config_to_core(const MacMenuConfig& config,
                                   IMacVmConfig* core_config);
 
-// Reads/writes ONLY the 11 frontend-only GUI fields (`mouse_sensitivity`,
+// Reads/writes ONLY the frontend-only GUI fields (`mouse_sensitivity`, `wheel_sensitivity`,
 // `shader_*`, `screen_*`, `sound_on`) in `{machine}.ini`, leaving every core
 // key owned by the M4-generated `load_config()`/`save_config()` untouched.
 neo::Status read_mac_menu_frontend_config(const std::string& path,
