@@ -28,6 +28,7 @@
 #endif
 #pragma clang diagnostic pop
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <chrono>
@@ -2157,6 +2158,48 @@ ISoundSource* MacX1Vm::sound_source() {
   return impl_->sound_source.get();
 }
 
+std::vector<std::string> MacX1Vm::sound_device_names() const {
+#ifdef USE_SOUND_VOLUME
+  static_assert(sizeof(sound_device_caption) / sizeof(sound_device_caption[0]) ==
+                USE_SOUND_VOLUME, "core mixer caption count must match channel count");
+  return {sound_device_caption, sound_device_caption + USE_SOUND_VOLUME};
+#else
+  return {};
+#endif
+}
+
+Result<MacSoundDeviceVolume> MacX1Vm::sound_device_volume(std::size_t device) const {
+#ifdef USE_SOUND_VOLUME
+  if (device >= USE_SOUND_VOLUME) {
+    return {invalid("sound device index is out of range"), std::nullopt};
+  }
+  return {Status{}, MacSoundDeviceVolume{
+                        config.sound_volume_l[device], config.sound_volume_r[device]}};
+#else
+  (void)device;
+  return {Status{Status::Unsupported, "the core has no device volume controls"}, std::nullopt};
+#endif
+}
+
+Status MacX1Vm::set_sound_device_volume(std::size_t device,
+                                        MacSoundDeviceVolume volume) {
+#ifdef USE_SOUND_VOLUME
+  if (device >= USE_SOUND_VOLUME) return invalid("sound device index is out of range");
+  if (impl_->emu == nullptr) return {Status::Unavailable, "the core VM is unavailable"};
+  // Match the generated Mac INI loader and the original Windows dialog range.
+  config.sound_volume_l[device] = std::clamp(volume.left_db, -40, 0);
+  config.sound_volume_r[device] = std::clamp(volume.right_db, -40, 0);
+  impl_->emu->set_sound_device_volume(static_cast<int>(device),
+                                      config.sound_volume_l[device],
+                                      config.sound_volume_r[device]);
+  return {};
+#else
+  (void)device;
+  (void)volume;
+  return {Status::Unsupported, "the core has no device volume controls"};
+#endif
+}
+
 std::uint32_t MacX1Vm::sound_sample_rate() const {
   const int rate = impl_->emu != nullptr ? impl_->emu->get_sound_rate() : 0;
   if (rate > 0) return static_cast<std::uint32_t>(rate);
@@ -2203,6 +2246,12 @@ Status MacX1Vm::load_core_config(const std::string& path) {
   impl_->config_path = path;
   if (impl_->emu != nullptr) {
     impl_->emu->update_config();
+#ifdef USE_SOUND_VOLUME
+    // update_config alone does not reapply mixer levels on a running VM.
+    for (int i = 0; i < USE_SOUND_VOLUME; ++i) {
+      impl_->emu->set_sound_device_volume(i, config.sound_volume_l[i], config.sound_volume_r[i]);
+    }
+#endif
   }
   return Status{};
 }

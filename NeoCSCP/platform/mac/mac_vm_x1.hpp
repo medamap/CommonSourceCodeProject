@@ -174,6 +174,10 @@ class MacX1Vm final : public IMacVm,
   // Sound source wired to core VM_TEMPLATE::create_sound and OSD::update_sound
   // without modifying protected core code (TEM-0134).
   ISoundSource* sound_source() override;
+  std::vector<std::string> sound_device_names() const override;
+  Result<MacSoundDeviceVolume> sound_device_volume(std::size_t device) const override;
+  Status set_sound_device_volume(std::size_t device,
+                                 MacSoundDeviceVolume volume) override;
   std::uint32_t sound_sample_rate() const override;
   std::uint32_t sound_chunk_frames() const override;
   void attach_sound_sink(IMacSound* sound) override;

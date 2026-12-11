@@ -7,6 +7,7 @@
 #include "neo/render.hpp"
 #include "neo/semantic.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -577,6 +578,11 @@ class IMacVmMedia {
 // Backends that wrap the core EMU (such as MacX1Vm) implement this interface
 // alongside IMacVm so MacShell can wire MacSound + CoreAudioDevice to the live
 // core VM audio path without coupling shell translation units to core headers.
+struct MacSoundDeviceVolume {
+  int left_db = 0;
+  int right_db = 0;
+};
+
 class IMacVmSound {
  public:
   virtual ~IMacVmSound() = default;
@@ -587,6 +593,14 @@ class IMacVmSound {
   // Core audio sample rate in Hz (e.g. 48000) and chunk size in stereo frames.
   virtual std::uint32_t sound_sample_rate() const = 0;
   virtual std::uint32_t sound_chunk_frames() const = 0;
+
+  // Mixer channels in core/INI order. Call these on the VM owner thread.
+  virtual std::vector<std::string> sound_device_names() const = 0;
+  virtual Result<MacSoundDeviceVolume> sound_device_volume(std::size_t device) const = 0;
+  // Updates in-memory core config and applies the pair to the emulated device.
+  // Persist through IMacVmConfig::save_core_config, like other core settings.
+  virtual Status set_sound_device_volume(std::size_t device,
+                                         MacSoundDeviceVolume volume) = 0;
 
   // Connects or detaches the shell's MacSound sink from the core OSD sound
   // callbacks (OSD::update_sound). Pass nullptr before destroying the sink.
