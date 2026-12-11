@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <set>
 #include <vector>
 
 namespace neo::mac {
@@ -126,21 +127,16 @@ struct LocaleBlocks {
 };
 
 LocaleBlocks blocks_of_locale(const std::string& locale) {
-  if (locale == "ja" || locale == "ja_JP" || locale == "ja-JP") {
-    return LocaleBlocks{true, true};
-  }
-  // The Chinese locale (the boss's plan): the ideographs and the CJK
-  // punctuation, and no kana at all.  The locale of the Chinese script
-  // does not depend on the kana (TEM-0249).
-  if (locale == "zh" || locale == "zh_CN" || locale == "zh-CN") {
-    return LocaleBlocks{false, true};
-  }
+  if (locale == "ja") return LocaleBlocks{true, true};
+  // Chinese retains the existing ideographs and punctuation, without kana.
+  if (locale == "zh") return LocaleBlocks{false, true};
   return LocaleBlocks{false, false};
 }
 
 } // namespace
 
-std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale) {
+std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& language) {
+  const auto locale = mac_resolve_ui_locale("", language);
   std::vector<std::uint32_t> charset;
   charset.reserve(8192);
   // The ASCII range is in every locale.
@@ -171,24 +167,48 @@ std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale) {
       charset.push_back(codepoint);
     }
   }
+  if (locale == "fr" || locale == "es") {
+    append_range(charset, 0x00A0, 0x00FF);  // printable Latin-1
+    if (locale == "fr") {
+      for (const std::uint32_t cp : {0x0152, 0x0153, 0x0178, 0x2019}) charset.push_back(cp);
+    } else {
+      charset.push_back(0x2019);
+    }
+  }
+  if (locale == "ko" || locale == "fr" || locale == "es") {
+    std::set<std::uint32_t> seen(charset.begin(), charset.end());
+    for (const auto cp : mac_locale_text_charset(locale)) {
+      if (seen.insert(cp).second) charset.push_back(cp);
+    }
+  }
   return charset;
 }
 
-bool mac_menu_locale_has_codepoint(const std::string& locale, std::uint32_t codepoint) {
-  // The ASCII range is in every locale.
-  if (codepoint >= 0x20 && codepoint <= 0x7E) return true;
-  // The arrows of the key-hint line of the menu footer are in every locale.
-  if (codepoint == 0x2191 || codepoint == 0x2193) return true;
+bool mac_menu_locale_has_codepoint(const std::string& language, std::uint32_t cp) {
+  if ((cp >= 0x20 && cp <= 0x7E) || cp == 0x2191 || cp == 0x2193) return true;
+  const auto locale = mac_resolve_ui_locale("", language);
   const LocaleBlocks blocks = blocks_of_locale(locale);
-  if (!blocks.kana && !blocks.ideographs) return false;
-  if (in_blocks(codepoint, blocks.kana, blocks.ideographs)) return true;
-  if (blocks.kana) {
-    // The symbols the Japanese texts of the UI string table need.
-    for (const std::uint32_t extra : mac_ui_ja_extra_charset()) {
-      if (extra == codepoint) return true;
-    }
+  if (in_blocks(cp, blocks.kana, blocks.ideographs)) return true;
+  if (locale == "ja") {
+    const auto extra = mac_ui_ja_extra_charset();
+    return std::find(extra.begin(), extra.end(), cp) != extra.end();
+  }
+  if (locale == "ko" || locale == "fr" || locale == "es") {
+    const auto charset = mac_menu_locale_charset(locale);
+    return std::find(charset.begin(), charset.end(), cp) != charset.end();
   }
   return false;
+}
+
+std::vector<std::uint32_t> mac_shared_menu_charset() {
+  auto charset = mac_menu_locale_charset("ja");
+  std::set<std::uint32_t> seen(charset.begin(), charset.end());
+  for (const std::string locale : {"zh", "ko", "fr", "es"}) {
+    for (const auto cp : mac_menu_locale_charset(locale)) {
+      if (seen.insert(cp).second) charset.push_back(cp);
+    }
+  }
+  return charset;
 }
 
 MacFontAtlas::MacFontAtlas() = default;

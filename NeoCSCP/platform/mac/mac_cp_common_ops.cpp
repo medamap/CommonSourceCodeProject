@@ -145,7 +145,7 @@ const ParamSpec kParamSpecs[] = {
     {"draw_method_effective", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Active presentation backend in draw method terms (read-only)"},
     {"ui_locale", "shell", ParamValueType::String, true, true, false, 0, 0,
-     "UI locale setting of the platform menu (system | ja | en)"},
+     "UI locale setting of the platform menu (system | ja | en | zh | ko | fr | es)"},
     {"ui_locale_effective", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Effective UI locale after system resolution (read-only)"},
     {"render_backend_requested", "shell", ParamValueType::String, false, false, false, 0, 0,

@@ -607,6 +607,15 @@ def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
             shutil.copy2(source, target)
             record["font"][name] = {"path": target.as_posix(),
                                     "sha256": sha256_file(target)}
+    i18n_source = root / "NeoCSCP" / "platform" / "mac" / "i18n"
+    i18n_target = resources_dir / "i18n"
+    i18n_target.mkdir(parents=True, exist_ok=True)
+    record["i18n"] = {}
+    for locale in ("en", "ja", "zh", "ko", "fr", "es"):
+        name = locale + ".txt"
+        target = i18n_target / name
+        shutil.copy2(i18n_source / name, target)
+        record["i18n"][name] = {"path": target.as_posix(), "sha256": sha256_file(target)}
     return record
 
 

@@ -106,7 +106,8 @@ bool normalize_mac_ui_locale(const std::string& raw, std::string* canonical_out)
     if (canonical_out != nullptr) *canonical_out = "system";
     return true;
   }
-  if (lower == "ja" || lower == "en") {
+  if (lower == "ja" || lower == "en" || lower == "zh" || lower == "ko" ||
+      lower == "fr" || lower == "es") {
     if (canonical_out != nullptr) *canonical_out = lower;
     return true;
   }
@@ -257,7 +258,11 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
     } else if (key == "menu_font_path") {
       config->menu_font_path = value;
     } else if (key == "menu_locale") {
-      config->menu_locale = value;
+      std::string canonical;
+      // menu_locale historically tolerated unknown values. Keep accepting
+      // those INIs; only recognized locale values affect the menu.
+      config->menu_locale = normalize_mac_ui_locale(value, &canonical)
+          ? std::move(canonical) : value;
     } else if (key == "menu_pixel_size") {
       if (!parse_u32(value, &config->menu_pixel_size) || config->menu_pixel_size == 0) {
         if (error != nullptr) *error = "menu_pixel_size is not a number: " + value;

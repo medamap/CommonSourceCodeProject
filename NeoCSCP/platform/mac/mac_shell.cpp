@@ -2380,13 +2380,12 @@ Status MacShell::initialize() {
     }
   }
   if (config_.menu_enabled) {
-    // The atlas locale is "ja" on purpose: its charset is a superset
-    // of the "en" one (TEM-0156), so switching the UI language at
-    // runtime never lacks the glyphs of the other language.
+    // Share the Japanese base and all locale additions so switching language
+    // needs neither a new atlas nor a rebuild of the canvas tree.
     // TEM-0242: the font of the menu lives inside the bundle; a relative
     // path is resolved against the resources of the bundle, so the app needs
     // no file of the checkout to draw its menu.
-    auto menu = MacMenuController::create(mac_bundle_resource_path(config_.menu_font_path), "ja",
+    auto menu = MacMenuController::create(mac_bundle_resource_path(config_.menu_font_path), "",
                                           static_cast<std::int32_t>(config_.menu_pixel_size),
                                           config_.machine);
     if (menu.status.ok() && menu.value.has_value()) {
@@ -2526,7 +2525,7 @@ Status MacShell::initialize() {
   }
   if (menu_ == nullptr) {
     auto atlas = MacFontAtlas::build(mac_bundle_resource_path(config_.menu_font_path),
-                                     mac_menu_locale_charset("ja"),
+                                     mac_shared_menu_charset(),
                                      static_cast<std::int32_t>(config_.menu_pixel_size));
     if (atlas.status.ok() && atlas.value.has_value()) gui_overlay_->quit_atlas = *atlas.value;
   }
@@ -3702,26 +3701,21 @@ Status MacShell::set_ui_locale_setting(const std::string& setting) {
                                           : options_.system_language;
   ui_locale_ = mac_resolve_ui_locale(system_language, ui_locale_setting_);
   if (menu_ != nullptr) {
-    menu_->set_label_overrides(mac_menu_label_overrides(ui_locale_));
+    menu_->set_label_overrides(mac_menu_label_overrides(mac_resolve_menu_locale(ui_locale_, config_.menu_locale)));
   }
   if (media_ != nullptr) {
     media_->set_ui_locale(ui_locale_);
   }
+  mark_visual_dirty();
   return Status{};
 }
 
 bool MacShell::query_ui_locale_state(const std::string& command, bool* enabled,
                                      bool* checked, bool* radio) const {
-  std::string want;
-  if (command == "ui_locale_system") {
-    want = "system";
-  } else if (command == "ui_locale_ja") {
-    want = "ja";
-  } else if (command == "ui_locale_en") {
-    want = "en";
-  } else {
-    return false;
-  }
+  if (command.rfind("ui_locale_", 0) != 0) return false;
+  const std::string want = command.substr(10);
+  std::string canonical;
+  if (!normalize_mac_ui_locale(want, &canonical) || want != canonical) return false;
   if (enabled != nullptr) *enabled = true;
   if (radio != nullptr) *radio = true;
   if (checked != nullptr) *checked = ui_locale_setting_ == want;
@@ -4805,11 +4799,12 @@ Status MacShell::invoke_menu_command(const std::string& command,
     return toggle_fullscreen();
   }
   {
-    std::string locale_name;
-    if (command.rfind("ui_locale_", 0) == 0 &&
-        query_ui_locale_state(command, nullptr, nullptr, nullptr)) {
-      // The Language radio group of the platform menu (TEM-0156).
-      return set_ui_locale_setting(command.substr(10));
+    if (query_ui_locale_state(command, nullptr, nullptr, nullptr)) {
+      const auto want = command.substr(10);
+      const bool changed = want != ui_locale_setting_;
+      const auto status = set_ui_locale_setting(want);
+      if (status.ok() && config_changed_out != nullptr) *config_changed_out = changed;
+      return status;
     }
     std::string draw_name;
     if (is_draw_method_command(command, &draw_name)) {
@@ -4895,7 +4890,8 @@ bool MacShell::query_menu_command(const std::string& command,
     if (id_out != nullptr) *id_out = 0;
     return true;
   }
-  if (query_process_nice_state(command, nullptr, checked_out, nullptr)) {
+  if (query_ui_locale_state(command, nullptr, checked_out, nullptr) ||
+      query_process_nice_state(command, nullptr, checked_out, nullptr)) {
     // Mac-only commands use names, not generated Windows command IDs.
     if (id_out != nullptr) *id_out = 0;
     return true;
@@ -5053,7 +5049,7 @@ void MacShell::refresh_menu_hooks() {
         }
         return false;
       });
-  menu_->set_label_overrides(mac_menu_label_overrides(ui_locale_));
+  menu_->set_label_overrides(mac_menu_label_overrides(mac_resolve_menu_locale(ui_locale_, config_.menu_locale)));
 }
 
 Status MacShell::enable_state(const MacStateOptions& options) {

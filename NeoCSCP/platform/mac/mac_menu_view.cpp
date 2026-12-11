@@ -151,7 +151,8 @@ MacMenuController::~MacMenuController() = default;
 Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
     const std::string& font_path, const std::string& locale, std::int32_t pixel_size,
     const std::string& machine) {
-  auto atlas = MacFontAtlas::build(font_path, mac_menu_locale_charset(locale), pixel_size);
+  auto atlas = MacFontAtlas::build(font_path,
+      locale.empty() ? mac_shared_menu_charset() : mac_menu_locale_charset(locale), pixel_size);
   if (!atlas.status.ok()) return Result<std::unique_ptr<MacMenuController>>{atlas.status, std::nullopt};
   if (!atlas.value.has_value()) {
     return Result<std::unique_ptr<MacMenuController>>{
@@ -170,6 +171,21 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   mac_project_screen_margin_menu(nodes);
   mac_project_mouse_settings_menu(nodes);
   mac_project_volume_menu(nodes);
+  // Keep the generated tree and the existing English/Japanese nodes intact.
+  const auto language = std::find_if(nodes.begin(), nodes.end(), [](const auto& node) {
+    return node.id == "mac-menu-node:platform-language";
+  });
+  if (language != nodes.end()) {
+    const int parent = static_cast<int>(language - nodes.begin());
+    nodes.push_back({"mac-menu-node:ui-locale-zh", "Chinese", MacMenuNodeKind::Command,
+                     "ui_locale_zh", parent, 3, true});
+    nodes.push_back({"mac-menu-node:ui-locale-ko", "Korean", MacMenuNodeKind::Command,
+                     "ui_locale_ko", parent, 4, true});
+    nodes.push_back({"mac-menu-node:ui-locale-fr", "French", MacMenuNodeKind::Command,
+                     "ui_locale_fr", parent, 5, true});
+    nodes.push_back({"mac-menu-node:ui-locale-es", "Spanish", MacMenuNodeKind::Command,
+                     "ui_locale_es", parent, 6, true});
+  }
   // Detached generated margin subtrees must also be absent from the state
   // snapshot: the GUI builder rejects states for nodes outside its tree.
   std::vector<bool> reachable(nodes.size(), false);

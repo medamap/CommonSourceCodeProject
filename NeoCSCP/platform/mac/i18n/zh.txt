@@ -1,0 +1,12 @@
+# UTF-8. Split on the first =; full-line # comments.
+# Values keep spaces. Escapes: \n, \r, \t, \\. Keep {placeholders} unchanged.
+# UI IDs and menu base labels use separate namespaces.
+
+[ui]
+toast.screenshot_saved=截图已保存：{file}
+toast.screenshot_failed=截图失败
+volume.title=音量
+
+[menu]
+Sound=声音
+Volume=音量
