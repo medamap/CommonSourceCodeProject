@@ -1680,7 +1680,7 @@ Status MacMainHost::initialize() {
           return raw_shell->home_wizard_open() || raw_shell->quit_confirmation_open() ||
                  raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
                  raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
-                 raw_shell->volume_dialog_open();
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open();
         },
         [raw_shell](const MacHostKeyEvent& event) {
           if (raw_shell->home_wizard_open()) {
@@ -1689,7 +1689,7 @@ Status MacMainHost::initialize() {
           // TEM-0291: the dialogs of the Host > Input items.
           if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
                  raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
-                 raw_shell->volume_dialog_open()) {
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open()) {
             return raw_shell->handle_input_dialog_key(event);
           }
           return raw_shell->handle_quit_confirmation_key(event);
@@ -1701,7 +1701,7 @@ Status MacMainHost::initialize() {
           // TEM-0291: the dialogs of the Host > Input items.
           if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
                  raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
-                 raw_shell->volume_dialog_open()) {
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open()) {
             return raw_shell->handle_input_dialog_pointer(event);
           }
           return raw_shell->handle_quit_confirmation_pointer(event);
@@ -1713,7 +1713,7 @@ Status MacMainHost::initialize() {
           // TEM-0291: the dialogs of the Host > Input items.
           if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
                  raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
-                 raw_shell->volume_dialog_open()) {
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open()) {
             return raw_shell->handle_input_dialog_scroll(intent);
           }
           return raw_shell->handle_quit_confirmation_scroll(intent);
@@ -1727,7 +1727,7 @@ Status MacMainHost::initialize() {
       // TEM-0291: the dialogs of the Host > Input items.
       if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
                  raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
-                 raw_shell->volume_dialog_open()) {
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open()) {
         return raw_shell->handle_input_dialog_key(event);
       }
       if (raw_shell->media() != nullptr && raw_shell->media()->create_dialog_open()) {
@@ -3081,6 +3081,89 @@ int main(int argc, char** argv) {
       return std::chrono::steady_clock::now() - initial_start >= std::chrono::seconds(3);
     });
     const std::string initial_json = raw_host->probe_window_content_json();
+
+    // TEM-0364: opt-in real-window probe, with local canvas input only.
+    if (const char* dir = std::getenv("NEOCSCP_WINDOW_PROBE_FONT_DIR");
+        dir != nullptr && dir[0] != '\0') {
+      using namespace neo::mac;
+      if (!raw_shell || !raw_host->window_visible() || !raw_shell->menu()) return 1;
+      auto* menu = raw_shell->menu();
+      const std::string before = raw_shell->config().menu_font_path;
+      const auto before_height = menu->atlas().height();
+      const auto open = [&]() {
+        const auto id = menu->node_id_for_command(kMacFontDialogCommand);
+        menu->open_root();
+        return !id.empty() && menu->activate_item(id) && raw_shell->font_dialog().is_open();
+      };
+      const auto frame = [&](const char* suffix) {
+        const auto n = raw_shell->presented_frames();
+        const auto start = std::chrono::steady_clock::now();
+        (void)raw_host->pump_events([&]() {
+          return raw_host->quit_requested() || raw_shell->presented_frames() > n ||
+                 std::chrono::steady_clock::now() - start >= std::chrono::seconds(4);
+        });
+        return raw_host->window_visible() && raw_shell->presented_frames() > n &&
+            raw_shell->capture_presented_window_png(std::string(dir) + "/" + suffix + ".png").ok();
+      };
+      const auto key = [&](std::uint32_t code) {
+        MacHostKeyEvent e;
+        e.native_code = code;
+        return raw_shell->handle_input_dialog_key(e);
+      };
+      const auto& dialog = raw_shell->font_dialog();
+      if (!open() || !frame("opened")) return 1;
+      std::printf("font probe: initial %s atlas=1024x%u\n", before.c_str(), before_height);
+      for (const auto& candidate : dialog.choices())
+        std::printf("font probe: candidate %s\n", candidate.id.c_str());
+      if (const char* want = std::getenv("NEOCSCP_WINDOW_PROBE_FONT_SELECT")) {
+        int index = -1;
+        for (int i = 0; i < dialog.count(); ++i)
+          if (dialog.choices()[i].id == want) index = i;
+        if (index < 0) return 1;
+        const auto select = [&]() {
+          for (int i = 0; i < dialog.count() && dialog.selected() != index; ++i)
+            if (!key(dialog.selected() < index ? 125 : 126)) return false;
+          return dialog.selected() == index;
+        };
+        if (!select() || !key(48) || dialog.focus() != dialog.count() ||
+            !key(48) || dialog.focus() != index || !key(53) || dialog.is_open() ||
+            raw_shell->config().menu_font_path != before || raw_shell->font_atlas_switches() != 0)
+          return 1;
+        std::printf("font probe: HTAB groups and cancel unchanged\n");
+        if (!open() || !select()) return 1;
+        const auto expected = dialog.choice()->path;
+        std::uint32_t w = 0, h = 0;
+        if (!raw_shell->screen().draw_size(&w, &h).ok()) return 1;
+        const auto layout = dialog.layout({0, 0, static_cast<int>(w), static_cast<int>(h)});
+        MacPointerEvent e;
+        e.phase = MacPointerPhase::Down;
+        e.buttons = 1;
+        e.x = layout.buttons[0].x + layout.buttons[0].width / 2;
+        e.y = layout.buttons[0].y + layout.buttons[0].height / 2;
+        if (!raw_shell->handle_input_dialog_pointer(e)) return 1;
+        const bool fail = std::getenv("NEOCSCP_WINDOW_PROBE_FONT_EXPECT_SAVE_FAILURE") != nullptr;
+        if (fail) {
+          if (!dialog.is_open() || !dialog.failed() || raw_shell->config().menu_font_path != before ||
+              raw_shell->font_atlas_switches() != 0 || menu->atlas().height() != before_height ||
+              !frame("save-error")) return 1;
+          std::printf("font probe: save failure left UI open, config and atlas unchanged\n");
+          if (!key(53)) return 1;
+        } else {
+          if (dialog.is_open() || raw_shell->config().menu_font_path != expected ||
+              raw_shell->font_atlas_switches() != 1 || !frame("applied") ||
+              !open() || !dialog.choice() || dialog.choice()->id != want ||
+              !frame("reopened") || !key(53)) return 1;
+          std::printf("font probe: applied %s atlas=1024x%u switches=1\n",
+                      expected.c_str(), menu->atlas().height());
+        }
+      } else {
+        if (const auto* choice = dialog.choice())
+          std::printf("font probe: %s row %s\n",
+                      choice->path == before ? "restored" : "suggested", choice->id.c_str());
+        if (!key(53)) return 1;
+      }
+      std::fflush(stdout);
+    }
 
     // The opt-in window probe can capture the production Volume canvas without
     // sending desktop-wide input or changing the ordinary GUI/mailbox modes.

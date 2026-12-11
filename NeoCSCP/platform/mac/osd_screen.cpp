@@ -857,6 +857,11 @@ Result<TextureKey> MacScreen::upload_texture(const ImageView& image) {
   return config_.backend->upload(image);
 }
 
+void MacScreen::release_gui_texture(TextureKey key) {
+  if (backend_open_ && config_.backend != nullptr && key.slot != 0)
+    (void)config_.backend->release_texture(key);
+}
+
 void MacScreen::detach_render_path(const IRenderBackend* backend) {
   if (config_.borrowed_metrics && config_.backend == backend) release();
 }

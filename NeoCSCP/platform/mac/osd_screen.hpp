@@ -261,6 +261,7 @@ class MacScreen {
   // texture is bound to the generation of the backend: a texture of an older
   // generation is stale and has to be uploaded again.
   Result<TextureKey> upload_texture(const ImageView& image);
+  void release_gui_texture(TextureKey key);
 
   // Number of frames presented so far.
   std::uint64_t presented_frames() const { return presented_frames_; }

@@ -122,4 +122,8 @@ joystick.title2=Joystick #2
 joystick.button=Button #{n}
 joystick.legend=[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel
 
+font.title=UI Font
+font.empty=No compatible bundled font
+font.error=Could not apply font. Try again.
+
 [menu]

@@ -166,6 +166,7 @@ class MacMenuController {
 
   // The atlas of the font of the locale.
   const MacFontAtlas& atlas() const { return *atlas_; }
+  void replace_atlas(std::shared_ptr<const MacFontAtlas> atlas) { atlas_ = std::move(atlas); }
 
   // The rectangle of the panel of the menu on a surface of the given size.
   //

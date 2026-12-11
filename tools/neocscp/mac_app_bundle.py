@@ -644,6 +644,28 @@ def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
                     raise ValueError(f"bundled font asset digest mismatch: {target}")
                 files[key] = {"path": target.as_posix(), "sha256": digest}
             record["font_candidates"][slug] = files
+        eligibility = json.loads((root / "NeoCSCP/platform/mac/font_eligibility.json")
+                                 .read_text(encoding="utf-8"))
+        if (eligibility["schema"] != "neocscp-mac-font-eligibility/1" or
+                eligibility["google_fonts_commit"] != catalog["google_fonts_commit"] or
+                set(eligibility["fonts"]) != seen):
+            raise ValueError("font eligibility does not match the bundled catalog")
+        lines = ["neocscp-mac-font-choices/1"]
+        for candidate in catalog["candidates"]:
+            sid = candidate["id"]
+            measured = eligibility["fonts"][sid]
+            locales = measured["locales"]
+            columns = (sid, candidate["family"], candidate["font_path"])
+            if (measured["sha256"] != candidate["sha256"] or
+                    len(set(locales)) != len(locales) or
+                    not set(locales) <= {"en", "ja", "zh", "ko", "fr", "es"} or
+                    any(not field or any(c in field for c in "\t\r\n") for field in columns)):
+                raise ValueError(f"invalid font eligibility for {sid}")
+            if locales:
+                lines.append("\t".join((*columns, " ".join(locales))))
+        choices = candidates_target / "choices.tsv"
+        choices.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        record["font_choices"] = {"path": choices.as_posix(), "sha256": sha256_file(choices)}
         target_catalog = candidates_target / "catalog.json"
         shutil.copy2(candidates_catalog, target_catalog)
         record["font_catalog"] = {"path": target_catalog.as_posix(),

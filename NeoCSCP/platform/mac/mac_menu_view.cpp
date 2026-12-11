@@ -1,6 +1,7 @@
 #include "mac_screen_margin_menu.hpp"
 #include "mac_mouse_settings_menu.hpp"
 #include "mac_volume_menu.hpp"
+#include "mac_font_dialog.hpp"
 // The menu of the Mac version.
 //
 // The model of the menu is built by the builder of the GUI
@@ -185,6 +186,8 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
                      "ui_locale_fr", parent, 5, true});
     nodes.push_back({"mac-menu-node:ui-locale-es", "Spanish", MacMenuNodeKind::Command,
                      "ui_locale_es", parent, 6, true});
+    nodes.push_back({"mac-menu-node:font-dialog", "UI Font", MacMenuNodeKind::Command,
+                     kMacFontDialogCommand, parent, 7, true});
   }
   // Detached generated margin subtrees must also be absent from the state
   // snapshot: the GUI builder rejects states for nodes outside its tree.
@@ -465,7 +468,8 @@ bool MacMenuController::activate_item(const std::string& id) {
   // is performed and the menu is closed, as before.
   const auto command = command_of(id);
   if (item_is_stateful(id) || command == "screen_margin_dialog" ||
-      command == "mouse_settings_dialog" || command == kMacVolumeDialogCommand) return true;
+      command == "mouse_settings_dialog" || command == kMacVolumeDialogCommand ||
+      command == kMacFontDialogCommand) return true;
   cancel();
   return false;
 }

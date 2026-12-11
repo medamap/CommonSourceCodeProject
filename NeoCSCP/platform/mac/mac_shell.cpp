@@ -729,6 +729,7 @@ struct MacShell::GuiOverlayState {
   MacScreenMarginDialog* screen_margin_dialog = nullptr;
   MacMouseSettingsDialog* mouse_settings_dialog = nullptr;
   MacVolumeDialog* volume_dialog = nullptr;
+  MacFontDialog* font_dialog = nullptr;
   MacJoyToKeyDialog* joy_to_key_dialog = nullptr;
   MacJoystickDialog* joystick_dialog = nullptr;
   const std::string* ui_locale = nullptr;
@@ -962,6 +963,7 @@ struct MacShell::GuiOverlayState {
     // TEM-0291: the in-app dialogs of the Host > Input items.
     const bool draw_joy_to_key = joy_to_key_dialog != nullptr && joy_to_key_dialog->is_open();
     const bool draw_mouse = mouse_settings_dialog != nullptr && mouse_settings_dialog->is_open();
+    const bool draw_font = font_dialog != nullptr && font_dialog->is_open();
     const bool draw_volume = volume_dialog != nullptr && volume_dialog->is_open();
     const bool draw_margin = screen_margin_dialog != nullptr && screen_margin_dialog->is_open();
     const bool draw_joystick = joystick_dialog != nullptr && joystick_dialog->is_open();
@@ -970,7 +972,7 @@ struct MacShell::GuiOverlayState {
         shell != nullptr && shell->tap_indicator().visible();
     if (screen == nullptr ||
         (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard &&
-         !draw_indicator && !draw_joy_to_key && !draw_joystick && !draw_margin && !draw_mouse && !draw_volume)) {
+         !draw_indicator && !draw_joy_to_key && !draw_joystick && !draw_margin && !draw_mouse && !draw_volume && !draw_font)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -1167,7 +1169,7 @@ struct MacShell::GuiOverlayState {
                          PackedRgba8{0xFFFFFFFF}, layout.content_scale);
       }
     }
-    if (draw_joy_to_key || draw_joystick || draw_margin || draw_mouse || draw_volume) {
+    if (draw_joy_to_key || draw_joystick || draw_margin || draw_mouse || draw_volume || draw_font) {
       // TEM-0291: the in-app dialogs of the Host > Input items.
       combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
                                    Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
@@ -1196,6 +1198,47 @@ struct MacShell::GuiOverlayState {
         if (at != std::string::npos) out.replace(at, token.size(), value);
         return out;
       };
+      if (draw_font) {
+        const auto l = font_dialog->layout(viewport);
+        const auto fill = [&](const Rect& rect, PackedRgba8 color) {
+          combined->commands.push_back({DrawKind::FillRect, rect, {}, {},
+                                       Sampling::Nearest, color, {}});
+        };
+        const auto text = [&](const std::string& value, const Rect& box, double factor = 1.0) {
+          if (has_atlas && overlay_font != nullptr)
+            append_grid_text(*combined, *overlay_font, atlas, value, box,
+                             PackedRgba8{0xFFFFFFFF}, mac_dialog_content_scale(viewport) * factor);
+        };
+        if (l.panel.width > 0) {
+          fill(l.panel, PackedRgba8{0x20283AFF});
+          border(l.panel, idle_border);
+          text(mac_ui_string("font.title", locale), l.title);
+          for (const auto& row : l.rows) {
+            const auto& choice = font_dialog->choices()[row.index];
+            const bool focused = row.index == font_dialog->focus();
+            fill(row.box, row.index == font_dialog->selected() ? selected_fill : idle_fill);
+            border(row.box, focused ? selected_border : idle_border);
+            text((choice.path == font_dialog->current_path() ? "* " : "  ") + choice.family,
+                 row.box, 0.9);
+          }
+          const char* labels[] = {"margin.ok", "margin.cancel"};
+          for (int i = 0; i < 2; ++i) {
+            const bool focused = font_dialog->focus() == font_dialog->count() + i;
+            const bool disabled = i == 0 && !font_dialog->choice();
+            fill(l.buttons[i], disabled ? PackedRgba8{0x20283AFF} :
+                 focused ? selected_fill : idle_fill);
+            border(l.buttons[i], focused && !disabled ? selected_border : idle_border);
+            text(mac_ui_string(labels[i], locale), l.buttons[i]);
+          }
+          if (has_atlas && overlay_font != nullptr) {
+            append_wrapped_grid_text(*combined, *overlay_font, atlas,
+                mac_ui_string("settings.legend", locale), l.legend, 2,
+                PackedRgba8{0xFFFFFFFF}, mac_dialog_content_scale(viewport) * 0.8);
+          }
+          if (font_dialog->failed()) text(mac_ui_string("font.error", locale), l.error, 0.8);
+          else if (!font_dialog->choice()) text(mac_ui_string("font.empty", locale), l.error, 0.8);
+        }
+      }
       if (draw_volume) {
         const auto layout = volume_dialog->layout(viewport);
         const auto& names = volume_dialog->names();
@@ -2158,6 +2201,8 @@ Status MacShell::initialize() {
   // 1. The configuration of the shell.
   std::string error;
   config_ = MacShellConfig{};
+  font_dialog_.close();
+  font_atlas_switches_ = 0;
   const Status config_status =
       load_mac_shell_config(options_.config_path, &config_, &error);
   if (!config_status.ok()) return config_status;
@@ -2517,6 +2562,7 @@ Status MacShell::initialize() {
   gui_overlay_->screen_margin_dialog = &screen_margin_dialog_;
   gui_overlay_->mouse_settings_dialog = &mouse_settings_dialog_;
   gui_overlay_->volume_dialog = &volume_dialog_;
+  gui_overlay_->font_dialog = &font_dialog_;
   gui_overlay_->joy_to_key_dialog = &joy_to_key_dialog_;
   gui_overlay_->joystick_dialog = &joystick_dialog_;
   gui_overlay_->ui_locale = &ui_locale_;
@@ -3053,6 +3099,55 @@ Status MacShell::finish_screen_margin_dialog(MacScreenMarginDialog::Result resul
   return status;
 }
 
+Status MacShell::finish_font_dialog(MacFontDialog::Result result) {
+  if (!font_dialog_.is_open()) return {Status::Unavailable, "Font dialog is closed"};
+  const auto fail = [&](Status status) {
+    font_dialog_.show_error();
+    mark_visual_dirty();
+    std::fprintf(stderr, "mac_shell: font selection: %s\n", status.detail.c_str());
+    return status;
+  };
+  if (result == MacFontDialog::Result::Commit) {
+    const auto* choice = font_dialog_.choice();
+    if (choice == nullptr || menu_ == nullptr || gui_overlay_ == nullptr)
+      return fail({Status::Unavailable, "No compatible bundled font"});
+    if (choice->path != config_.menu_font_path) {
+      // Prepare both glyph metrics and the live texture before persisting.
+      // On any failure the current config, atlas and menu remain unchanged.
+      auto built = MacFontAtlas::build(mac_bundle_resource_path(choice->path),
+          mac_shared_menu_charset(), static_cast<std::int32_t>(config_.menu_pixel_size));
+      if (!built.status.ok()) return fail(built.status);
+      if (!built.value) return fail({Status::Unavailable, "New font atlas is empty"});
+      const auto& font = **built.value;
+      const ImageView image{PixelFormat::Rgba8888, font.width(), font.height(),
+          font.width() * 4, Bytes{font.pixels().data(), font.pixels().size()}};
+      const auto uploaded = screen_.upload_texture(image);
+      if (!uploaded.status.ok()) return fail(uploaded.status);
+      if (!uploaded.value) return fail({Status::Unavailable, "New font texture is empty"});
+      const auto before = config_.menu_font_path;
+      config_.menu_font_path = choice->path;
+      const auto saved = save_shell_config();
+      if (!saved.ok()) {
+        config_.menu_font_path = before;
+        screen_.release_gui_texture(*uploaded.value);
+        return fail(saved);
+      }
+      if (gui_overlay_->atlas_generation == screen_.generation())
+        screen_.release_gui_texture(gui_overlay_->atlas);
+      menu_->replace_atlas(std::move(*built.value));
+      gui_overlay_->atlas = *uploaded.value;
+      gui_overlay_->atlas_generation = screen_.generation();
+      ++font_atlas_switches_;
+    }
+  }
+  if (result != MacFontDialog::Result::None) {
+    font_dialog_.close();
+    if (menu_ != nullptr) menu_->set_visible(true);
+  }
+  mark_visual_dirty();
+  return {};
+}
+
 Status MacShell::finish_volume_dialog(MacVolumeDialog::Result result) {
   if (!volume_dialog_.is_open()) return {Status::Unavailable, "Volume dialog is closed"};
   Status status{};
@@ -3084,6 +3179,9 @@ Status MacShell::finish_mouse_settings_dialog(MacMouseSettingsDialog::Result res
 }
 
 bool MacShell::handle_input_dialog_key(const MacHostKeyEvent& event) {
+  if (font_dialog_.is_open()) {
+    (void)finish_font_dialog(font_dialog_.key(event)); return true;
+  }
   if (volume_dialog_.is_open()) {
     (void)finish_volume_dialog(volume_dialog_.key(event)); return true;
   }
@@ -3123,6 +3221,9 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
   if (!screen_.draw_size(&width, &height).ok()) return true;
   const Rect viewport{0, 0, static_cast<std::int32_t>(width),
                       static_cast<std::int32_t>(height)};
+  if (font_dialog_.is_open()) {
+    (void)finish_font_dialog(font_dialog_.pointer(event, viewport)); return true;
+  }
   if (volume_dialog_.is_open()) {
     (void)finish_volume_dialog(volume_dialog_.pointer(event, viewport)); return true;
   }
@@ -3153,6 +3254,9 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
 }
 
 bool MacShell::handle_input_dialog_scroll(const MacScrollIntent& intent) {
+  if (font_dialog_.is_open()) {
+    font_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
+  }
   if (volume_dialog_.is_open()) {
     volume_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
   }
@@ -4598,6 +4702,8 @@ bool MacShell::open_media_menu(media::MediaKind kind, std::uint32_t slot) {
 
 Status MacShell::invoke_menu_command(const std::string& command,
                                      bool* config_changed_out) {
+  if (font_dialog_.is_open() && command != kMacFontDialogCommand)
+    return {Status::Unavailable, "Font dialog is open"};
   if (config_changed_out != nullptr) *config_changed_out = false;
   if (command.empty()) {
     return invalid("menu command is empty");
@@ -4633,6 +4739,21 @@ Status MacShell::invoke_menu_command(const std::string& command,
     // so it is handled here and not by the engine of the menu actions.
     // The mailbox reaches it through the same path (menu.invoke).
     return undo_config();
+  }
+  if (command == kMacFontDialogCommand) {
+    if (font_dialog_.is_open()) return {};
+    if (options_.config_path.empty() || menu_ == nullptr || gui_overlay_ == nullptr)
+      return {Status::Unavailable, "Font preferences require an app configuration"};
+    if (home_wizard_.is_open() || quit_confirmation_.is_open() || volume_dialog_.is_open() ||
+        joy_to_key_dialog_.is_open() || joystick_dialog_.is_open() ||
+        screen_margin_dialog_.is_open() || mouse_settings_dialog_.is_open() ||
+        (media_ != nullptr && media_->picker_open()))
+      return {Status::Unavailable, "Another canvas dialog is open"};
+    std::ifstream choices(mac_bundle_resource_path("font/candidates/choices.tsv"));
+    font_dialog_.open(mac_font_choices(choices, ui_locale_), config_.menu_font_path);
+    menu_->set_visible(false);
+    mark_visual_dirty();
+    return {};
   }
   if (command == kMacVolumeDialogCommand) {
     if (vm_sound_ == nullptr || vm_config_ == nullptr || machine_ini_path_.empty())
@@ -4864,7 +4985,8 @@ Status MacShell::invoke_menu_command_id(std::int32_t command_id,
 bool MacShell::query_menu_command(const std::string& command,
                                   std::int32_t* id_out,
                                   bool* checked_out) const {
-  if (command == kMacVolumeDialogCommand || command == "volume_dialog_ok" ||
+  if (command == kMacFontDialogCommand || command == kMacVolumeDialogCommand ||
+      command == "volume_dialog_ok" ||
       command == "volume_dialog_cancel" || command == "screen_margin_dialog" ||
       command == "screen_margin_ok" ||
       command == "screen_margin_cancel" || command == "mouse_settings_dialog" ||

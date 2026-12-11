@@ -1,0 +1,78 @@
+{
+  "schema": "neocscp-mac-font-eligibility/1",
+  "source": "TEM-0363/coverage.json",
+  "google_fonts_commit": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+  "fonts": {
+    "atkinsonhyperlegiblenext": {
+      "sha256": "5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745",
+      "locales": []
+    },
+    "bizudgothic": {
+      "sha256": "709fcd41e3209fb765da750472f55ccdf925653e9fa7e1eb007cb65c8f749c75",
+      "locales": [
+        "en",
+        "ja",
+        "fr",
+        "es"
+      ]
+    },
+    "dotgothic16": {
+      "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1",
+      "locales": [
+        "en",
+        "ja",
+        "fr",
+        "es"
+      ]
+    },
+    "inter": {
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "locales": []
+    },
+    "notosans": {
+      "sha256": "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+      "locales": []
+    },
+    "notosansjp": {
+      "sha256": "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f",
+      "locales": [
+        "en",
+        "ja",
+        "fr",
+        "es"
+      ]
+    },
+    "notosanskr": {
+      "sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+      "locales": [
+        "en",
+        "ko",
+        "fr",
+        "es"
+      ]
+    },
+    "notosanssc": {
+      "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+      "locales": [
+        "en",
+        "ja",
+        "zh",
+        "fr",
+        "es"
+      ]
+    },
+    "notoserif": {
+      "sha256": "4d8e6761424656867019081a1a01336f3cb086982682698714054fc33f782713",
+      "locales": []
+    },
+    "zenkakugothicnew": {
+      "sha256": "b840cd07a67d89cacca44249ae49aa99ee7640eb5ce623be8d8983d6aabac801",
+      "locales": [
+        "en",
+        "ja",
+        "fr",
+        "es"
+      ]
+    }
+  }
+}

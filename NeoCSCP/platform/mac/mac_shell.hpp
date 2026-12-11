@@ -19,6 +19,7 @@
 #include "mac_screen_margin_dialog.hpp"
 #include "mac_mouse_settings_dialog.hpp"
 #include "mac_volume_dialog.hpp"
+#include "mac_font_dialog.hpp"
 #include "mac_joystick.hpp"
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
@@ -812,6 +813,9 @@ class MacShell {
   // of the assignment of the buttons of the pads of the machine.
   const MacScreenMarginDialog& screen_margin_dialog() const { return screen_margin_dialog_; }
   const MacMouseSettingsDialog& mouse_settings_dialog() const { return mouse_settings_dialog_; }
+  const MacFontDialog& font_dialog() const { return font_dialog_; }
+  Status finish_font_dialog(MacFontDialog::Result result);
+  std::uint64_t font_atlas_switches() const { return font_atlas_switches_; }
   bool volume_dialog_open() const { return volume_dialog_.is_open(); }
   const MacVolumeDialog& volume_dialog() const { return volume_dialog_; }
   const IMacVmSound* volume_dialog_sound() const { return vm_sound_; }
@@ -945,6 +949,8 @@ class MacShell {
   MacScreenMarginDialog screen_margin_dialog_;
   MacMouseSettingsDialog mouse_settings_dialog_;
   MacVolumeDialog volume_dialog_;
+  MacFontDialog font_dialog_;
+  std::uint64_t font_atlas_switches_ = 0;
   MacJoyToKeyDialog joy_to_key_dialog_;
   MacJoystickDialog joystick_dialog_;
   SleepInhibitHandler sleep_inhibit_handler_;

@@ -122,6 +122,10 @@ joystick.title2=ジョイスティック #2
 joystick.button=ボタン #{n}
 joystick.legend=[↑] [↓] 選択  [Enter] 決定  [Esc] キャンセル
 
+font.title=UI フォント
+font.empty=対応フォントなし
+font.error=設定に失敗しました。再試行してください。
+
 [menu]
 APSS Forward=APSSフォワード
 APSS Rewind=APSSリワインド
@@ -247,3 +251,4 @@ Waveform Shaper=ウェーブフォームシェイパー
 Write Printer to File=プリンタをファイルへ
 Write Protected=ライトプロテクト
 にほんご=日本語
+UI Font=UI フォント
