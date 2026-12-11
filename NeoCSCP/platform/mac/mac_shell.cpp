@@ -17,6 +17,8 @@
 #include "metal_present.hpp"
 #include "mac_toast.hpp"
 #include "mac_ui_scale.hpp"
+#include "mac_volume_ini.hpp"
+#include "mac_volume_menu.hpp"
 #include "osd_screen.hpp"
 
 #include <algorithm>
@@ -726,6 +728,7 @@ struct MacShell::GuiOverlayState {
   // TEM-0291: the in-app dialogs of the Host > Input items.
   MacScreenMarginDialog* screen_margin_dialog = nullptr;
   MacMouseSettingsDialog* mouse_settings_dialog = nullptr;
+  MacVolumeDialog* volume_dialog = nullptr;
   MacJoyToKeyDialog* joy_to_key_dialog = nullptr;
   MacJoystickDialog* joystick_dialog = nullptr;
   const std::string* ui_locale = nullptr;
@@ -959,6 +962,7 @@ struct MacShell::GuiOverlayState {
     // TEM-0291: the in-app dialogs of the Host > Input items.
     const bool draw_joy_to_key = joy_to_key_dialog != nullptr && joy_to_key_dialog->is_open();
     const bool draw_mouse = mouse_settings_dialog != nullptr && mouse_settings_dialog->is_open();
+    const bool draw_volume = volume_dialog != nullptr && volume_dialog->is_open();
     const bool draw_margin = screen_margin_dialog != nullptr && screen_margin_dialog->is_open();
     const bool draw_joystick = joystick_dialog != nullptr && joystick_dialog->is_open();
     const bool draw_wizard = home_wizard != nullptr && home_wizard->is_open();
@@ -966,7 +970,7 @@ struct MacShell::GuiOverlayState {
         shell != nullptr && shell->tap_indicator().visible();
     if (screen == nullptr ||
         (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard &&
-         !draw_indicator && !draw_joy_to_key && !draw_joystick && !draw_margin && !draw_mouse)) {
+         !draw_indicator && !draw_joy_to_key && !draw_joystick && !draw_margin && !draw_mouse && !draw_volume)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -1163,7 +1167,7 @@ struct MacShell::GuiOverlayState {
                          PackedRgba8{0xFFFFFFFF}, layout.content_scale);
       }
     }
-    if (draw_joy_to_key || draw_joystick || draw_margin || draw_mouse) {
+    if (draw_joy_to_key || draw_joystick || draw_margin || draw_mouse || draw_volume) {
       // TEM-0291: the in-app dialogs of the Host > Input items.
       combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
                                    Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
@@ -1192,6 +1196,72 @@ struct MacShell::GuiOverlayState {
         if (at != std::string::npos) out.replace(at, token.size(), value);
         return out;
       };
+      if (draw_volume) {
+        const auto layout = volume_dialog->layout(viewport);
+        const auto& names = volume_dialog->names();
+        const auto& values = volume_dialog->values();
+        const int selected = volume_dialog->selected();
+        const auto fill = [&](const Rect& rect, PackedRgba8 color) {
+          combined->commands.push_back({DrawKind::FillRect, rect, {}, {},
+                                       Sampling::Nearest, color, {}});
+        };
+        fill(layout.panel, PackedRgba8{0x20283AFF});
+        border(layout.panel, idle_border);
+        const double scale = mac_dialog_content_scale(viewport);
+        const auto text = [&](const std::string& value, const Rect& box,
+                              double factor = 1.0) {
+          if (has_atlas && overlay_font != nullptr)
+            append_grid_text(*combined, *overlay_font, atlas, value, box,
+                             PackedRgba8{0xFFFFFFFF}, scale * factor);
+        };
+        if (!layout.rows.empty()) {
+          text(mac_ui_string("volume.title", locale) + "  " +
+               std::to_string(layout.rows.front().device + 1) + "-" +
+               std::to_string(layout.rows.back().device + 1) + "/" +
+               std::to_string(names.size()), layout.title);
+        }
+        for (const auto& row : layout.rows) {
+          text(names[row.device], row.name, 0.78);
+          for (int lr = 0; lr < 2; ++lr) {
+            const bool active = selected == 2 * row.device + lr;
+            const int db = lr == 0 ? values[row.device].left_db : values[row.device].right_db;
+            const Rect& track = row.tracks[lr];
+            const Rect& control = row.controls[lr];
+            fill(control, active ? selected_fill : idle_fill);
+            border(control, active ? selected_border : idle_border);
+            Rect label = control;
+            label.width = track.x - label.x;
+            text(std::string(lr == 0 ? "L " : "R ") + std::to_string(db) + " dB",
+                 label, 0.68);
+            fill(track, idle_border);
+            const int x = track.x + track.width * (db - MacVolumeDialog::kMinDb) / 40;
+            const int knob = std::max(2, layout.panel.width / 130);
+            const int kh = std::max(2, control.height / 2);
+            fill({x - knob / 2, track.y - kh / 2, knob, kh},
+                 active ? selected_border : PackedRgba8{0xFFFFFFFF});
+          }
+        }
+        const char* buttons[] = {"margin.ok", "margin.cancel", "volume.reset"};
+        for (int i = 0; i < 3; ++i) {
+          const bool active = selected == volume_dialog->slider_count() + i;
+          fill(layout.buttons[i], active ? selected_fill : idle_fill);
+          border(layout.buttons[i], active ? selected_border : idle_border);
+          text(mac_ui_string(buttons[i], locale), layout.buttons[i]);
+        }
+        if (has_atlas && overlay_font != nullptr) {
+          Rect hint = layout.footer;
+          if (!volume_dialog->error().empty()) {
+            Rect error = hint;
+            error.height = hint.height / 2;
+            text(mac_ui_string("volume.error", locale), error, 0.72);
+            hint.y += error.height;
+            hint.height -= error.height;
+          }
+          append_wrapped_grid_text(*combined, *overlay_font, atlas,
+                                   mac_ui_string("settings.legend", locale),
+                                   hint, 2, PackedRgba8{0xFFFFFFFF}, scale * 0.80);
+        }
+      }
       if (draw_margin) {
         const auto layout = MacScreenMarginDialog::layout(viewport);
         const auto fill = [&](const Rect& rect, PackedRgba8 color) {
@@ -2447,6 +2517,7 @@ Status MacShell::initialize() {
   // TEM-0291: the in-app dialogs of the Host > Input items.
   gui_overlay_->screen_margin_dialog = &screen_margin_dialog_;
   gui_overlay_->mouse_settings_dialog = &mouse_settings_dialog_;
+  gui_overlay_->volume_dialog = &volume_dialog_;
   gui_overlay_->joy_to_key_dialog = &joy_to_key_dialog_;
   gui_overlay_->joystick_dialog = &joystick_dialog_;
   gui_overlay_->ui_locale = &ui_locale_;
@@ -2983,6 +3054,22 @@ Status MacShell::finish_screen_margin_dialog(MacScreenMarginDialog::Result resul
   return status;
 }
 
+Status MacShell::finish_volume_dialog(MacVolumeDialog::Result result) {
+  if (!volume_dialog_.is_open()) return {Status::Unavailable, "Volume dialog is closed"};
+  Status status{};
+  if (result == MacVolumeDialog::Result::Cancel) volume_dialog_.close();
+  if (result == MacVolumeDialog::Result::Commit) {
+    if (vm_sound_ == nullptr || vm_config_ == nullptr)
+      return {Status::Unavailable, "Machine sound config backend unavailable"};
+    status = volume_dialog_.commit(*vm_sound_, [this](const auto& values) {
+      return mac_save_volume_ini(*vm_config_, machine_ini_path_, values);
+    });
+  }
+  if (!volume_dialog_.is_open() && menu_ != nullptr) menu_->set_visible(true);
+  mark_visual_dirty();
+  return status;
+}
+
 Status MacShell::finish_mouse_settings_dialog(MacMouseSettingsDialog::Result result) {
   if (!mouse_settings_dialog_.is_open()) return Status{Status::Unavailable, "mouse settings dialog is closed"};
   Status status{};
@@ -2998,6 +3085,9 @@ Status MacShell::finish_mouse_settings_dialog(MacMouseSettingsDialog::Result res
 }
 
 bool MacShell::handle_input_dialog_key(const MacHostKeyEvent& event) {
+  if (volume_dialog_.is_open()) {
+    (void)finish_volume_dialog(volume_dialog_.key(event)); return true;
+  }
   if (mouse_settings_dialog_.is_open()) {
     (void)finish_mouse_settings_dialog(mouse_settings_dialog_.key(event)); return true;
   }
@@ -3034,6 +3124,9 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
   if (!screen_.draw_size(&width, &height).ok()) return true;
   const Rect viewport{0, 0, static_cast<std::int32_t>(width),
                       static_cast<std::int32_t>(height)};
+  if (volume_dialog_.is_open()) {
+    (void)finish_volume_dialog(volume_dialog_.pointer(event, viewport)); return true;
+  }
   if (mouse_settings_dialog_.is_open()) {
     (void)finish_mouse_settings_dialog(mouse_settings_dialog_.pointer(event, viewport)); return true;
   }
@@ -3061,6 +3154,9 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
 }
 
 bool MacShell::handle_input_dialog_scroll(const MacScrollIntent& intent) {
+  if (volume_dialog_.is_open()) {
+    volume_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
+  }
   if (mouse_settings_dialog_.is_open()) {
     mouse_settings_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
   }
@@ -4544,6 +4640,18 @@ Status MacShell::invoke_menu_command(const std::string& command,
     // The mailbox reaches it through the same path (menu.invoke).
     return undo_config();
   }
+  if (command == kMacVolumeDialogCommand) {
+    if (vm_sound_ == nullptr || vm_config_ == nullptr || machine_ini_path_.empty())
+      return {Status::Unavailable, "Machine sound config backend unavailable"};
+    if (home_wizard_.is_open() || quit_confirmation_.is_open() ||
+        joy_to_key_dialog_.is_open() || joystick_dialog_.is_open() ||
+        screen_margin_dialog_.is_open() || mouse_settings_dialog_.is_open() ||
+        (media_ != nullptr && media_->picker_open()))
+      return {Status::Unavailable, "Another canvas dialog is open"};
+    const Status status = volume_dialog_.open(*vm_sound_);
+    if (status.ok()) mark_visual_dirty();
+    return status;
+  }
   if (command == "screen_margin_dialog") {
     if (mouse_settings_dialog_.is_open()) return Status{Status::Unavailable, "another canvas dialog is open"};
     if (menu_actions_ == nullptr) return Status{Status::Unavailable, "menu actions unavailable"};
@@ -4848,6 +4956,14 @@ void MacShell::refresh_menu_hooks() {
       [raw_media, raw_state, raw_actions, raw_vm_config, raw_shell](
           const std::string& command, bool* enabled, bool* checked,
           bool* radio, std::optional<std::string>* dynamic_label) {
+        if (raw_shell != nullptr && command == kMacVolumeDialogCommand) {
+          if (enabled != nullptr) *enabled = raw_shell->vm_config_ != nullptr &&
+              !raw_shell->machine_ini_path_.empty() && raw_shell->vm_sound_ != nullptr &&
+              !raw_shell->vm_sound_->sound_device_names().empty();
+          if (checked != nullptr) *checked = false;
+          if (radio != nullptr) *radio = false;
+          return true;
+        }
         if (raw_shell != nullptr &&
             raw_shell->query_sleep_inhibit_state(command, enabled, checked, radio)) {
           return true;

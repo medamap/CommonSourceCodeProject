@@ -18,6 +18,7 @@
 #include "mac_input_dialogs.hpp"
 #include "mac_screen_margin_dialog.hpp"
 #include "mac_mouse_settings_dialog.hpp"
+#include "mac_volume_dialog.hpp"
 #include "mac_joystick.hpp"
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
@@ -811,6 +812,8 @@ class MacShell {
   // of the assignment of the buttons of the pads of the machine.
   const MacScreenMarginDialog& screen_margin_dialog() const { return screen_margin_dialog_; }
   const MacMouseSettingsDialog& mouse_settings_dialog() const { return mouse_settings_dialog_; }
+  bool volume_dialog_open() const { return volume_dialog_.is_open(); }
+  Status finish_volume_dialog(MacVolumeDialog::Result result);
   Status finish_mouse_settings_dialog(MacMouseSettingsDialog::Result result);
   Status finish_screen_margin_dialog(MacScreenMarginDialog::Result result);
   bool joy_to_key_dialog_open() const { return joy_to_key_dialog_.is_open(); }
@@ -939,6 +942,7 @@ class MacShell {
   // TEM-0291: the in-app dialogs of the Host > Input items.
   MacScreenMarginDialog screen_margin_dialog_;
   MacMouseSettingsDialog mouse_settings_dialog_;
+  MacVolumeDialog volume_dialog_;
   MacJoyToKeyDialog joy_to_key_dialog_;
   MacJoystickDialog joystick_dialog_;
   SleepInhibitHandler sleep_inhibit_handler_;
