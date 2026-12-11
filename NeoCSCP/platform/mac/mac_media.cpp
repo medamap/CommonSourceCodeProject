@@ -577,6 +577,7 @@ void MacMediaController::sync_icons() {
 
 Status MacMediaController::request_open_for_slot(media::MediaKind kind, std::uint32_t slot,
                                                  bool focus_recent) {
+  bank_dialog_.close();
   const auto st = manager_->state(kind, slot);
   if (!st.status.ok() || !st.value.has_value()) {
     last_error_ = st.status.detail;
@@ -592,8 +593,8 @@ Status MacMediaController::request_open_for_slot(media::MediaKind kind, std::uin
   req.recent_paths = manager_->recent_items(kind, slot);
   req.slot_occupied = st.value->occupied;
   req.mounted_label = st.value->label;
-  req.banked = desc.banked;
-  req.initial_bank = st.value->bank;
+  req.banked = desc.banked && kind != media::MediaKind::Floppy;
+  req.initial_bank = req.banked ? st.value->bank : 0u;
   req.focus_recent = focus_recent;
 
   record_event(MacMediaEvent::Kind::PickerOpened, kind, slot, req.initial_bank,
@@ -625,17 +626,33 @@ Status MacMediaController::request_open_for_slot(media::MediaKind kind, std::uin
   return opened;
 }
 
-Status MacMediaController::apply_picker_outcome(const gui::MediaPickerOutcome& outcome) {
+Status MacMediaController::apply_picker_outcome(const gui::MediaPickerOutcome& input) {
+  const bool choosing_bank = bank_dialog_.is_open();
+  auto outcome = choosing_bank ? bank_dialog_.resolve(input) : input;
   switch (outcome.kind) {
     case gui::MediaPickerOutcomeKind::None:
       return Status{};
     case gui::MediaPickerOutcomeKind::SelectedFile: {
+      if (!choosing_bank) {
+        const Status prepared = bank_dialog_.prepare(outcome);
+        if (!prepared.ok()) {
+          last_error_ = prepared.detail;
+          if (picker_.is_open()) picker_.set_error_banner(prepared.detail);
+          return prepared;
+        }
+        if (bank_dialog_.is_open()) {
+          picker_.close();
+          return Status{};
+        }
+        if (outcome.media_kind == media::MediaKind::Floppy) outcome.bank = 0;
+      }
       const Status opened =
           open_media(outcome.media_kind, outcome.slot, outcome.path, outcome.bank);
       if (opened.ok()) {
+        bank_dialog_.close();
         picker_.close();
-      } else if (picker_.is_open()) {
-        picker_.set_error_banner(opened.detail);
+      } else if (picker().is_open()) {
+        picker().set_error_banner(opened.detail);
       }
       return opened;
     }
@@ -649,6 +666,7 @@ Status MacMediaController::apply_picker_outcome(const gui::MediaPickerOutcome& o
       return closed;
     }
     case gui::MediaPickerOutcomeKind::Cancelled:
+      bank_dialog_.close();
       picker_.close();
       record_event(MacMediaEvent::Kind::PickerCancelled, outcome.media_kind,
                    outcome.slot, 0u, "", "cancelled");
@@ -923,7 +941,7 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
     const MacFontAtlas* font_atlas,
     const Rect& viewport) const {
   viewport_ = viewport;
-  if (!picker_.is_open() && !create_dialog_.is_open()) {
+  if (!picker().is_open() && !create_dialog_.is_open()) {
     return {Status{}, std::nullopt};
   }
   gui::MediaPickerTextFn text_fn;
@@ -933,8 +951,8 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
     // The dimensions of the picker are derived from the viewport, so the
     // glyphs of the atlas are drawn with the same scale as the glyphs of the
     // hierarchical menu (the menu scales the same atlas with the same scale).
-    picker_.layout_for_viewport(viewport);
-    const double default_scale = picker_.glyph_scale();
+    picker().layout_for_viewport(viewport);
+    const double default_scale = picker().glyph_scale();
     text_fn = [atlas_key, font_atlas, default_scale](const std::string& text,
                                                      std::int32_t x, std::int32_t y,
                                                      PackedRgba8 tint, double glyph_scale,
@@ -968,7 +986,9 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
   }
   auto built = create_dialog_.is_open()
                    ? create_dialog_.build_draw_list(generation, viewport, text_fn)
-                   : picker_.build_draw_list(generation, viewport, text_fn);
+                   : bank_dialog_.is_open()
+                         ? bank_dialog_.build_draw_list(generation, viewport, text_fn)
+                         : picker().build_draw_list(generation, viewport, text_fn);
   if (!built.status.ok() || !built.value.has_value()) {
     return {built.status, std::nullopt};
   }
@@ -1009,7 +1029,7 @@ bool MacMediaController::pointer(const MacPointerEvent& event,
                                  const std::string& region) {
   (void)object_id;
   (void)region;
-  if (!picker_.is_open() && !create_dialog_.is_open()) return false;
+  if (!picker().is_open() && !create_dialog_.is_open()) return false;
   if (event.phase != MacPointerPhase::Down) return true;
   Rect vp = viewport_;
   if (vp.width <= 0 || vp.height <= 0) {
@@ -1023,7 +1043,7 @@ bool MacMediaController::pointer(const MacPointerEvent& event,
     (void)apply_create_outcome(create_dialog_.pointer(event, vp));
   } else {
     const gui::MediaPickerOutcome outcome =
-        picker_.click_at(event.x, event.y, vp, event.timestamp_ms, event.native_click_count);
+        picker().click_at(event.x, event.y, vp, event.timestamp_ms, event.native_click_count);
     (void)apply_picker_outcome(outcome);
   }
   return true;
@@ -1032,17 +1052,17 @@ bool MacMediaController::pointer(const MacPointerEvent& event,
 bool MacMediaController::scroll(const MacScrollIntent& intent,
                                 const std::string& object_id) {
   (void)object_id;
-  if (!picker_.is_open() && !create_dialog_.is_open()) return false;
+  if (!picker().is_open() && !create_dialog_.is_open()) return false;
   if (create_dialog_.is_open()) {
     create_dialog_.scroll(-intent.dy);
   } else {
-    picker_.scroll_lines(-intent.dy);
+    picker().scroll_lines(-intent.dy);
   }
   return true;
 }
 
 void MacMediaController::follow_selection_scroll() {
-  if (!picker_.is_open()) return;
+  if (!picker().is_open()) return;
   Rect vp = viewport_;
   if (vp.width <= 0 || vp.height <= 0) {
     vp = Rect{0, 0, 960, 640};
@@ -1050,9 +1070,9 @@ void MacMediaController::follow_selection_scroll() {
   // Lay out with the current viewport first, so the scroll offset and the
   // visible rows read below are the ones actually on screen (the layout
   // clamps the scroll offset to the scrollable range).
-  picker_.layout_for_viewport(vp);
-  const std::vector<gui::MediaPickerRow>& entries = picker_.entries();
-  const std::size_t sel = picker_.selected_index();
+  picker().layout_for_viewport(vp);
+  const std::vector<gui::MediaPickerRow>& entries = picker().entries();
+  const std::size_t sel = picker().selected_index();
   if (sel >= entries.size()) return;
   // The cancel row is pinned under the list and always visible: it never
   // needs follow scrolling.
@@ -1060,46 +1080,46 @@ void MacMediaController::follow_selection_scroll() {
   // The number of scrollable rows on screen: visible_rows() also carries
   // the pinned cancel row, so count every row except that one.
   std::int32_t visible = 0;
-  for (const auto& row : picker_.visible_rows()) {
+  for (const auto& row : picker().visible_rows()) {
     if (row.kind != gui::MediaPickerRowKind::Cancel) ++visible;
   }
   if (visible <= 0) return;
-  const std::int32_t offset = picker_.scroll_offset();
+  const std::int32_t offset = picker().scroll_offset();
   const std::int64_t target = static_cast<std::int64_t>(sel);
   if (target < offset) {
-    picker_.scroll_lines(static_cast<std::int32_t>(target - offset));
+    picker().scroll_lines(static_cast<std::int32_t>(target - offset));
   } else if (target > offset + visible - 1) {
-    picker_.scroll_lines(static_cast<std::int32_t>(target - (offset + visible - 1)));
+    picker().scroll_lines(static_cast<std::int32_t>(target - (offset + visible - 1)));
   }
 }
 
 bool MacMediaController::key(const MacHostKeyEvent& event,
                              const std::string& object_id) {
   (void)object_id;
-  if (!picker_.is_open() && !create_dialog_.is_open()) return false;
+  if (!picker().is_open() && !create_dialog_.is_open()) return false;
   if (create_dialog_.is_open()) {
     (void)apply_create_outcome(create_dialog_.key(event));
     return true;
   }
   if (event.phase != KeyPhase::Down) return true;
   if (event.native_code == kMacKeyUpArrow) {
-    picker_.move_selection(-1);
+    picker().move_selection(-1);
     follow_selection_scroll();
   } else if (event.native_code == kMacKeyDownArrow) {
-    picker_.move_selection(1);
+    picker().move_selection(1);
     follow_selection_scroll();
   } else if (event.native_code == kMacKeyReturn || event.native_code == kMacKeyEnter) {
-    (void)apply_picker_outcome(picker_.activate_selected());
+    (void)apply_picker_outcome(picker().activate_selected());
   } else if (event.native_code == kMacKeyBackSpace) {
     // BackSpace: the browser goes to the parent directory, like the
     // [..] Parent Directory row of the list.  A directory without a parent
     // changes nothing.
-    (void)picker_.go_to_parent();
+    (void)picker().go_to_parent();
   } else if (event.native_code == kMacKeyEscape) {
     gui::MediaPickerOutcome cancel;
     cancel.kind = gui::MediaPickerOutcomeKind::Cancelled;
-    cancel.media_kind = picker_.request().kind;
-    cancel.slot = picker_.request().slot;
+    cancel.media_kind = picker().request().kind;
+    cancel.slot = picker().request().slot;
     (void)apply_picker_outcome(cancel);
   }
   return true;

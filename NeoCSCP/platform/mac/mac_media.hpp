@@ -13,6 +13,7 @@
 #include "gui/media_picker.hpp"
 #include "mac_events.hpp"
 #include "mac_create_media_dialog.hpp"
+#include "mac_d88_bank_dialog.hpp"
 #include "mac_icons_wallpaper.hpp"
 #include "mac_menu_font.hpp"
 #include "neo/media.hpp"
@@ -279,9 +280,10 @@ class MacMediaController final : public IMacIconActionTarget,
   const media::MediaManager& manager() const { return *manager_; }
   media::IMediaPort* port() { return port_; }
   const media::IMediaPort* port() const { return port_; }
-  gui::MediaFilePicker& picker() { return picker_; }
-  const gui::MediaFilePicker& picker() const { return picker_; }
-  bool picker_open() const { return picker_.is_open() || create_dialog_.is_open(); }
+  gui::MediaFilePicker& picker() { return bank_dialog_.is_open() ? bank_dialog_.picker() : picker_; }
+  const gui::MediaFilePicker& picker() const { return bank_dialog_.is_open() ? bank_dialog_.picker() : picker_; }
+  bool picker_open() const { return picker().is_open() || create_dialog_.is_open(); }
+  bool bank_dialog_open() const { return bank_dialog_.is_open(); }
   bool create_dialog_open() const { return create_dialog_.is_open(); }
   MacCreateMediaDialog& create_dialog() { return create_dialog_; }
   const MacCreateMediaDialog& create_dialog() const { return create_dialog_; }
@@ -426,6 +428,7 @@ class MacMediaController final : public IMacIconActionTarget,
   MacMediaOptions::MediaMenuOpener media_menu_opener_;
   gui::MediaFilePicker picker_;
   MacCreateMediaDialog create_dialog_;
+  MacD88BankDialog bank_dialog_;
   std::string ui_locale_ = "en";
   std::uint8_t pending_blank_floppy_type_ = 0;
   std::optional<MacBlankHardDiskGeometry> pending_blank_hard_disk_;
