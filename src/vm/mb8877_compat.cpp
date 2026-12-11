@@ -196,7 +196,7 @@ void MB8877::reset()
 	}
 	
 	// Cancel all events
-	for(int i = 0; i < 9; i++) {
+	for(int i = 0; i < MAX_EVENTS; i++) {
 		register_id[i] = -1;
 	}
 	
@@ -206,10 +206,7 @@ void MB8877::reset()
 	trkreg = 0;
 	secreg = 0;
 	datareg = 0;
-	cmdtype = 0;
-	
-	// Set initial TRACK00 status since all tracks start at 0
-	status = S_TR00;
+	cmdtype = TYPE_NONE;
 	
 	// Reset state machine
 	main_state = IDLE;
@@ -269,16 +266,12 @@ void MB8877::write_io8(uint32_t addr, uint32_t data)
 		break;
 		
 	case 1:
-		// Track register
+		// Track register (updates logical register only; physical head does not move)
 #if defined(HAS_MB8866) || defined(HAS_MB8876)
 		trkreg = (~data) & 0xff;
 #else
 		trkreg = data;
 #endif
-		// If not busy, also update the physical track position for testing
-		if(!(status & S_BUSY)) {
-			fdc[drvreg].track = trkreg;
-		}
 		if((status & S_BUSY) && (fdc[drvreg].index == 0)) {
 			// Track reg is written after command starts
 			if(main_state == READ_SECTOR || main_state == WRITE_SECTOR) {
@@ -326,7 +319,7 @@ void MB8877::write_io8(uint32_t addr, uint32_t data)
 				// Write sector
 				DISK* disk_write = get_disk_safe(drvreg);
 				if(disk_write) {
-					if(fdc[drvreg].index < disk_write->sector_size.sd) {
+					if(fdc[drvreg].index < disk_write->sector_size.sd && disk_write->sector != NULL) {
 						if(!disk_write->write_protected) {
 							if(disk_write->sector[fdc[drvreg].index] != datareg) {
 								disk_write->sector[fdc[drvreg].index] = datareg;
@@ -342,30 +335,33 @@ void MB8877::write_io8(uint32_t addr, uint32_t data)
 						}
 					}
 					if((fdc[drvreg].index + 1) >= disk_write->sector_size.sd) {
-					if(cmdreg & 0x10) {
-						// Multiple sector
-						register_my_event(EVENT_MULTI1, 30);
-						register_my_event(EVENT_MULTI2, 60);
-					} else {
-						// Single sector
-						status &= ~S_BUSY;
-						main_state = IDLE;
-						set_irq(true);
+						if(sector_changed) {
+							disk_write->set_data_crc_error(false);
+						}
+						if(cmdreg & 0x10) {
+							// Multiple sector
+							register_my_event(EVENT_MULTI1, 30);
+							register_my_event(EVENT_MULTI2, 60);
+						} else {
+							// Single sector
+							status &= ~S_BUSY;
+							main_state = IDLE;
+							set_irq(true);
+						}
+						sector_changed = false;
+					} else if(status & S_DRQ) {
+						if(fdc[drvreg].index == 0) {
+							register_drq_event(fdc[drvreg].bytes_before_2nd_drq > 0 ? fdc[drvreg].bytes_before_2nd_drq : 1);
+						} else {
+							register_drq_event(1);
+						}
 					}
-					sector_changed = false;
-				} else if(status & S_DRQ) {
-					if(fdc[drvreg].index == 0) {
-						register_drq_event(fdc[drvreg].bytes_before_2nd_drq);
-					} else {
-						register_drq_event(1);
-					}
-				}
 				}
 				status &= ~S_DRQ;
 			} else if(main_state == WRITE_TRACK) {
 				// Write track implementation
 				// Process format data byte
-				uint8_t val = data;  // Add val declaration
+				uint8_t val = datareg;
 				DISK* disk_format = get_disk_safe(drvreg);
 				if(!disk_format) {
 					// No disk - abort
@@ -430,7 +426,9 @@ write_id:
 					if(fdc[drvreg].sector_found) {
 						// Sector data
 						if(fdc[drvreg].sector_index < fdc[drvreg].sector_length) {
-							// TODO: Write to sector data buffer if available
+							if(disk_format->sector != NULL && fdc[drvreg].sector_index < disk_format->sector_size.sd) {
+								disk_format->sector[fdc[drvreg].sector_index] = val;
+							}
 						}
 						fdc[drvreg].sector_index++;
 					} else if(val == 0xf8 || val == 0xfb) {
@@ -451,13 +449,13 @@ write_id:
 					fdc[drvreg].track_buffer[3] = val;
 				}
 				
-				// TODO: Write byte to track buffer if direct access available
+				// Store raw track byte
+				if(fdc[drvreg].index >= 0 && fdc[drvreg].index < TRACK_BUFFER_SIZE) {
+					disk_format->track[fdc[drvreg].index] = val;
+				}
 				
-				// Increment index after processing
-				fdc[drvreg].index++;
-				
-				// Check for track completion (after index hole)
-				if(disk_format && fdc[drvreg].index >= disk_format->get_track_size()) {
+				// Check for track completion (index is incremented on EVENT_DRQ, matching READ/WRITE_SECTOR)
+				if(disk_format && (fdc[drvreg].index + 1) >= disk_format->get_track_size()) {
 					if(fdc[drvreg].id_written && !fdc[drvreg].sector_found) {
 						// Data mark of last sector is not written
 						disk_format->set_data_mark_missing();
@@ -469,16 +467,16 @@ write_id:
 					main_state = IDLE;
 					set_irq(true);
 				} else if(status & S_DRQ) {
-					if(fdc[drvreg].index == 0) {
-						register_drq_event(fdc[drvreg].bytes_before_2nd_drq);
-					} else {
-						register_drq_event(1);
-					}
+					register_drq_event(1);
 				}
 				status &= ~S_DRQ;
 			}
-			// Clear DRQ after data written
-			set_drq(false);
+			// Cancel lost-data timer and clear DRQ after data written
+			if(!(status & S_DRQ)) {
+				cancel_my_event(EVENT_LOST);
+				set_drq(false);
+				fdc[drvreg].access = true;
+			}
 		}
 		break;
 	}
@@ -516,11 +514,13 @@ uint32_t MB8877::read_io8(uint32_t addr)
 			}
 			val = status;
 			
-			// Update TRACK00 bit based on current track
-			if(fdc[drvreg].track == 0) {
-				val |= S_TR00;
-			} else {
-				val &= ~S_TR00;
+			// Update TRACK00 bit only for Type I status (bit 2 is LOST DATA for Type II/III)
+			if(cmdtype == TYPE_I) {
+				if(fdc[drvreg].track == 0) {
+					val |= S_TR00;
+				} else {
+					val &= ~S_TR00;
+				}
 			}
 		}
 #ifdef _FDC_DEBUG_LOG
@@ -754,10 +754,8 @@ void MB8877::event_callback(int event_id, int /*err*/)
 			break;
 		}
 		seekend_clock = get_current_clock();
-		// Update track register for Type I commands
-		if(cmdtype == TYPE_I) {
-			trkreg = fdc[drvreg].track;
-		}
+		// Track register updates for RESTORE / SEEK / STEP(U=1) are already applied above;
+		// preserve trkreg when STEP/STEP IN/STEP OUT has U=0.
 #ifdef HAS_MB89311
 		if(extended_mode) {
 			if((cmdreg & 0xf4) == 0x44) {
@@ -844,9 +842,8 @@ void MB8877::event_callback(int event_id, int /*err*/)
 				// Read sector - load sector data into buffer
 				DISK* disk_data = get_disk_safe(drvreg);
 				if(disk_data) {
-					// Re-call get_sector to ensure sector data is valid
-					// This is necessary because disk->sector pointer may have changed
-					if(disk_data->get_sector(trkreg, sidereg, fdc[drvreg].sector_index)) {
+					// Re-call get_sector using physical track to ensure sector data is valid
+					if(disk_data->get_sector(fdc[drvreg].track, sidereg, fdc[drvreg].sector_index)) {
 						// Use the sector index found in search_sector()
 						
 						if(disk_data->sector != nullptr && disk_data->sector_size.sd > 0) {
@@ -873,7 +870,11 @@ void MB8877::event_callback(int event_id, int /*err*/)
 				// Register lost data timeout
 				register_lost_event(16);  // 16 bytes worth of time
 			} else if(main_state == WRITE_SECTOR) {
-				// Write sector - set DRQ for first byte
+				// Write sector - ensure sector pointer is active on physical track and set DRQ for first byte
+				DISK* disk_w = get_disk_safe(drvreg);
+				if(disk_w) {
+					disk_w->get_sector(fdc[drvreg].track, sidereg, fdc[drvreg].sector_index);
+				}
 				set_drq(true);
 				// Register lost data timeout
 				register_lost_event(8);  // 8 bytes worth of time
@@ -934,6 +935,15 @@ void MB8877::event_callback(int event_id, int /*err*/)
 	case EVENT_LOST:
 		if(status & S_BUSY) {
 			// Lost data event
+			if(main_state == WRITE_TRACK) {
+				DISK* disk_lost = get_disk_safe(drvreg);
+				if(disk_lost && !disk_lost->write_protected) {
+					if(fdc[drvreg].id_written && !fdc[drvreg].sector_found) {
+						disk_lost->set_data_mark_missing();
+					}
+					disk_lost->sync_buffer();
+				}
+			}
 			status |= S_LOST;
 			status &= ~S_BUSY;
 			main_state = IDLE;
@@ -1061,7 +1071,7 @@ void MB8877::process_cmd()
 	}
 #endif
 	
-	// Check drive ready
+	// Check drive ready (Type I and Type IV commands are accepted even when Not Ready)
 	DISK* disk_ready = get_disk_safe(drvreg);
 	if(!disk_ready || !disk_ready->inserted || !(motor_on || disk_ready->is_special_disk)) {
 #if defined(_FM7) || defined(_FM8) || defined(_FM77_VARIANTS) || defined(_FM77AV_VARIANTS)
@@ -1069,15 +1079,19 @@ void MB8877::process_cmd()
 			goto skip;
 		}
 #endif
-		if((cmdreg & 0xf0) == 0xd0) {
+		uint8_t nrdy_cmd = cmdreg & 0xf0;
+		if(nrdy_cmd == 0xd0) {
 			// Force interrupt - handle differently
 			// Don't automatically set IRQ, let cmd_forceint handle it
 			status = S_NRDY;
 			// Continue to cmd_forceint
+		} else if(nrdy_cmd <= 0x70) {
+			// Type I (RESTORE / SEEK / STEP) executes even when drive is Not Ready
+			goto skip;
 		} else {
-			// Other commands - set NOT READY and IRQ
+			// Type II/III commands - set NOT READY and IRQ
 			status = S_NRDY;
-			cmdtype = 0;
+			cmdtype = TYPE_II;
 			main_state = IDLE;
 			set_irq(true);
 			return;
@@ -1085,20 +1099,31 @@ void MB8877::process_cmd()
 	}
 skip:
 	
+	// Force Interrupt is handled directly without overwriting BUSY or prior cmdtype
+	if((cmdreg & 0xf0) == 0xd0) {
+#ifdef _FDC_DEBUG_LOG
+		this->out_debug_log(_T("FDC\tCMD=%2xh (%s) DATA=%2xh DRV=%d TRK=%3d SIDE=%d SEC=%2d\n"), cmdreg, cmdstr[cmdreg >> 4], datareg, drvreg, trkreg, sidereg, secreg);
+#endif
+		cmd_forceint();
+		return;
+	}
+	
+	// Cancel stale events from any prior command before starting a new command
+	for(int i = EVENT_SEEK; i <= EVENT_LOST; i++) {
+		cancel_my_event(i);
+	}
+	
 	// Get command type
 	uint8_t cmd = cmdreg & 0xf0;
-	if(cmd == 0x00 || cmd == 0x10 || cmd == 0x20 || cmd == 0x30) {
-		// Type I
+	if(cmd <= 0x70) {
+		// Type I: RESTORE (0x00), SEEK (0x10), STEP (0x20/0x30), STEP IN (0x40/0x50), STEP OUT (0x60/0x70)
 		cmdtype = TYPE_I;
-	} else if(cmd == 0x40 || cmd == 0x50 || cmd == 0x60 || cmd == 0x70) {
-		// Type II
-		cmdtype = TYPE_II;
 	} else if(cmd == 0x80 || cmd == 0x90 || cmd == 0xa0 || cmd == 0xb0) {
-		// Type II
+		// Type II: READ/WRITE SECTOR
 		cmdtype = TYPE_II;
 	} else if(cmd == 0xc0 || cmd == 0xe0 || cmd == 0xf0) {
-		// Type III/IV
-		cmdtype = (cmd == 0xd0) ? TYPE_IV : TYPE_III;
+		// Type III: READ ADDRESS, READ TRACK, WRITE TRACK
+		cmdtype = TYPE_III;
 	}
 	
 #ifdef _FDC_DEBUG_LOG
@@ -1512,8 +1537,8 @@ void MB8877::cmd_forceint()
 	// Force interrupt command (Type IV)
 	bool was_busy = (status & S_BUSY) != 0;
 	
-	// Cancel all pending operations
-	for(int i = 0; i < 10; i++) {  // Increased to handle new events
+	// Cancel all pending operations within register_id bounds
+	for(int i = 0; i < MAX_EVENTS; i++) {
 		cancel_my_event(i);
 	}
 	
@@ -1548,8 +1573,11 @@ void MB8877::cmd_forceint()
 	}
 	set_drq(false);
 	
-	// Force Interrupt is Type IV command, but uses Type I status format
-	cmdtype = TYPE_IV;
+	// Force Interrupt: preserve prior status format if aborting a busy command;
+	// otherwise switch to Type I status format per MB8877 specification.
+	if(!was_busy) {
+		cmdtype = TYPE_I;
+	}
 	update_head_flag(drvreg, (cmdreg & 0x08) != 0);
 	
 	// Clear any previous force interrupt monitoring
@@ -1565,26 +1593,10 @@ void MB8877::cmd_forceint()
 		return;
 	}
 	
-	// I3: Immediate interrupt
-	if(condition & 0x08) {
-		// Generate interrupt immediately
-		// Set IRQ signal and flag immediately without delay
-		cancel_my_event(EVENT_IRQ);
-		write_signals(&outputs_irq, 0xffffffff);
-		irq_active = true;
+	// I3 (0x08) Immediate interrupt / I2 (0x04) Index pulse interrupt
+	if(condition & 0x0c) {
+		set_irq(true);
 		return;
-	}
-	
-	// I2: Index pulse interrupt
-	if(condition & 0x04) {
-		// Set up index hole monitoring
-		fdc[drvreg].force_ready_mask |= 0x04;  // Mark I2 monitoring active
-		DISK* disk_index = get_disk_safe(drvreg);
-		if(disk_index && disk_index->inserted) {
-			// Schedule next index hole (full rotation)
-			double index_time = disk_index->get_usec_per_track();
-			register_my_event(EVENT_INDEX_HOLE, index_time);
-		}
 	}
 	
 	// I1/I0: Ready transition monitoring
@@ -1606,11 +1618,13 @@ void MB8877::update_fdc_status()
 		status |= FDC_ST_NOTREADY;
 	}
 	
-	// Update track 0 flag
-	if(drvreg < MAX_DRIVE && fdc[drvreg].track == 0) {
-		status |= FDC_ST_TRACK00;
-	} else {
-		status &= ~FDC_ST_TRACK00;
+	// Update track 0 flag only for Type I status
+	if(cmdtype == TYPE_I) {
+		if(drvreg < MAX_DRIVE && fdc[drvreg].track == 0) {
+			status |= FDC_ST_TRACK00;
+		} else {
+			status &= ~FDC_ST_TRACK00;
+		}
 	}
 	
 	// Update write protect flag
@@ -1677,27 +1691,15 @@ void MB8877::check_ready_transitions()
 
 void MB8877::set_irq(bool val)
 {
-	// Set IRQ signal
+	// Assert or deassert IRQ immediately to match MB8877 INTRQ behavior
+	cancel_my_event(EVENT_IRQ);
 	if(val) {
-		// For immediate interrupts in Force Interrupt command, set IRQ without delay
-		if((cmdreg & 0xf0) == 0xd0 && (cmdreg & 0x08)) {
-			// Immediate interrupt - set IRQ right away
-			cancel_my_event(EVENT_IRQ);
-			write_signals(&outputs_irq, 0xffffffff);
-			irq_active = true;
-		} else {
-			// Other cases - delay IRQ by 10 microseconds for proper timing
-			cancel_my_event(EVENT_IRQ);
-			register_my_event(EVENT_IRQ, 10);
-			irq_active = true;
-		}
+		write_signals(&outputs_irq, 0xffffffff);
+		irq_active = true;
 	} else {
-		// Clear IRQ immediately
-		cancel_my_event(EVENT_IRQ);
 		write_signals(&outputs_irq, 0);
 		irq_active = false;
 	}
-	
 }
 
 void MB8877::set_drq(bool val)
@@ -1717,6 +1719,9 @@ void MB8877::set_drq(bool val)
 // Event management
 void MB8877::cancel_my_event(int event)
 {
+	if(event < 0 || event >= MAX_EVENTS) {
+		return;
+	}
 	if(register_id[event] != -1) {
 		cancel_event(this, register_id[event]);
 		register_id[event] = -1;
@@ -1725,6 +1730,9 @@ void MB8877::cancel_my_event(int event)
 
 void MB8877::register_my_event(int event, double usec)
 {
+	if(event < 0 || event >= MAX_EVENTS) {
+		return;
+	}
 	cancel_my_event(event);
 	register_event(this, (event << 8) | cmdtype, usec, false, &register_id[event]);
 }
@@ -1832,13 +1840,12 @@ uint8_t MB8877::search_sector()
 	// Write protect check
 	if(cmdtype == TYPE_II && (cmdreg & 0x20)) {
 		if(disk_safe->write_protected) {
-			return FDC_ST_WRITEFAULT;
+			return S_WP;
 		}
 	}
 	
-	// Get track - use track register value for Type II commands
-	// This ensures Type II commands work even without prior Type I positioning
-	int track = trkreg;
+	// Read from physical head track; ID field C is compared against logical trkreg below
+	int track = fdc[drvreg].track;
 	
 	if(!disk_safe->get_track(track, sidereg)) {
 		return FDC_ST_RECNFND;
@@ -1846,6 +1853,10 @@ uint8_t MB8877::search_sector()
 	
 	// Get current position on track
 	int sector_num = disk_safe->sector_num.sd;
+	if(sector_num <= 0) {
+		disk_safe->sector_size.sd = 0;
+		return FDC_ST_RECNFND;
+	}
 	int position = get_cur_position();
 	
 	
@@ -1910,6 +1921,9 @@ uint8_t MB8877::search_sector()
 			// For write commands, position after ID field
 			fdc[drvreg].next_trans_position = disk_safe->id_position[index] + 4 + 2;
 			fdc[drvreg].bytes_before_2nd_drq = disk_safe->data_position[index] - fdc[drvreg].next_trans_position;
+			if(fdc[drvreg].bytes_before_2nd_drq < 1) {
+				fdc[drvreg].bytes_before_2nd_drq = 1;
+			}
 		} else {
 			// For read commands, position at data field
 			fdc[drvreg].next_trans_position = disk_safe->data_position[index] + 1;
@@ -1935,8 +1949,8 @@ uint8_t MB8877::search_addr()
 		return FDC_ST_RECNFND;
 	}
 	
-	// Get track - use track register for READ ADDRESS
-	int track = trkreg;
+	// Read address from physical head track and selected side (sidereg)
+	int track = fdc[drvreg].track;
 	
 	if(!disk_safe->get_track(track, sidereg)) {
 		return FDC_ST_RECNFND;
@@ -1944,6 +1958,10 @@ uint8_t MB8877::search_addr()
 	
 	// Get current position on track
 	int sector_num = disk_safe->sector_num.sd;
+	if(sector_num <= 0) {
+		disk_safe->sector_size.sd = 0;
+		return FDC_ST_RECNFND;
+	}
 	int position = get_cur_position();
 	
 	// Handle wraparound
@@ -2009,10 +2027,26 @@ void MB8877::cmd_restore()
 	
 	// Track 00?
 	if(fdc[drvreg].track == 0) {
-		// Already at track 0
+		// Already at track 0: reset track register to 0
+		trkreg = 0;
+		status_tmp = S_HLD | S_TR00;
 		status = S_BUSY | S_HLD | S_TR00;
-		// Clear busy flag quickly since we're already at track 0
-		register_my_event(EVENT_SEEKEND, 100);
+		if(cmdreg & 4) {
+			uint8_t search_result = search_track();
+			if(search_result & FDC_ST_SEEKERR) {
+				status_tmp |= S_RNF;
+			}
+			if(search_result & FDC_ST_CRCERR) {
+				status_tmp |= S_CRC;
+			}
+			double time = (status_tmp & S_RNF)
+				? get_usec_to_detect_index_hole(5, true)
+				: get_usec_to_next_trans_pos(true);
+			register_my_event(EVENT_SEEKEND, time);
+		} else {
+			// Clear busy flag quickly since we're already at track 0
+			register_my_event(EVENT_SEEKEND, 8);
+		}
 	} else {
 		// Start seeking to track 0
 		now_seek = true;
@@ -2022,19 +2056,28 @@ void MB8877::cmd_restore()
 
 void MB8877::cmd_seek()
 {
-	
 	// Set head load flag
 	if(cmdreg & 8) {
 		update_head_flag(drvreg, true);
 	}
 	
-	// Start seek
-	main_state = SEEK;
-	seektrk = datareg;
-	seekvct = true;
+	// Determine target physical track and clamp to drive limit
+	DISK* disk_safe = get_disk_safe(drvreg);
+	int max_tracks = disk_safe ? disk_safe->get_max_tracks() : 84;
+	int cur_trk = fdc[drvreg].track;
+	int target = datareg;
+	if(max_tracks > 0 && target >= max_tracks) {
+		target = max_tracks - 1;
+	}
 	
-	// SEEK command updates track register to data register
-	trkreg = datareg;
+	// Start seek and record step direction (false = IN, true = OUT)
+	main_state = SEEK;
+	seektrk = target;
+	if(seektrk > cur_trk) {
+		seekvct = false;
+	} else if(seektrk < cur_trk) {
+		seekvct = true;
+	}
 	
 	// Start seeking
 	now_seek = true;
@@ -2051,8 +2094,12 @@ void MB8877::cmd_step()
 		seektrk = (fdc[drvreg].track > 0) ? (fdc[drvreg].track - 1) : 0;
 	} else {
 		// Step IN (towards center)
+		DISK* disk_safe = get_disk_safe(drvreg);
+		int max_tracks = disk_safe ? disk_safe->get_max_tracks() : 84;
 		seektrk = fdc[drvreg].track + 1;
-		// Note: cmd_step_common() will handle max track limit
+		if(max_tracks > 0 && seektrk >= max_tracks) {
+			seektrk = max_tracks - 1;
+		}
 	}
 	cmd_step_common();
 }
@@ -2060,7 +2107,12 @@ void MB8877::cmd_step()
 void MB8877::cmd_stepin()
 {
 	// Step towards center
+	DISK* disk_safe = get_disk_safe(drvreg);
+	int max_tracks = disk_safe ? disk_safe->get_max_tracks() : 84;
 	seektrk = fdc[drvreg].track + 1;
+	if(max_tracks > 0 && seektrk >= max_tracks) {
+		seektrk = max_tracks - 1;
+	}
 	seekvct = false;  // false = IN direction (towards center)
 	cmd_step_common();
 }
@@ -2089,14 +2141,22 @@ void MB8877::cmd_step_common()
 // Helper function for DRQ event registration
 void MB8877::register_drq_event(int bytes)
 {
-	double usec = bytes * 32.0; // Mock timing: ~32 usec per byte
+	DISK* disk_safe = get_disk_safe(drvreg);
+	double usec = disk_safe ? disk_safe->get_usec_per_bytes(bytes) : (bytes * 32.0);
+	if(usec < 1.0) {
+		usec = 1.0;
+	}
 	register_my_event(EVENT_DRQ, usec);
 }
 
 // Helper function for lost data event registration  
 void MB8877::register_lost_event(int bytes)
 {
-	double usec = bytes * 32.0; // Mock timing: ~32 usec per byte
+	DISK* disk_safe = get_disk_safe(drvreg);
+	double usec = disk_safe ? disk_safe->get_usec_per_bytes(bytes) : (bytes * 32.0);
+	if(usec < 1.0) {
+		usec = 1.0;
+	}
 	register_my_event(EVENT_LOST, usec);
 }
 
@@ -2158,6 +2218,7 @@ void MB8877::cmd_writedata(bool first_sector)
 	main_state = WRITE_SECTOR;
 	status |= S_BUSY;
 	fdc[drvreg].index = 0;
+	set_drq(false);
 	
 	// Search sector
 	sector_changed = false;
@@ -2169,12 +2230,11 @@ void MB8877::cmd_writedata(bool first_sector)
 	if(status_tmp & S_RNF) {
 		// Sector not found - wait 5 index holes
 		register_my_event(EVENT_SEARCH, get_usec_to_detect_index_hole(5, false));
+	} else if(status_tmp & S_WP) {
+		// Write protect error - finish promptly without issuing DRQ
+		register_my_event(EVENT_SEARCH, 10.0);
 	} else {
-		// Sector found - set DRQ immediately for write data
-		set_drq(true);
-		// Register lost data timeout (8 bytes time)
-		register_lost_event(8);
-		// Register search complete event
+		// Sector found - DRQ and lost-data timeout will start on EVENT_SEARCH completion
 		double time;
 		if(first_sector) {
 			time = get_usec_to_start_trans(true);
@@ -2193,32 +2253,22 @@ void MB8877::cmd_readaddr()
 		update_head_flag(drvreg, true);
 	}
 	
-	// Start read address
+	// Start read address on physical track & selected side (sidereg)
 	main_state = READ_ID;
-	status_tmp = status = S_BUSY;
+	status = S_BUSY;
+	status_tmp = 0;
 	fdc[drvreg].index = 0;
+	set_drq(false);
 	
-	// Get track
-	int track = fdc[drvreg].track;
-	int side = (cmdreg & 8) ? 1 : 0;
-	
-	DISK* disk_safe = get_disk_safe(drvreg);
-	if(!disk_safe || !disk_safe->get_track(track, side)) {
-		// No disk or track
-		status &= ~S_BUSY;
-		main_state = IDLE;
-		set_irq(true);
-		return;
-	}
-	
-	// Search for next ID field
+	// Search for next ID field before computing transfer start time
 	now_search = true;
-	double time = get_usec_to_start_trans(true);
-	
-	status_tmp |= search_addr();
+	status_tmp = search_addr();
+	double time;
 	if(status_tmp & S_RNF) {
-		// No ID field found
+		// No ID field found (unformatted track or no matching density) - wait 5 revolutions
 		time = get_usec_to_detect_index_hole(5, false);
+	} else {
+		time = get_usec_to_start_trans(true);
 	}
 	register_my_event(EVENT_SEARCH, time);
 }
@@ -2418,6 +2468,16 @@ double MB8877::get_usec_to_next_trans_pos(bool delay)
 		return 50000.0;
 	}
 	
+	// When accurate rotational timing is disabled (default config), avoid full-revolution wait stalls
+	if (!disk_safe->correct_timing()) {
+		double time = disk_safe->get_usec_per_bytes(100);
+		if (delay) {
+			double delay_after_hld = (disk_safe->drive_type == DRIVE_TYPE_2HD) ? 15000.0 : 30000.0;
+			time += delay_after_hld;
+		}
+		return time;
+	}
+	
 	// Handle head load delay
 	if (delay) {
 		// DELAY_AFTER_HLD depends on drive type
@@ -2503,95 +2563,5 @@ double MB8877::get_head_load_delay()
 		return 30000.0;  // 30ms for 2DD
 	}
 }
-
-void MB8877::cmd_readdata_end()
-{
-	// Complete read sector operation
-	// This is called when a sector read has completed
-	
-	// Update status - clear busy flag
-	status &= ~S_BUSY;
-	
-	// Check for multi-sector operation
-	if(cmdreg & 0x10) {  // Multi-sector flag
-		// Increment sector register
-		secreg++;
-		
-		// Check if we need to continue reading
-		if(sector_changed) {
-			// Continue to next sector
-			cmd_readdata(false);  // false = not first sector
-			return;
-		}
-	}
-	
-	// Set completion status
-	if(status & S_RNF) {
-		// Record not found
-		status |= S_RNF;
-	} else if(status & S_CRC) {
-		// CRC error
-		status |= S_CRC;  
-	} else if(status & S_LOST) {
-		// Lost data
-		status |= S_LOST;
-	}
-	
-	// Clear DRQ
-	set_drq(false);
-	
-	// Generate interrupt
-	set_irq(true);
-	
-	// Return to idle state
-	main_state = IDLE;
-}
-
-void MB8877::cmd_writedata_end()
-{
-	// Complete write sector operation
-	// This is called when a sector write has completed
-	
-	// Update status - clear busy flag
-	status &= ~S_BUSY;
-	
-	// Check for multi-sector operation
-	if(cmdreg & 0x10) {  // Multi-sector flag
-		// Increment sector register
-		secreg++;
-		
-		// Check if we need to continue writing
-		if(sector_changed) {
-			// Continue to next sector
-			cmd_writedata(false);  // false = not first sector
-			return;
-		}
-	}
-	
-	// Set completion status
-	if(status & S_WP) {
-		// Write protect
-		status |= S_WP;
-	} else if(status & S_RNF) {
-		// Record not found
-		status |= S_RNF;
-	} else if(status & S_CRC) {
-		// CRC error
-		status |= S_CRC;
-	} else if(status & S_LOST) {
-		// Lost data
-		status |= S_LOST;
-	}
-	
-	// Clear DRQ
-	set_drq(false);
-	
-	// Generate interrupt
-	set_irq(true);
-	
-	// Return to idle state
-	main_state = IDLE;
-}
-
 
 #endif // defined(_MB8877_COMPAT)

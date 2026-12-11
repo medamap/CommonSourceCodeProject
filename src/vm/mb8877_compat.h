@@ -124,10 +124,11 @@ private:
 
 	// Command types
 	enum {
-		TYPE_I   = 0,  // Restore, Seek, Step
-		TYPE_II  = 1,  // Read/Write Sector
-		TYPE_III = 2,  // Read Address, Read/Write Track
-		TYPE_IV  = 3   // Force Interrupt
+		TYPE_I    = 0,    // Restore, Seek, Step
+		TYPE_II   = 1,    // Read/Write Sector
+		TYPE_III  = 2,    // Read Address, Read/Write Track
+		TYPE_IV   = 3,    // Force Interrupt
+		TYPE_NONE = 0xff  // No command executed since reset
 	};
 
 	// Live operation info (for sector/track operations)
@@ -244,7 +245,8 @@ private:
 	uint8_t cmdtype;
 	
 	// Event system
-	int register_id[9];  // Need 9 elements for EVENT_IRQ=8
+	static const int MAX_EVENTS = 9;
+	int register_id[MAX_EVENTS];  // Need 9 elements for EVENT_IRQ=8
 	
 	// Status flags
 	bool now_search;
@@ -306,9 +308,7 @@ private:
 	void cmd_stepout();
 	void cmd_step_common();
 	void cmd_readdata(bool first_sector);
-	void cmd_readdata_end();
 	void cmd_writedata(bool first_sector);
-	void cmd_writedata_end();
 	void cmd_readaddr();
 	void cmd_readtrack();
 	void cmd_writetrack();
