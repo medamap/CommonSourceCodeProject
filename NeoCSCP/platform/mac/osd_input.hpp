@@ -430,6 +430,8 @@ class MacInput {
   Status host_key(const MacKeyEvent& event);
   Status host_mouse(const MacMouseEvent& event);
   Status host_joystick(const MacJoystickEvent& event);
+  std::uint32_t joystick_word(const MacJoystickEvent& event) const;
+  bool set_physical_joy_to_key_word(std::uint32_t word);
   Status host_text(const neo::TextInputEvent& event);
   Status host_focus(bool focused);
 
@@ -524,6 +526,7 @@ class MacInput {
 
   std::array<std::uint8_t, 256> key_status_{};
   std::array<std::uint32_t, 4> joy_status_{};
+  std::uint32_t physical_joy_to_key_word_ = 0;
   std::array<std::int32_t, 3> mouse_buffer_{};
   std::array<bool, 256> joy_to_key_status_{};
   MouseStatus mouse_status_{};

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "mac_switch.hpp"
 #include "osd_screen.hpp"
 #include "osd_sound.hpp"
@@ -38,6 +40,7 @@ struct MacSystemIconFeatures {
   // The original uses bit 0 for the MZ-80K / MZ-1200 / MZ-700 and bit 3 for
   // the PCG-8100 of the PC-8801 (src/Android/android_main.cpp, switchPCG).
   int pcg_dipswitch_bit = -1;
+  std::size_t joystick_ports = 0;
 };
 
 // The mode of the joystick system icon (TEM-0255).
@@ -328,6 +331,10 @@ class IMacVmControl {
   //
   // The backend refuses the input when the mode of the joystick system icon
   // does not permit the pad input to reach the emulator.
+  // Physical input is independent of the TEM-0233 logical mailbox source.
+  virtual void vm_set_physical_pads(const std::array<std::uint32_t,4>&) {}
+  virtual std::uint32_t vm_effective_pad(int) const { return 0; }
+  virtual std::uint32_t vm_guest_core_pad(int) const { return 0; }
   virtual Status vm_set_joystick_input(int device, std::uint32_t status) {
     (void)device;
     (void)status;

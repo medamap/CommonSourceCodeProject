@@ -171,6 +171,7 @@ MAC_MM_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/mac_events_appkit.mm",
     "NeoCSCP/platform/mac/mac_menu_font.mm",
     "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+    "NeoCSCP/platform/mac/mac_host_pads.mm",
     "NeoCSCP/platform/mac/mac_main.mm",
 )
 
@@ -183,6 +184,7 @@ MAC_FRAMEWORKS: Sequence[str] = (
     "-framework", "CoreText",
     "-framework", "CoreGraphics",
     "-framework", "AudioToolbox",
+    "-framework", "IOKit",
 )
 
 # Universal 2 slices of the x1turbo app (TEM-0169, boss decision 2026-12-01:
@@ -443,7 +445,14 @@ def compile_machine_bare(
     frontend_flags: List[str] = frontend_compile_flags(plan)
 
 
-    log_lines: List[str] = []
+    from .mac_joypad_ports import derive_mac_joypad_ports
+    ports, port_evidence, unknown_ports = derive_mac_joypad_ports(
+        Path(__file__).resolve().parents[2], plan.core_sources, core_flags,
+    )
+    frontend_flags += [f"-DNEO_MAC_GUEST_JOYPAD_PORTS={min(ports, 4)}"]
+    log_lines: List[str] = [f"# TEM-0257 guest joypads={ports} Mac OSD capacity=4"]
+    log_lines.extend("# joypad source " + item for item in port_evidence)
+    log_lines.extend(f"# unresolved joypad source {source}: {index}" for source, index in unknown_ports)
     link_objs: List[str] = []
     used_names: Dict[str, int] = {}
 

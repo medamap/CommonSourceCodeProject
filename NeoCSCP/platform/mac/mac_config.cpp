@@ -255,6 +255,8 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         if (error != nullptr) *error = "menu_enabled is not a boolean: " + value;
         return {Status::InvalidArgument, "menu_enabled is not a boolean"};
       }
+    } else if (key == "host_pad_assignments") {
+      config->host_pad_assignments = value;
     } else if (key == "menu_font_path") {
       config->menu_font_path = value;
     } else if (key == "menu_locale") {
@@ -460,6 +462,8 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
     out << "stretch_mode = " << config.stretch_mode << "\n";
   }
   out << "menu_enabled = " << (config.menu_enabled ? "true" : "false") << "\n";
+  if (!config.host_pad_assignments.empty())
+    out << "host_pad_assignments = " << config.host_pad_assignments << "\n";
   if (!config.menu_font_path.empty()) {
     out << "menu_font_path = " << config.menu_font_path << "\n";
   }

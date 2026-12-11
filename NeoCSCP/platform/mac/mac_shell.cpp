@@ -730,6 +730,7 @@ struct MacShell::GuiOverlayState {
   MacMouseSettingsDialog* mouse_settings_dialog = nullptr;
   MacVolumeDialog* volume_dialog = nullptr;
   MacFontDialog* font_dialog = nullptr;
+  MacPadAssignmentDialog* pad_assignment_dialog = nullptr;
   MacJoyToKeyDialog* joy_to_key_dialog = nullptr;
   MacJoystickDialog* joystick_dialog = nullptr;
   const std::string* ui_locale = nullptr;
@@ -963,6 +964,7 @@ struct MacShell::GuiOverlayState {
     // TEM-0291: the in-app dialogs of the Host > Input items.
     const bool draw_joy_to_key = joy_to_key_dialog != nullptr && joy_to_key_dialog->is_open();
     const bool draw_mouse = mouse_settings_dialog != nullptr && mouse_settings_dialog->is_open();
+    const bool draw_pads = pad_assignment_dialog != nullptr && pad_assignment_dialog->is_open();
     const bool draw_font = font_dialog != nullptr && font_dialog->is_open();
     const bool draw_volume = volume_dialog != nullptr && volume_dialog->is_open();
     const bool draw_margin = screen_margin_dialog != nullptr && screen_margin_dialog->is_open();
@@ -972,7 +974,7 @@ struct MacShell::GuiOverlayState {
         shell != nullptr && shell->tap_indicator().visible();
     if (screen == nullptr ||
         (!draw_menu && !draw_picker && !draw_toast && !draw_quit && !draw_wizard &&
-         !draw_indicator && !draw_joy_to_key && !draw_joystick && !draw_margin && !draw_mouse && !draw_volume && !draw_font)) {
+         !draw_indicator && !draw_joy_to_key && !draw_joystick && !draw_margin && !draw_mouse && !draw_volume && !draw_font && !draw_pads)) {
       return Result<std::shared_ptr<const DrawList>>{Status{}, std::nullopt};
     }
     const auto metrics = screen->metrics();
@@ -1169,7 +1171,7 @@ struct MacShell::GuiOverlayState {
                          PackedRgba8{0xFFFFFFFF}, layout.content_scale);
       }
     }
-    if (draw_joy_to_key || draw_joystick || draw_margin || draw_mouse || draw_volume || draw_font) {
+    if (draw_joy_to_key || draw_joystick || draw_margin || draw_mouse || draw_volume || draw_font || draw_pads) {
       // TEM-0291: the in-app dialogs of the Host > Input items.
       combined->commands.push_back({DrawKind::FillRect, viewport, {}, {},
                                    Sampling::Nearest, PackedRgba8{0x000000A0}, {}});
@@ -1198,6 +1200,55 @@ struct MacShell::GuiOverlayState {
         if (at != std::string::npos) out.replace(at, token.size(), value);
         return out;
       };
+      if (draw_pads && shell != nullptr) {
+        const auto l = pad_assignment_dialog->layout(viewport);
+        const auto fill = [&](const Rect& rect, PackedRgba8 color) {
+          combined->commands.push_back({DrawKind::FillRect,rect,{},{},Sampling::Nearest,color,{}});
+        };
+        const auto text = [&](const std::string& value,const Rect& rect,double factor=1.) {
+          if (has_atlas && overlay_font != nullptr)
+            append_grid_text(*combined,*overlay_font,atlas,value,rect,PackedRgba8{0xFFFFFFFF},
+                             mac_dialog_content_scale(viewport)*factor);
+        };
+        if (l.panel.width > 0) {
+          fill(l.panel,PackedRgba8{0x20283AFF});
+          border(l.panel,idle_border);
+          text(mac_ui_string("pad.title",locale),l.title);
+          const auto& pads = shell->host_pads();
+          const auto& choices = pad_assignment_dialog->draft();
+          const auto routed = mac_pad_resolve(choices,pads);
+          const int focus = pad_assignment_dialog->selected();
+          for (int i=0; i<static_cast<int>(l.rows.size()); ++i) {
+            const auto& id=choices[i];
+            std::string name;
+            if (id=="auto") name=mac_ui_string("pad.auto",locale);
+            else if (id=="off") name=mac_ui_string("pad.off",locale);
+            if (id!="off") {
+              const auto found=std::find_if(pads.begin(),pads.end(),[&](const auto& pad){
+                return pad.id==routed[i];
+              });
+              if (found!=pads.end()) {
+                if (!name.empty()) name+=": ";
+                name+=found->name+" ["+found->id.substr(found->id.size()>8?found->id.size()-8:0)+"]";
+              } else if (id!="auto") name=id+" ("+mac_ui_string("pad.disconnected",locale)+")";
+            }
+            fill(l.rows[i],i==focus?selected_fill:idle_fill);
+            border(l.rows[i],i==focus?selected_border:idle_border);
+            text(mac_ui_string("pad.port",locale)+" "+std::to_string(i+1)+"   < "+name+" >",l.rows[i],0.82);
+          }
+          for (int i=0; i<2; ++i) {
+            const bool active=focus==pad_assignment_dialog->count()+i;
+            fill(l.buttons[i],active?selected_fill:idle_fill);
+            border(l.buttons[i],active?selected_border:idle_border);
+            text(mac_ui_string(i==0?"margin.ok":"margin.cancel",locale),l.buttons[i]);
+          }
+          if (has_atlas && overlay_font != nullptr)
+            append_wrapped_grid_text(*combined,*overlay_font,atlas,
+                mac_ui_string("pad.legend",locale),l.legend,2,PackedRgba8{0xFFFFFFFF},
+                mac_dialog_content_scale(viewport)*0.78);
+          if (pad_assignment_dialog->failed()) text(mac_ui_string("pad.error",locale),l.error,.8);
+        }
+      }
       if (draw_font) {
         const auto l = font_dialog->layout(viewport);
         const auto fill = [&](const Rect& rect, PackedRgba8 color) {
@@ -2307,6 +2358,7 @@ Status MacShell::initialize() {
       MacShellConfig machine_config{};
       const Status loaded = load_mac_shell_config(machine_ini_path_, &machine_config, &error);
       if (!loaded.ok()) return loaded;
+      config_.host_pad_assignments = machine_config.host_pad_assignments;
       config_.has_process_nice = machine_config.has_process_nice;
       config_.process_nice = machine_config.process_nice;
       // The window scale (TEM-0193) is a Mac setting of the machine ini too:
@@ -2563,6 +2615,7 @@ Status MacShell::initialize() {
   gui_overlay_->mouse_settings_dialog = &mouse_settings_dialog_;
   gui_overlay_->volume_dialog = &volume_dialog_;
   gui_overlay_->font_dialog = &font_dialog_;
+  gui_overlay_->pad_assignment_dialog = &pad_assignment_dialog_;
   gui_overlay_->joy_to_key_dialog = &joy_to_key_dialog_;
   gui_overlay_->joystick_dialog = &joystick_dialog_;
   gui_overlay_->ui_locale = &ui_locale_;
@@ -2659,16 +2712,22 @@ Status MacShell::initialize() {
       }
     }
   }
-  // TEM-0255: the boundary of the connection state of the joypad.  Until
-  // the detection layer of the follow-up ticket exists, the shell owns the
-  // "no connection" boundary, so the state of the icon is "no connection".
   if (!owned_joystick_connection_) {
-    owned_joystick_connection_.reset(new MacJoystickConnectionNone());
+    if (host_pad_ports() > 0) {
+      auto physical = std::make_unique<MacHostPads>();
+      physical_pads_ = physical.get();
+      owned_joystick_connection_ = std::move(physical);
+    } else {
+      owned_joystick_connection_ = std::make_unique<MacJoystickConnectionNone>();
+    }
   }
-  if (joystick_connection_ == nullptr) {
-    joystick_connection_ = owned_joystick_connection_.get();
-  }
+  if (joystick_connection_ == nullptr) joystick_connection_ = owned_joystick_connection_.get();
   joystick_connected_ = joystick_connection_->connected();
+  if (!mac_pad_assignments_parse(config_.host_pad_assignments,host_pad_ports(),&pad_assignments_))
+    pad_assignments_.assign(host_pad_ports(),"auto");
+  observed_pad_ids_.clear();
+  pad_assignment_dialog_.close();
+  host_pad_toast_.clear();
   common_ops_.reset();
   {
     auto created_ops = MacCommonOpsController::create(this);
@@ -2771,14 +2830,12 @@ Status MacShell::step() {
   // waited long enough commits here (the config menu opens or the
   // configuration is undone).
   update_tap_gestures(toast_now_ms());
+  poll_joystick_connection();
   if (dialog_paused()) return stepper_->service_control();
   // Sync live media mounted/loading states before stepping and presenting.
   if (media_ != nullptr) {
     media_->sync_icons();
   }
-  // TEM-0255: the connection state of the joypad is read every frame, so a
-  // change of the state is reported and the color of the icon follows.
-  poll_joystick_connection();
   // The step of the stepper is the whole main loop of one frame: the VM is
   // driven, the frame boundary is crossed, the speed control decides whether
   // the frame is presented, and the control plane is served.
@@ -2802,13 +2859,11 @@ Status MacShell::tick() {
   // TEM-0231: the clock of the tap gestures (the mailbox run of the app
   // ticks the shell, not the stepper).
   update_tap_gestures(toast_now_ms());
+  poll_joystick_connection();
   if (dialog_paused()) return stepper_->service_control();
   if (media_ != nullptr) {
     media_->sync_icons();
   }
-  // TEM-0255: the connection state of the joypad is read every frame, so a
-  // change of the state is reported and the color of the icon follows.
-  poll_joystick_connection();
   const std::uint64_t frames_before = stepper_->frame_count();
   const Status status = stepper_->tick();
   if (!status.ok()) {
@@ -3179,6 +3234,9 @@ Status MacShell::finish_mouse_settings_dialog(MacMouseSettingsDialog::Result res
 }
 
 bool MacShell::handle_input_dialog_key(const MacHostKeyEvent& event) {
+  if (pad_assignment_dialog_.is_open()) {
+    (void)finish_pad_assignment_dialog(pad_assignment_dialog_.key(event,host_pads())); return true;
+  }
   if (font_dialog_.is_open()) {
     (void)finish_font_dialog(font_dialog_.key(event)); return true;
   }
@@ -3221,6 +3279,10 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
   if (!screen_.draw_size(&width, &height).ok()) return true;
   const Rect viewport{0, 0, static_cast<std::int32_t>(width),
                       static_cast<std::int32_t>(height)};
+  if (pad_assignment_dialog_.is_open()) {
+    (void)finish_pad_assignment_dialog(pad_assignment_dialog_.pointer(event,viewport,host_pads()));
+    return true;
+  }
   if (font_dialog_.is_open()) {
     (void)finish_font_dialog(font_dialog_.pointer(event, viewport)); return true;
   }
@@ -3254,6 +3316,7 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
 }
 
 bool MacShell::handle_input_dialog_scroll(const MacScrollIntent& intent) {
+  if (pad_assignment_dialog_.is_open()) return true;
   if (font_dialog_.is_open()) {
     font_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
   }
@@ -4077,6 +4140,10 @@ Status MacShell::undo_config() {
   const Status loaded = load_mac_shell_config(path, &reloaded, &error);
   if (!loaded.ok()) return loaded;
   if (!reloaded.machine.empty()) config_ = reloaded;
+  config_.host_pad_assignments = reloaded.host_pad_assignments;
+  if (!mac_pad_assignments_parse(config_.host_pad_assignments,host_pad_ports(),&pad_assignments_))
+    pad_assignments_.assign(host_pad_ports(),"auto");
+  refresh_host_pad_input();
 
   // The configuration of the menu is read again too, so the items of the
   // menu show the state of the restored configuration.
@@ -4445,22 +4512,136 @@ void MacShell::refresh_joystick_icon() {
 
 // The connection state of the joypad is read through the boundary, so the
 // detection layer of the follow-up ticket only has to replace the boundary.
+std::size_t MacShell::host_pad_ports() const {
+  return vm_ == nullptr ? 0 : std::min(vm_->system_icon_features().joystick_ports,kMacHostPadLimit);
+}
+
+const std::vector<MacHostPad>& MacShell::host_pads() const {
+  static const std::vector<MacHostPad> empty;
+  return physical_pads_ && joystick_connection_ == physical_pads_ ? physical_pads_->pads() : empty;
+}
+
+std::string MacShell::host_pad_assignments() const {
+  return mac_pad_assignments_text(pad_assignments_);
+}
+
+std::string MacShell::host_pad_resolved() const {
+  auto resolved = mac_pad_resolve(pad_assignments_,host_pads());
+  for (auto& id : resolved) if (id.empty()) id = "off";
+  return mac_pad_assignments_text(resolved);
+}
+
+std::string MacShell::host_pad_words(bool guest_core) const {
+  std::vector<std::string> words;
+  for (std::size_t i=0;i<host_pad_ports();++i)
+    words.push_back(std::to_string(!vm_control_ ? 0 : guest_core ?
+        vm_control_->vm_guest_core_pad(static_cast<int>(i)) :
+        vm_control_->vm_effective_pad(static_cast<int>(i))));
+  return mac_pad_assignments_text(words);
+}
+
+void MacShell::refresh_host_pad_input() {
+  if (!physical_pads_ || !control_ || !control_->input() || !vm_control_) return;
+  auto* input=control_->input();
+  std::array<std::uint32_t,4> words{};
+  if (joystick_mode_ == MacJoystickMode::Permitted && !pad_assignment_dialog_.is_open() &&
+      !dialog_paused()) {
+    const auto& pads=host_pads();
+    const auto resolved=mac_pad_resolve(pad_assignments_,pads);
+    for (std::size_t i=0;i<resolved.size();++i) {
+      const auto found=std::find_if(pads.begin(),pads.end(),[&](const auto& pad){
+        return pad.id==resolved[i];
+      });
+      if (found!=pads.end()) words[i]=input->joystick_word(found->event);
+    }
+  }
+  vm_control_->vm_set_physical_pads(words);
+  if (input->set_physical_joy_to_key_word(words[0])) (void)input->update_input();
+}
+
+Status MacShell::set_host_pad_assignments(const std::string& value) {
+  std::vector<std::string> parsed;
+  if (!host_pad_ports() || !physical_pads_ || machine_ini_path_.empty())
+    return {Status::Unavailable,"No assignable guest controller ports"};
+  if (!mac_pad_assignments_parse(value,host_pad_ports(),&parsed))
+    return {Status::InvalidArgument,"Expected one auto, off or unique device ID per guest port"};
+  if (parsed==pad_assignments_ && config_.host_pad_assignments==value) return {};
+  MacShellConfig for_machine = config_;
+  if (machine_ini_path_ != options_.config_path) {
+    for_machine=MacShellConfig{};
+    const auto loaded=load_mac_shell_config(machine_ini_path_,&for_machine,nullptr);
+    if (!loaded.ok()) return loaded;
+  }
+  for_machine.host_pad_assignments=value;
+  const auto saved=save_mac_shell_config(machine_ini_path_,for_machine,nullptr);
+  if (!saved.ok()) return saved;
+  pad_assignments_ = std::move(parsed);
+  config_.host_pad_assignments = value;
+  refresh_host_pad_input();
+  mark_visual_dirty();
+  return {};
+}
+
+Status MacShell::set_host_pad_fixture(const std::string& value) {
+  if (!physical_pads_ || joystick_connection_ != physical_pads_)
+    return {Status::Unsupported,"Host pad fixture is unavailable"};
+  const auto status=physical_pads_->set_fixture(value=="off" ? "" : value);
+  if (status.ok()) poll_joystick_connection();
+  return status;
+}
+
+Status MacShell::finish_pad_assignment_dialog(MacPadAssignmentDialog::Result result) {
+  if (!pad_assignment_dialog_.is_open()) return {Status::Unavailable,"Host pad dialog is closed"};
+  if (result==MacPadAssignmentDialog::Result::Commit) {
+    const auto saved=set_host_pad_assignments(mac_pad_assignments_text(pad_assignment_dialog_.draft()));
+    if (!saved.ok()) {
+      pad_assignment_dialog_.fail();
+      mark_visual_dirty();
+      return saved;
+    }
+  }
+  if (result!=MacPadAssignmentDialog::Result::None) {
+    pad_assignment_dialog_.close();
+    if (menu_ != nullptr) menu_->set_visible(true);
+    refresh_host_pad_input();
+  }
+  mark_visual_dirty();
+  return {};
+}
+
 void MacShell::poll_joystick_connection() {
   if (joystick_connection_ == nullptr) return;
+  const bool physical = physical_pads_ && joystick_connection_ == physical_pads_;
+  if (physical) physical_pads_->poll();
   const bool connected = joystick_connection_->connected();
-  if (connected == joystick_connected_) return;
-  joystick_connected_ = connected;
-  // The mode does not change with the connection state, only the color does.
-  refresh_joystick_icon();
-  std::string toast_text = mac_ui_string("toast.joystick.connection", ui_locale());
-  const std::string state_token = "{state}";
-  if (const std::size_t at = toast_text.find(state_token);
-      at != std::string::npos) {
-    const std::string state_id = std::string("joystick.state.") +
-                                 (connected ? "connected" : "disconnected") + "." +
-                                 (ui_locale() == "ja" ? "ja" : "en");
-    toast_text.replace(at, state_token.size(), mac_ui_string(state_id, ui_locale()));
+  std::vector<std::string> ids;
+  if (physical) for (const auto& pad : host_pads()) ids.push_back(pad.id);
+  const bool changed_devices = physical && ids != observed_pad_ids_;
+  bool attachment = connected;
+  if (changed_devices) {
+    attachment = std::any_of(ids.begin(),ids.end(),[&](const auto& id){
+      return std::find(observed_pad_ids_.begin(),observed_pad_ids_.end(),id)==observed_pad_ids_.end();
+    });
+    observed_pad_ids_=std::move(ids);
   }
+  refresh_host_pad_input();
+  const bool still_connected = connected && joystick_connected_;
+  if (connected == joystick_connected_ && !changed_devices) return;
+  joystick_connected_ = connected;
+  refresh_joystick_icon();
+  std::string toast_text = mac_ui_string(still_connected ?
+      (attachment ? "pad.attached" : "pad.detached") : "toast.joystick.connection",ui_locale());
+  const auto count_at=toast_text.find("{count}");
+  if (count_at!=std::string::npos)
+    toast_text.replace(count_at,7,std::to_string(observed_pad_ids_.size()));
+  const std::string state_token = "{state}";
+  if (const std::size_t at = toast_text.find(state_token); at != std::string::npos) {
+    const std::string state_id = std::string("joystick.state.") +
+                                  (attachment ? "connected" : "disconnected") + "." +
+                                  (ui_locale() == "ja" ? "ja" : "en");
+    toast_text.replace(at,state_token.size(),mac_ui_string(state_id,ui_locale()));
+  }
+  host_pad_toast_ = toast_text;
   show_toast(toast_text);
 }
 
@@ -4485,6 +4666,7 @@ Status MacShell::rotate_joystick_mode() {
     if (!applied.ok()) return applied;
   }
   joystick_mode_ = next;
+  refresh_host_pad_input();
   refresh_joystick_icon();
   std::string toast_text = mac_ui_string("toast.joystick.mode", ui_locale());
   const std::string mode_token = "{mode}";
@@ -4523,6 +4705,7 @@ Status MacShell::set_joystick_mode(MacJoystickMode mode) {
     if (!applied.ok()) return applied;
   }
   joystick_mode_ = mode;
+  refresh_host_pad_input();
   refresh_joystick_icon();
   return Status{};
 }
@@ -4702,6 +4885,8 @@ bool MacShell::open_media_menu(media::MediaKind kind, std::uint32_t slot) {
 
 Status MacShell::invoke_menu_command(const std::string& command,
                                      bool* config_changed_out) {
+  if (pad_assignment_dialog_.is_open() && command != kMacHostPadCommand)
+    return {Status::Unavailable, "Host pad assignment is open"};
   if (font_dialog_.is_open() && command != kMacFontDialogCommand)
     return {Status::Unavailable, "Font dialog is open"};
   if (config_changed_out != nullptr) *config_changed_out = false;
@@ -4739,6 +4924,21 @@ Status MacShell::invoke_menu_command(const std::string& command,
     // so it is handled here and not by the engine of the menu actions.
     // The mailbox reaches it through the same path (menu.invoke).
     return undo_config();
+  }
+  if (command == kMacHostPadCommand) {
+    if (!host_pad_ports() || !physical_pads_ || !menu_ || machine_ini_path_.empty())
+      return {Status::Unavailable,"No assignable guest controller ports"};
+    if (pad_assignment_dialog_.is_open()) return {};
+    if (home_wizard_.is_open() || quit_confirmation_.is_open() || volume_dialog_.is_open() ||
+        joy_to_key_dialog_.is_open() || joystick_dialog_.is_open() ||
+        screen_margin_dialog_.is_open() || mouse_settings_dialog_.is_open() ||
+        (media_ != nullptr && media_->picker_open()))
+      return {Status::Unavailable,"Another canvas dialog is open"};
+    pad_assignment_dialog_.open(pad_assignments_);
+    refresh_host_pad_input();
+    menu_->set_visible(false);
+    mark_visual_dirty();
+    return {};
   }
   if (command == kMacFontDialogCommand) {
     if (font_dialog_.is_open()) return {};
@@ -4985,7 +5185,7 @@ Status MacShell::invoke_menu_command_id(std::int32_t command_id,
 bool MacShell::query_menu_command(const std::string& command,
                                   std::int32_t* id_out,
                                   bool* checked_out) const {
-  if (command == kMacFontDialogCommand || command == kMacVolumeDialogCommand ||
+  if (command == kMacHostPadCommand || command == kMacFontDialogCommand || command == kMacVolumeDialogCommand ||
       command == "volume_dialog_ok" ||
       command == "volume_dialog_cancel" || command == "screen_margin_dialog" ||
       command == "screen_margin_ok" ||
@@ -5096,6 +5296,12 @@ void MacShell::refresh_menu_hooks() {
       [raw_media, raw_state, raw_actions, raw_vm_config, raw_shell](
           const std::string& command, bool* enabled, bool* checked,
           bool* radio, std::optional<std::string>* dynamic_label) {
+        if (raw_shell != nullptr && command == kMacHostPadCommand) {
+          if (enabled != nullptr) *enabled = raw_shell->host_pad_ports() > 0;
+          if (checked != nullptr) *checked = false;
+          if (radio != nullptr) *radio = false;
+          return true;
+        }
         if (raw_shell != nullptr && command == kMacVolumeDialogCommand) {
           if (enabled != nullptr) *enabled = raw_shell->vm_config_ != nullptr &&
               !raw_shell->machine_ini_path_.empty() && raw_shell->vm_sound_ != nullptr &&
@@ -5274,7 +5480,8 @@ void MacShell::bind_presented_screenshot_reader() {
         // read when the GUI shows something the frame of the machine does
         // not carry (a dialog, the toast, the counter indicator of the tap
         // gestures).
-        if (quit_confirmation_.is_open() || home_wizard_.is_open()) return true;
+        if (quit_confirmation_.is_open() || home_wizard_.is_open() ||
+            pad_assignment_dialog_.is_open()) return true;
         // TEM-0291: the dialogs of the Host > Input items are drawn through
         // the atlas of the font too, so the presented frame is the frame to
         // read when they are open.

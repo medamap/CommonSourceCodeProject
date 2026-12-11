@@ -2,6 +2,7 @@
 #include "mac_mouse_settings_menu.hpp"
 #include "mac_volume_menu.hpp"
 #include "mac_font_dialog.hpp"
+#include "mac_host_pads.hpp"
 // The menu of the Mac version.
 //
 // The model of the menu is built by the builder of the GUI
@@ -172,6 +173,15 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   mac_project_screen_margin_menu(nodes);
   mac_project_mouse_settings_menu(nodes);
   mac_project_volume_menu(nodes);
+  const auto input = std::find_if(nodes.begin(),nodes.end(),[&](const auto& n) {
+    return n.label=="Input" && n.kind==MacMenuNodeKind::Popup && n.parent>=0 &&
+           static_cast<std::size_t>(n.parent)<nodes.size() && nodes[n.parent].label=="Host";
+  });
+  if (input!=nodes.end()) {
+    const int parent=static_cast<int>(input-nodes.begin());
+    nodes.push_back({"mac-menu-node:host-pad-assignment","Host Gamepads",
+                     MacMenuNodeKind::Command,kMacHostPadCommand,parent,99,true});
+  }
   // Keep the generated tree and the existing English/Japanese nodes intact.
   const auto language = std::find_if(nodes.begin(), nodes.end(), [](const auto& node) {
     return node.id == "mac-menu-node:platform-language";
@@ -469,7 +479,7 @@ bool MacMenuController::activate_item(const std::string& id) {
   const auto command = command_of(id);
   if (item_is_stateful(id) || command == "screen_margin_dialog" ||
       command == "mouse_settings_dialog" || command == kMacVolumeDialogCommand ||
-      command == kMacFontDialogCommand) return true;
+      command == kMacFontDialogCommand || command == kMacHostPadCommand) return true;
   cancel();
   return false;
 }

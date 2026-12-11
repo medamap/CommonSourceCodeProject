@@ -20,6 +20,7 @@
 #include "mac_mouse_settings_dialog.hpp"
 #include "mac_volume_dialog.hpp"
 #include "mac_font_dialog.hpp"
+#include "mac_pad_assignment_dialog.hpp"
 #include "mac_joystick.hpp"
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
@@ -542,6 +543,16 @@ class MacShell {
   // is plugged in without touching the icon logic.
   MacJoystickMode joystick_mode() const { return joystick_mode_; }
   bool joystick_connected() const { return joystick_connected_; }
+  std::size_t host_pad_ports() const;
+  const std::vector<MacHostPad>& host_pads() const;
+  std::string host_pad_assignments() const;
+  std::string host_pad_resolved() const;
+  std::string host_pad_words(bool guest_core = false) const;
+  const std::string& host_pad_toast() const { return host_pad_toast_; }
+  Status set_host_pad_assignments(const std::string& value);
+  Status set_host_pad_fixture(const std::string& value);
+  const MacPadAssignmentDialog& pad_assignment_dialog() const { return pad_assignment_dialog_; }
+  Status finish_pad_assignment_dialog(MacPadAssignmentDialog::Result result);
   // Rotates the mode of the joystick icon and reports the new mode with a
   // toast.  The mode is applied to the VM (the JoyKey mode turns the
   // keyboard input into joypad input there).
@@ -883,6 +894,7 @@ class MacShell {
   void refresh_joystick_icon();
   // Reads the connection state of the host joypad and reports a change.
   void poll_joystick_connection();
+  void refresh_host_pad_input();
 
   MacShellOptions options_;
   MacShellConfig config_{};
@@ -987,7 +999,12 @@ class MacShell {
   bool joystick_connected_ = false;
   // The boundary of the connection state.  Until the detection layer of the
   // follow-up ticket exists, the shell owns the "no connection" boundary.
-  std::unique_ptr<MacJoystickConnectionNone> owned_joystick_connection_;
+  std::unique_ptr<IMacJoystickConnection> owned_joystick_connection_;
+  MacHostPads* physical_pads_ = nullptr;
+  MacPadAssignmentDialog pad_assignment_dialog_;
+  std::vector<std::string> pad_assignments_;
+  std::vector<std::string> observed_pad_ids_;
+  std::string host_pad_toast_;
   IMacJoystickConnection* joystick_connection_ = nullptr;
 };
 

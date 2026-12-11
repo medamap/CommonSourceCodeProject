@@ -348,6 +348,7 @@ Status MacInput::initialize(const MacInputConfig& config) {
 
   key_status_.fill(0);
   joy_status_.fill(0);
+  physical_joy_to_key_word_ = 0;
   mouse_buffer_.fill(0);
   joy_to_key_status_.fill(false);
   mouse_status_ = MouseStatus{};
@@ -516,10 +517,18 @@ Status MacInput::host_joystick(const MacJoystickEvent& event) {
     return {Status::InvalidArgument, "joystick device index is out of range"};
   }
   const auto index = static_cast<std::size_t>(event.device_index);
-  if (!event.connected) {
-    joy_status_[index] = 0;
-    return {};
-  }
+  joy_status_[index] = joystick_word(event);
+  return {};
+}
+
+bool MacInput::set_physical_joy_to_key_word(std::uint32_t word) {
+  if (physical_joy_to_key_word_ == word) return false;
+  physical_joy_to_key_word_ = word;
+  return true;
+}
+
+std::uint32_t MacInput::joystick_word(const MacJoystickEvent& event) const {
+  if (!event.connected) return 0;
   const std::int32_t deadzone = joy_to_key_.deadzone;
   std::uint32_t status = 0;
   if (event.axis_y < -deadzone) status |= 0x00000001;  // up
@@ -527,8 +536,7 @@ Status MacInput::host_joystick(const MacJoystickEvent& event) {
   if (event.axis_x < -deadzone) status |= 0x00000004;  // left
   if (event.axis_x > deadzone) status |= 0x00000008;   // right
   status |= (event.buttons & 0x0f) << 4;
-  joy_status_[index] = status;
-  return {};
+  return status;
 }
 
 Status MacInput::host_text(const neo::TextInputEvent& event) { return router_->text(event); }
@@ -550,7 +558,7 @@ Status MacInput::update_input() {
 
 Status MacInput::apply_joy_to_key() {
   if (!joy_to_key_.enabled) return {};
-  const std::uint32_t status = joy_status_[0];
+  const std::uint32_t status = joy_status_[0] | physical_joy_to_key_word_;
   const bool up = (status & 0x01) != 0;
   const bool down = (status & 0x02) != 0;
   const bool left = (status & 0x04) != 0;

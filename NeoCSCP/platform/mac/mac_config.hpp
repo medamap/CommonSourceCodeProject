@@ -61,6 +61,7 @@ struct MacShellConfig {
   // is inside the bundle, so the default is relative to the resources of the
   // bundle (the app resolves a relative path there).
   std::string menu_font_path = "font/DotGothic16-Regular.ttf";
+  std::string host_pad_assignments;
   // The locale of the menu.  The locale names the character set of the font
   // atlas of the menu.
   std::string menu_locale = "en";

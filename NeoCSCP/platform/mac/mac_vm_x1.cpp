@@ -1028,7 +1028,7 @@ struct MacX1Vm::Impl {
   // device (the shape the core reads: bit 0 up, bit 1 down, bit 2 left,
   // bit 3 right, bit 4 and up the buttons).  The words are handed to the
   // core through the joy buffer of the OSD, the way a host pad does.
-  std::array<std::uint32_t, 4> joystick_input{};
+  std::array<std::uint32_t, 4> joystick_input{}, physical_pad_input{};
   // TEM-0233: the PSG of the machine, found in the device chain at creation.
   // The state of its two I/O ports is the state the guest reads.
 #if defined(NEO_MACHINE_DEVICE_AY_3_891X)
@@ -1327,6 +1327,9 @@ MacSystemIconFeatures MacX1Vm::system_icon_features() const {
   MacSystemIconFeatures features;
 #ifdef USE_JOYSTICK
   features.has_joystick = true;
+#ifdef NEO_MAC_GUEST_JOYPAD_PORTS
+  features.joystick_ports = NEO_MAC_GUEST_JOYPAD_PORTS;
+#endif
 #endif
 #ifdef USE_MOUSE
   features.has_mouse = true;
@@ -1586,7 +1589,7 @@ void MacX1Vm::refresh_joystick_status() {
         word = 0;
         break;
       case MacJoystickMode::Permitted:
-        word = impl_->joystick_input[index];
+        word = impl_->joystick_input[index] | impl_->physical_pad_input[index];
         break;
       case MacJoystickMode::JoyKey:
         // The first pad is driven by the keyboard in this mode; the other
@@ -1603,6 +1606,20 @@ void MacX1Vm::refresh_joystick_status() {
 // The word is handed to the core through the joy buffer of the OSD, the same
 // seam a host joypad uses, so the guest reads it through the PSG ports of
 // the machine.
+void MacX1Vm::vm_set_physical_pads(const std::array<std::uint32_t,4>& words) {
+  if (impl_->physical_pad_input == words) return;
+  impl_->physical_pad_input = words;
+  refresh_joystick_status();
+}
+
+std::uint32_t MacX1Vm::vm_effective_pad(int device) const {
+  return device < 0 || device >= 4 ? 0 : psg_port_joy_word(device);
+}
+
+std::uint32_t MacX1Vm::vm_guest_core_pad(int device) const {
+  return device < 0 || device >= 4 ? 0 : psg_port_core_joy_word(device);
+}
+
 Status MacX1Vm::vm_set_joystick_input(int device, std::uint32_t status) {
   if (device < 0 || device > 3) {
     return invalid("the joypad device index is out of range (0..3)");

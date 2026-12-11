@@ -163,6 +163,28 @@ const ParamSpec kParamSpecs[] = {
     // mode in which the pad input reaches the emulator.
     {"joystick_mode", "shell", ParamValueType::Int, true, false, true, 0, 2,
      "Joystick icon mode (0=not permitted, 1=permitted, 2=JoyKey)"},
+    {"host_pad_ports", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Number of guest controller ports inferred from core consumers"},
+    {"host_pad_devices", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "JSON list of connected physical controller IDs and display names"},
+    {"host_pad_assignments", "shell", ParamValueType::String, true, true, false, 0, 0,
+     "Per-port comma-separated auto/off/device identifiers, saved to machine INI"},
+    {"host_pad_resolved", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Connected device actually assigned to each port, or off"},
+    {"host_pad_words", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Effective guest OSD words in port order"},
+    {"host_pad_core_words", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Guest EMU joy buffer in port order after core mapping"},
+    {"host_pad_color", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Effective TEM-0255 joystick icon color as #RRGGBB"},
+    {"host_pad_toast", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Last host controller connection toast"},
+    {"host_pad_dialog", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Assignment dialog state: closed/open/error"},
+    {"host_pad_draft", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Uncommitted physical controller assignment"},
+    {"host_pad_fixture", "shell", ParamValueType::String, true, false, false, 0, 0,
+     "Test only: comma-separated id:x:y:buttons snapshots; off clears"},
     {"joystick_connected", "shell", ParamValueType::Bool, false, false, false, 0, 1,
      "Connection state of the host joypad (read-only)"},
     {"joystick_status", "shell", ParamValueType::Int, false, false, false, 0, 0,
@@ -710,6 +732,39 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.found = true;
       return res;
     }
+    if (key.rfind("host_pad_",0)==0) {
+      res.found=true;
+      const auto& dialog=shell_->pad_assignment_dialog();
+      if (key=="host_pad_ports") res.value=std::to_string(shell_->host_pad_ports());
+      else if (key=="host_pad_assignments") res.value=shell_->host_pad_assignments();
+      else if (key=="host_pad_resolved") res.value=shell_->host_pad_resolved();
+      else if (key=="host_pad_words") res.value=shell_->host_pad_words();
+      else if (key=="host_pad_core_words") res.value=shell_->host_pad_words(true);
+      else if (key=="host_pad_toast") res.value=shell_->host_pad_toast();
+      else if (key=="host_pad_dialog")
+        res.value=dialog.is_open() ? (dialog.failed() ? "error" : "open") : "closed";
+      else if (key=="host_pad_draft" && dialog.is_open())
+        res.value=mac_pad_assignments_text(dialog.draft());
+      else if (key=="host_pad_color") {
+        const auto c=mac_joystick_icon_color(shell_->joystick_mode(),shell_->joystick_connected());
+        char buf[16];
+        std::snprintf(buf,sizeof(buf),"#%02X%02X%02X",c.red(),c.green(),c.blue());
+        res.value=buf;
+      } else if (key=="host_pad_devices") {
+        std::ostringstream val;
+        val << '[';
+        bool first=true;
+        for (const auto& pad : shell_->host_pads()) {
+          if (!first) val << ',';
+          first=false;
+          val << "{\"id\":\"" << json_escape_text(pad.id) << "\",\"name\":\""
+              << json_escape_text(pad.name) << "\"}";
+        }
+        val << ']';
+        res.value=val.str();
+      }
+      return res;
+    }
     if (key == "joystick_connected") {
       res.value = shell_->joystick_connected() ? "1" : "0";
       res.found = true;
@@ -887,6 +942,22 @@ class MacParameterPortAdapter final : public IParameterPort {
       res.applied = true;
       res.persisted = true;
       res.value = get_parameter(key).value;
+      return res;
+    }
+
+    if (key=="host_pad_assignments" || key=="host_pad_fixture") {
+      const bool fixture=key=="host_pad_fixture";
+      if (!fixture && shell_->pad_assignment_dialog().is_open()) {
+        res.status={Status::Unavailable,"Close the assignment dialog before setting directly"};
+        return res;
+      }
+      res.status=fixture ? shell_->set_host_pad_fixture(raw_value) :
+                           shell_->set_host_pad_assignments(raw_value);
+      if (res.status.ok()) {
+        res.applied=true;
+        res.persisted=!fixture;
+        res.value=fixture ? get_parameter("host_pad_devices").value : shell_->host_pad_assignments();
+      }
       return res;
     }
 

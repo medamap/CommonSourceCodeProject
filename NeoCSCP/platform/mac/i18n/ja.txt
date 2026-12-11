@@ -126,6 +126,17 @@ font.title=UI フォント
 font.empty=対応フォントなし
 font.error=設定に失敗しました。再試行してください。
 
+pad.title=ゲームパッド割り当て
+pad.port=パッド
+pad.auto=自動
+pad.off=なし
+pad.disconnected=未接続
+pad.legend=[HTAB] 切替 [↑] [↓] 選択 [<] [>] 割当 [Enter] 決定 [Esc] キャンセル
+pad.error=保存できませんでした。
+
+pad.attached=パッド接続済み（接続数 {count}）
+pad.detached=パッド取り外し（接続数 {count}）
+
 [menu]
 APSS Forward=APSSフォワード
 APSS Rewind=APSSリワインド
@@ -252,3 +263,4 @@ Write Printer to File=プリンタをファイルへ
 Write Protected=ライトプロテクト
 にほんご=日本語
 UI Font=UI フォント
+Host Gamepads=ゲームパッド割り当て

@@ -126,4 +126,15 @@ font.title=UI Font
 font.empty=No compatible bundled font
 font.error=Could not apply font. Try again.
 
+pad.title=Host Gamepads
+pad.port=Pad
+pad.auto=Automatic
+pad.off=None
+pad.disconnected=Disconnected
+pad.legend=[HTAB] Switch [↑] [↓] Choose [<] [>] Assign [Enter] Decide [Esc] Cancel
+pad.error=Could not save. Try again.
+
+pad.attached=Gamepad connected ({count} connected)
+pad.detached=Gamepad removed ({count} connected)
+
 [menu]

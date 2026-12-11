@@ -124,6 +124,9 @@ class MacX1Vm final : public IMacVm,
   // TEM-0233: the joypad and the mouse input of the control plane, and the
   // state of the I/O ports of the PSG.
   Status vm_set_joystick_input(int device, std::uint32_t status) override;
+  void vm_set_physical_pads(const std::array<std::uint32_t,4>&) override;
+  std::uint32_t vm_effective_pad(int device) const override;
+  std::uint32_t vm_guest_core_pad(int device) const override;
   Status vm_set_mouse_input(std::int32_t dx, std::int32_t dy,
                             std::uint32_t buttons) override;
   Status vm_mouse_state(MacVmMouseState* out) const override;
