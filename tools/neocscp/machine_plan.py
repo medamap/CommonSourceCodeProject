@@ -495,9 +495,10 @@ def build_machine_plan(
     mb8877_compat: Optional[bool] = None,
 ) -> MachinePlan:
     """Derive the build plan of a machine from the vcxproj and src/vm."""
+    # Default to compat; NEOCSCP_MB8877_COMPAT=0 restores the original FDC.
     if mb8877_compat is None:
         mb8877_compat = (
-            os.environ.get("NEOCSCP_MB8877_COMPAT", "").strip().lower()
+            os.environ.get("NEOCSCP_MB8877_COMPAT", "1").strip().lower()
             in ("1", "true", "yes", "on")
             or any(d in ("-D_MB8877_COMPAT", "-D_MB8877_COMPAT=1") for d in mac_defines)
         )
