@@ -813,6 +813,8 @@ class MacShell {
   const MacScreenMarginDialog& screen_margin_dialog() const { return screen_margin_dialog_; }
   const MacMouseSettingsDialog& mouse_settings_dialog() const { return mouse_settings_dialog_; }
   bool volume_dialog_open() const { return volume_dialog_.is_open(); }
+  const MacVolumeDialog& volume_dialog() const { return volume_dialog_; }
+  const IMacVmSound* volume_dialog_sound() const { return vm_sound_; }
   Status finish_volume_dialog(MacVolumeDialog::Result result);
   Status finish_mouse_settings_dialog(MacMouseSettingsDialog::Result result);
   Status finish_screen_margin_dialog(MacScreenMarginDialog::Result result);

@@ -4652,8 +4652,27 @@ Status MacShell::invoke_menu_command(const std::string& command,
     if (status.ok()) mark_visual_dirty();
     return status;
   }
+  if (command == "volume_dialog_ok" || command == "volume_dialog_cancel") {
+    bool changed = false;
+    const bool apply = command == "volume_dialog_ok";
+    if (apply && config_changed_out != nullptr && volume_dialog_.is_open() && vm_sound_ != nullptr) {
+      const auto& draft = volume_dialog_.values();
+      for (std::size_t i = 0; i < draft.size(); ++i) {
+        const auto current = vm_sound_->sound_device_volume(i);
+        if (current.value && (current.value->left_db != draft[i].left_db ||
+                              current.value->right_db != draft[i].right_db)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    const auto status = finish_volume_dialog(apply ? MacVolumeDialog::Result::Commit
+                                                   : MacVolumeDialog::Result::Cancel);
+    if (status.ok() && config_changed_out != nullptr) *config_changed_out = changed;
+    return status;
+  }
   if (command == "screen_margin_dialog") {
-    if (mouse_settings_dialog_.is_open()) return Status{Status::Unavailable, "another canvas dialog is open"};
+    if (volume_dialog_.is_open() || mouse_settings_dialog_.is_open()) return Status{Status::Unavailable, "another canvas dialog is open"};
     if (menu_actions_ == nullptr) return Status{Status::Unavailable, "menu actions unavailable"};
     if (home_wizard_.is_open() || quit_confirmation_.is_open() ||
         joy_to_key_dialog_.is_open() || joystick_dialog_.is_open() ||
@@ -4673,6 +4692,7 @@ Status MacShell::invoke_menu_command(const std::string& command,
     return status;
   }
   if (command == "mouse_settings_dialog") {
+    if (volume_dialog_.is_open()) return {Status::Unavailable, "another canvas dialog is open"};
     if (menu_actions_ == nullptr) return Status{Status::Unavailable, "menu actions unavailable"};
     if (home_wizard_.is_open() || quit_confirmation_.is_open() ||
         joy_to_key_dialog_.is_open() || joystick_dialog_.is_open() || screen_margin_dialog_.is_open() ||
@@ -4849,7 +4869,9 @@ Status MacShell::invoke_menu_command_id(std::int32_t command_id,
 bool MacShell::query_menu_command(const std::string& command,
                                   std::int32_t* id_out,
                                   bool* checked_out) const {
-  if (command == "screen_margin_dialog" || command == "screen_margin_ok" ||
+  if (command == kMacVolumeDialogCommand || command == "volume_dialog_ok" ||
+      command == "volume_dialog_cancel" || command == "screen_margin_dialog" ||
+      command == "screen_margin_ok" ||
       command == "screen_margin_cancel" || command == "mouse_settings_dialog" ||
       command == "mouse_settings_ok" || command == "mouse_settings_cancel") {
     if (id_out != nullptr) *id_out = 0;

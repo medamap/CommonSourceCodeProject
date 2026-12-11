@@ -32,6 +32,8 @@ using neo::mailbox::ParamReadResult;
 using neo::mailbox::ParamValueType;
 using neo::mailbox::ParamWriteResult;
 
+std::string json_escape_text(const std::string& input);
+
 struct ParamSpec {
   const char* key;
   const char* scope;
@@ -202,6 +204,18 @@ const ParamSpec kParamSpecs[] = {
      "Mouse settings focus (0..1 sliders, 2 OK, 3 Cancel)"},
     {"mouse_settings_dialog_error", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Mouse settings apply/save error"},
+    {"volume_dialog_state", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Volume dialog (open | closed)"},
+    {"volume_dialog_devices", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Open dialog sound-device names, as a JSON array in core order"},
+    {"volume_dialog_values", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Staged L0,R0,L1,R1,... dB, comma separated; empty when closed"},
+    {"volume_dialog_focus", "shell", ParamValueType::Int, false, false, false, 0, 0,
+     "Focus: -1 closed, 0..2N-1 L/R sliders, 2N OK, 2N+1 Cancel, 2N+2 Reset"},
+    {"volume_dialog_vm_values", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Current VM sound-adapter L0,R0,L1,R1,... dB, comma separated"},
+    {"volume_dialog_error", "shell", ParamValueType::String, false, false, false, 0, 0,
+     "Open volume dialog apply/save error"},
     {"screen_maximized", "shell", ParamValueType::Bool, false, false, false, 0, 1,
      "Maximized rendering inside the window (read-only)"},
     // TEM-0290: blank-disk creation dialog and overwrite warning state.
@@ -437,6 +451,52 @@ class MacParameterPortAdapter final : public IParameterPort {
           if (!res.value.empty()) res.value += ",";
           res.value += std::to_string(value);
         }
+      }
+      res.found = true; return res;
+    }
+    if (key == "volume_dialog_state" || key == "volume_dialog_devices" ||
+        key == "volume_dialog_values" || key == "volume_dialog_focus" ||
+        key == "volume_dialog_vm_values" || key == "volume_dialog_error") {
+      const auto& dialog = shell_->volume_dialog();
+      const bool open = dialog.is_open();
+      res.value = "";
+      if (key == "volume_dialog_state") res.value = open ? "open" : "closed";
+      else if (key == "volume_dialog_error") res.value = open ? dialog.error() : "";
+      else if (key == "volume_dialog_focus") res.value = std::to_string(open ? dialog.selected() : -1);
+      else if (key == "volume_dialog_devices") {
+        std::ostringstream out;
+        out << '[';
+        if (open) {
+          for (std::size_t i = 0; i < dialog.names().size(); ++i) {
+            if (i != 0) out << ',';
+            out << '"' << json_escape_text(dialog.names()[i]) << '"';
+          }
+        }
+        out << ']';
+        res.value = out.str();
+      } else {
+        std::ostringstream out;
+        const auto append = [&out](const MacSoundDeviceVolume& value) {
+          if (out.tellp() > 0) out << ',';
+          out << value.left_db << ',' << value.right_db;
+        };
+        if (key == "volume_dialog_vm_values") {
+          if (const auto* sound = shell_->volume_dialog_sound()) {
+            const auto names = sound->sound_device_names();
+            for (std::size_t i = 0; i < names.size(); ++i) {
+              const auto current = sound->sound_device_volume(i);
+              if (!current.status.ok()) { res.status = current.status; return res; }
+              if (!current.value) {
+                res.status = {Status::Unavailable, "Device volume unavailable"};
+                return res;
+              }
+              append(*current.value);
+            }
+          }
+        } else if (open) {
+          for (const auto& value : dialog.values()) append(value);
+        }
+        res.value = out.str();
       }
       res.found = true; return res;
     }

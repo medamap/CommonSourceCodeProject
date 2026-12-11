@@ -3082,6 +3082,40 @@ int main(int argc, char** argv) {
     });
     const std::string initial_json = raw_host->probe_window_content_json();
 
+    // The opt-in window probe can capture the production Volume canvas without
+    // sending desktop-wide input or changing the ordinary GUI/mailbox modes.
+    if (const char* volume_png = std::getenv("NEOCSCP_WINDOW_PROBE_VOLUME_PNG");
+        volume_png != nullptr && volume_png[0] != '\0') {
+      if (raw_shell == nullptr || !raw_host->window_visible()) return 1;
+      const auto opened = raw_shell->invoke_menu_command("volume_dialog");
+      if (!opened.ok()) {
+        std::fprintf(stderr, "Volume window probe: %s\n", opened.detail.c_str());
+        return 1;
+      }
+      const auto first_frame = raw_shell->presented_frames();
+      const auto started = std::chrono::steady_clock::now();
+      (void)raw_host->pump_events([&]() {
+        return raw_host->quit_requested() || raw_shell->presented_frames() > first_frame ||
+            std::chrono::steady_clock::now() - started >= std::chrono::seconds(5);
+      });
+      if (!raw_host->window_visible() || !raw_shell->volume_dialog_open() ||
+          raw_shell->presented_frames() <= first_frame) {
+        std::fprintf(stderr, "Volume window probe: visible=%d open=%d frames=%llu previous=%llu\n",
+                     raw_host->window_visible(), raw_shell->volume_dialog_open(),
+                     static_cast<unsigned long long>(raw_shell->presented_frames()),
+                     static_cast<unsigned long long>(first_frame));
+        return 1;
+      }
+      const auto captured = raw_shell->capture_presented_window_png(volume_png);
+      if (!captured.ok()) {
+        std::fprintf(stderr, "Volume window capture: %s\n", captured.detail.c_str());
+        return 1;
+      }
+      std::printf("Volume window probe: visible, presented, %zu devices\n",
+                  raw_shell->volume_dialog().names().size());
+      std::fflush(stdout);
+    }
+
     std::ostringstream report_oss;
     report_oss << "{\"initial\":" << initial_json;
     if (!switch_to.empty() && raw_shell != nullptr) {
