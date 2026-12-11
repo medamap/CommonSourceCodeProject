@@ -607,6 +607,48 @@ def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
             shutil.copy2(source, target)
             record["font"][name] = {"path": target.as_posix(),
                                     "sha256": sha256_file(target)}
+    candidates_source = root / "persistent" / "font" / "candidates"
+    candidates_catalog = candidates_source / "catalog.json"
+    if candidates_catalog.is_file():
+        catalog = json.loads(candidates_catalog.read_text(encoding="utf-8"))
+        if catalog["schema"] != "neocscp-mac-font-catalog/1":
+            raise ValueError("unsupported Mac font catalog")
+        candidates_target = font_target / "candidates"
+        candidates_target.mkdir(parents=True, exist_ok=True)
+        seen = set()
+        record["font_candidates"] = {}
+        for candidate in catalog["candidates"]:
+            slug = candidate["id"]
+            if (not slug or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in slug)
+                    or slug in seen):
+                raise ValueError(f"invalid or duplicate font candidate id: {slug}")
+            seen.add(slug)
+            is_default = candidate["default"]
+            relative = Path("font") if is_default else Path("font") / "candidates" / slug
+            files = {}
+            for key, digest_key in (("font_path", "sha256"), ("license_path", "license_sha256")):
+                bundle_path = Path(candidate[key])
+                if (bundle_path.parent != relative or
+                        (key == "license_path" and bundle_path.name != "OFL.txt") or
+                        (key == "font_path" and bundle_path.suffix.lower() not in (".ttf", ".otf"))):
+                    raise ValueError(f"invalid catalog file for {slug}: {bundle_path}")
+                target = resources_dir / bundle_path
+                if not is_default:
+                    source = candidates_source / slug / bundle_path.name
+                    if sha256_file(source) != candidate[digest_key]:
+                        raise ValueError(f"font asset digest mismatch: {source}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
+                digest = sha256_file(target)
+                if digest != candidate[digest_key]:
+                    raise ValueError(f"bundled font asset digest mismatch: {target}")
+                files[key] = {"path": target.as_posix(), "sha256": digest}
+            record["font_candidates"][slug] = files
+        target_catalog = candidates_target / "catalog.json"
+        shutil.copy2(candidates_catalog, target_catalog)
+        record["font_catalog"] = {"path": target_catalog.as_posix(),
+                                  "sha256": sha256_file(target_catalog)}
+
     i18n_source = root / "NeoCSCP" / "platform" / "mac" / "i18n"
     i18n_target = resources_dir / "i18n"
     i18n_target.mkdir(parents=True, exist_ok=True)
