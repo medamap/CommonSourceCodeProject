@@ -1133,11 +1133,43 @@ def _version_key(version: str) -> tuple:
     return tuple(parts)
 
 
+class CodesignError(RuntimeError):
+    """A signing failure whose diagnostics must never be summarized."""
+
+    def __init__(self, description: str, proc: subprocess.CompletedProcess):
+        self.stderr = proc.stderr
+        self.stdout = proc.stdout
+        super().__init__(
+            description + "\n" + proc.stdout.decode("utf-8", errors="surrogateescape")
+            + proc.stderr.decode("utf-8", errors="surrogateescape")
+        )
+
+
+def _check_codesign(proc: subprocess.CompletedProcess, description: str,
+                    log_path: Optional[Path]) -> None:
+    if proc.returncode == 0:
+        return
+    # Keep bytes intact, including blank lines, CRLF and trailing whitespace.
+    if log_path is not None:
+        log_path = Path(log_path)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("ab") as fp:
+            fp.write(proc.stderr)
+    if hasattr(sys.stderr, "buffer"):
+        sys.stderr.buffer.write(proc.stderr)
+        sys.stderr.buffer.flush()
+    else:
+        sys.stderr.write(proc.stderr.decode("utf-8", errors="surrogateescape"))
+        sys.stderr.flush()
+    raise CodesignError(description, proc)
+
+
 def codesign_app_bundle(
     bundle_dir: Path,
     identity: Optional[str] = None,
     entitlements: Optional[Path] = None,
     fallback_to_adhoc: bool = False,
+    log_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     """Sign a .app bundle (ad-hoc by default) and report the resulting signature.
 
@@ -1151,16 +1183,22 @@ def codesign_app_bundle(
     the certificate fails (a locked keychain, a refused key); the record
     says so.  The fallback is used for the DEFAULT certificate only: an
     identity the caller asked for explicitly must not be silently replaced.
+
+    Failed codesign stderr is appended verbatim to ``log_path`` (default:
+    the bundle parent's ``logs/codesign.log``) and emitted to stderr.
+    Successful signing keeps the existing result and produces no failure log.
     """
     if not bundle_dir.is_dir():
         raise FileNotFoundError(f"bundle not found: {bundle_dir}")
+    if log_path is None:
+        log_path = bundle_dir.parent / "logs" / "codesign.log"
     sign_id = identity or "-"
     if sign_id != "-":
         from .signing_identity import unlock_signing_keychain
 
         unlock = unlock_signing_keychain()
         if unlock.get("attempted") and not unlock.get("unlocked"):
-            record = _codesign_app_bundle(bundle_dir, "-", entitlements)
+            record = _codesign_app_bundle(bundle_dir, "-", entitlements, log_path)
             record["identity_fallback"] = {
                 "requested_identity": sign_id,
                 "note": (
@@ -1170,16 +1208,16 @@ def codesign_app_bundle(
             }
             return record
     try:
-        return _codesign_app_bundle(bundle_dir, sign_id, entitlements)
-    except RuntimeError:
+        return _codesign_app_bundle(bundle_dir, sign_id, entitlements, log_path)
+    except RuntimeError as exc:
         if not fallback_to_adhoc or sign_id == "-":
             raise
-        record = _codesign_app_bundle(bundle_dir, "-", entitlements)
+        record = _codesign_app_bundle(bundle_dir, "-", entitlements, log_path)
         record["identity_fallback"] = {
             "requested_identity": sign_id,
             "note": (
                 f"the signing with {sign_id} failed; the bundle is signed "
-                f"ad-hoc instead"
+                f"ad-hoc instead\n{exc}"
             ),
         }
         return record
@@ -1189,6 +1227,7 @@ def _codesign_app_bundle(
     bundle_dir: Path,
     sign_id: str,
     entitlements: Optional[Path] = None,
+    log_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     """Sign the bundle with ``sign_id`` (``-`` is the ad-hoc signature)."""
     bundle_dir = Path(bundle_dir)
@@ -1213,33 +1252,20 @@ def _codesign_app_bundle(
             nested = subprocess.run(
                 ["codesign", "--force", "--sign", sign_id, "--timestamp=none", str(candidate)],
                 capture_output=True,
-                text=True,
             )
-            if nested.returncode != 0:
-                raise RuntimeError(
-                    f"codesign failed for {candidate}: "
-                    f"{nested.stdout.strip()} {nested.stderr.strip()}"
-                )
+            _check_codesign(nested, f"codesign failed for {candidate}:", log_path)
             nested_signed.append(candidate.name)
     sign_args = ["codesign", "--force", "--sign", sign_id]
     if entitlements is not None:
         sign_args += ["--entitlements", str(entitlements)]
     sign_args += ["--timestamp=none", str(bundle_dir)]
-    proc = subprocess.run(sign_args, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"codesign failed for {bundle_dir}: {proc.stdout.strip()} {proc.stderr.strip()}"
-        )
+    proc = subprocess.run(sign_args, capture_output=True)
+    _check_codesign(proc, f"codesign failed for {bundle_dir}:", log_path)
     verify = subprocess.run(
         ["codesign", "--verify", "--deep", "--strict", str(bundle_dir)],
         capture_output=True,
-        text=True,
     )
-    if verify.returncode != 0:
-        raise RuntimeError(
-            f"codesign --verify failed for {bundle_dir}: "
-            f"{verify.stdout.strip()} {verify.stderr.strip()}"
-        )
+    _check_codesign(verify, f"codesign --verify failed for {bundle_dir}:", log_path)
     detail = subprocess.run(
         ["codesign", "-dv", "--verbose=2", str(bundle_dir)],
         capture_output=True,
@@ -1386,7 +1412,8 @@ def build_machine_app(
     sign_record: Optional[Dict[str, object]] = None
     if sign:
         sign_record = codesign_app_bundle(bundle_dir, identity=identity,
-                                          fallback_to_adhoc=fallback_to_adhoc)
+                                          fallback_to_adhoc=fallback_to_adhoc,
+                                          log_path=log_dir / "codesign.log")
 
     bundle_exec = bundle_dir / "Contents" / "MacOS" / exec_name
     app_exec = bundle_dir / "Contents" / "MacOS" / f"{exec_name}-real"

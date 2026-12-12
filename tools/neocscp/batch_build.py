@@ -59,7 +59,7 @@ if __package__ in (None, ""):
 
 from .canonical import Refusal
 from .machine_plan import resolve_canonical_machines
-from .mac_app_bundle import build_machine_app, sha256_file
+from .mac_app_bundle import CodesignError, build_machine_app, sha256_file
 from .platforms import artifact_stamp as platform_artifact_stamp
 from .platforms import run_stamp as platform_run_stamp
 
@@ -127,6 +127,8 @@ def format_ledger_line(record: Dict[str, object]) -> str:
     seconds = record.get("duration_seconds")
     detail = (record.get("app_path") if status == "PASS"
               else str(record.get("reason", "")).splitlines()[0][:300])
+    if status == "FAIL" and record.get("reason_type") == "CodesignError":
+        detail = str(record.get("reason", ""))
     line = f"{status}\t{machine}\t{seconds}s\t{detail}"
     # TEM-0283: the signing identity is part of the ledger line, so an
     # ad-hoc signed run is visible at a glance in ledger.txt.
@@ -162,6 +164,8 @@ ERROR_MARKERS = (
 
 def summarize_failure(exc: Exception, limit: int = 12) -> str:
     """Turn an exception into a short, readable reason for the ledger."""
+    if isinstance(exc, CodesignError):
+        return f"{type(exc).__name__}: {exc}"
     text = f"{type(exc).__name__}: {exc}"
     lines = [line.rstrip() for line in text.splitlines()]
     interesting = [line for line in lines if any(marker in line for marker in ERROR_MARKERS)]
