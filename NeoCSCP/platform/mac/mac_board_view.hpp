@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -116,7 +117,7 @@ class MacBoardViewLayer final : public IVmFrameSource, public IMacFrameProvider 
 
   // Builds the software-window-system WsObject subtree for this board via
   // neo::mac::make_board_object() using the current BoardTransform.
-  std::unique_ptr<WsObject> build_ws_object(IWsActionSink* sink) const;
+  std::unique_ptr<WsObject> build_ws_object(IWsActionSink* sink);
 
   // Composites `vm_rgba` (tightly packed RGBA8888 of size `vm_width x vm_height`)
   // into `out` over the cached static board canvas, applying only enabled
@@ -143,6 +144,21 @@ class MacBoardViewLayer final : public IVmFrameSource, public IMacFrameProvider 
   std::uint64_t frame_sequence() const override;
 
  private:
+  struct ButtonImage {
+    std::string placement;
+    int index = 0;
+    Rect control{};
+    gui::DecodedAsset image;
+  };
+  bool button_pointer(const std::string& placement,
+                      const MacPointerEvent& event, bool inside);
+  void paint_button(ByteBuffer* canvas, const ButtonImage& button, bool pressed) const;
+  std::vector<ButtonImage> buttons_;
+  ByteBuffer board_background_rgba_;
+  std::map<std::uint64_t, std::string> pointer_buttons_;
+  std::map<std::uint64_t, bool> pointer_inside_;
+  std::uint64_t visual_generation_ = 0;
+
   struct VmRegionLayer {
     std::string id;
     int region_index = 0;

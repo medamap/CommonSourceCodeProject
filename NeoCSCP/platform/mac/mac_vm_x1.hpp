@@ -72,6 +72,7 @@ class MacX1Vm final : public IMacVm,
   bool is_one_board_computer() const override;
   std::string board_variant_name() const override;
   int board_active_draw_ranges() const override;
+  Status press_board_button(int index) override;
 
   // State save/load through the core EMU::save_state / EMU::load_state
   // (FILEIO explicit serialization) without modifying core code.

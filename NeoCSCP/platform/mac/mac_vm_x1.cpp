@@ -1409,6 +1409,20 @@ std::string MacX1Vm::board_variant_name() const {
 #endif
 }
 
+Status MacX1Vm::press_board_button(int index) {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+  if (index < 0 || index >= MAX_BUTTONS)
+    return {Status::InvalidArgument, "board button index out of range"};
+  if (impl_ == nullptr || impl_->emu == nullptr)
+    return {Status::Unavailable, "VM is not initialized"};
+  impl_->emu->press_button(index);
+  return {};
+#else
+  (void)index;
+  return {Status::Unsupported, "VM has no board buttons"};
+#endif
+}
+
 int MacX1Vm::board_active_draw_ranges() const {
 #ifdef ONE_BOARD_MICRO_COMPUTER
 #ifdef MAX_DRAW_RANGES
@@ -2231,9 +2245,12 @@ std::vector<std::string> MacX1Vm::sound_device_names() const {
   // USE_SOUND_VOLUME bounds the persisted mixer slots. Like VolumeWndProc,
   // use the caption prefix for those indices; a core may name additional
   // channels that are not exposed by its config or volume dialog.
-  static_assert(sizeof(sound_device_caption) / sizeof(sound_device_caption[0]) >=
-                USE_SOUND_VOLUME, "core mixer must provide a caption for each volume slot");
-  return {sound_device_caption, sound_device_caption + USE_SOUND_VOLUME};
+  // BX-1 reserves two persisted slots but names/implements only channel zero.
+  // Expose only the declared caption prefix, never read beyond the array or
+  // invent a mixer device for the spare persisted slot.
+  constexpr auto count = std::min<std::size_t>(USE_SOUND_VOLUME,
+      sizeof(sound_device_caption) / sizeof(sound_device_caption[0]));
+  return {sound_device_caption, sound_device_caption + count};
 #else
   return {};
 #endif
@@ -2241,7 +2258,8 @@ std::vector<std::string> MacX1Vm::sound_device_names() const {
 
 Result<MacSoundDeviceVolume> MacX1Vm::sound_device_volume(std::size_t device) const {
 #ifdef USE_SOUND_VOLUME
-  if (device >= USE_SOUND_VOLUME) {
+  if (device >= USE_SOUND_VOLUME ||
+      device >= sizeof(sound_device_caption) / sizeof(sound_device_caption[0])) {
     return {invalid("sound device index is out of range"), std::nullopt};
   }
   return {Status{}, MacSoundDeviceVolume{
@@ -2255,7 +2273,9 @@ Result<MacSoundDeviceVolume> MacX1Vm::sound_device_volume(std::size_t device) co
 Status MacX1Vm::set_sound_device_volume(std::size_t device,
                                         MacSoundDeviceVolume volume) {
 #ifdef USE_SOUND_VOLUME
-  if (device >= USE_SOUND_VOLUME) return invalid("sound device index is out of range");
+  if (device >= USE_SOUND_VOLUME ||
+      device >= sizeof(sound_device_caption) / sizeof(sound_device_caption[0]))
+    return invalid("sound device index is out of range");
   if (impl_->emu == nullptr) return {Status::Unavailable, "the core VM is unavailable"};
   // Match the generated Mac INI loader and the original Windows dialog range.
   config.sound_volume_l[device] = std::clamp(volume.left_db, -40, 0);

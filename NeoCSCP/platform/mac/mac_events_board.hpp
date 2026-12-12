@@ -17,8 +17,14 @@
 #include "../../gui/board_view.hpp"
 
 #include <memory>
+#include <functional>
 
 namespace neo::mac {
+
+// Product callback uses the explicit placement identity, never the document's
+// evidence-only legacy_code_literal. `inside` is relative to the hit control.
+using BoardPointerHandler = std::function<bool(const std::string&,
+                                               const MacPointerEvent&, bool)>;
 
 // Builds the object of a board.
 //
@@ -28,6 +34,7 @@ namespace neo::mac {
 // without a layer is not an object at all.
 std::unique_ptr<WsObject> make_board_object(const neo::gui::BoardDocument& document,
                                              const neo::gui::BoardTransform& transform,
-                                             IWsActionSink* sink);
+                                             IWsActionSink* sink,
+                                             BoardPointerHandler pointer = {});
 
 }  // namespace neo::mac

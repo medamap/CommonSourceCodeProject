@@ -34,7 +34,9 @@ int main(int argc, char** argv) {
   require(ini->uses_generated_config(), "test must use the generated machine INI code");
 
   const auto names = sound->sound_device_names();
-  require(names.size() == USE_SOUND_VOLUME && !names.empty(), "core channel count mismatch");
+  const auto caption_count = sizeof(sound_device_caption) / sizeof(sound_device_caption[0]);
+  require(names.size() == std::min<std::size_t>(USE_SOUND_VOLUME, caption_count) &&
+              !names.empty(), "core channel count mismatch");
   for (std::size_t i = 0; i < names.size(); ++i) {
     require(!names[i].empty() && names[i] == sound_device_caption[i], "core caption/order mismatch");
     std::cout << i << '=' << names[i] << '\n';

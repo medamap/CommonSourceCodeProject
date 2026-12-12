@@ -19,6 +19,7 @@
 #include "mac_main.hpp"
 #include "mac_cp_base.hpp"
 #include "mac_shell.hpp"
+#include "mac_board_window_probe.hpp"
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
 #include "mac_menu_view.hpp"
@@ -1085,6 +1086,8 @@ struct MacMainHost::Impl {
   std::unique_ptr<neo::mac::WsObject> event_root;
   std::unique_ptr<neo::mac::WsObject> menu_object;
   std::unique_ptr<neo::mac::MacEventRouter> router;
+  const MacBoardViewLayer* board_event_source = nullptr;
+  Generation board_event_generation = 0;
   std::unique_ptr<neo::mac::MacAppKitEventLayer> event_layer;
 };
 
@@ -1665,7 +1668,12 @@ Status MacMainHost::initialize() {
   if (impl_->router) {
     MacEventRouter* raw_router = impl_->router.get();
     impl_->state.shell->set_ui_pointer_handler(
-        [raw_router](const MacPointerEvent& event) { return raw_router->pointer(event); });
+        [this, raw_router](const MacPointerEvent& event) {
+          // Composition may update the board transform after a resize callback.
+          // Refresh hit controls before input, using the last presented layout.
+          (void)sync_board_events();
+          return raw_router->pointer(event);
+        });
   }
   MacMainHost* raw_host = this;
   MacShell* raw_shell = impl_->state.shell.get();
@@ -2696,9 +2704,17 @@ Status MacMainHost::sync_board_events() {
     metrics.orientation = Orientation::Portrait;
     (void)board_view->update_transform(metrics, metrics.safe_rect_px);
   }
+  if (impl_->board_event_source == board_view &&
+      impl_->board_event_generation == board_view->transform_generation() &&
+      impl_->event_root->child("board") != nullptr) return Status{};
+  // A capture points into the old tree. Cancel it before replacing controls.
+  if (impl_->event_root->child("board") != nullptr && impl_->router)
+    (void)impl_->router->cancel();
   std::unique_ptr<WsObject> board_obj = board_view->build_ws_object(nullptr);
   if (!board_obj) return Status{};
   impl_->event_root->replace_child("board", std::move(board_obj));
+  impl_->board_event_source = board_view;
+  impl_->board_event_generation = board_view->transform_generation();
   return Status{};
 }
 
@@ -3083,6 +3099,14 @@ int main(int argc, char** argv) {
       raw_host->request_quit();
       return 0;
     }
+  }
+  if (const char* board_probe = std::getenv("NEOCSCP_WINDOW_PROBE_BOARD_DIR");
+      board_probe != nullptr && board_probe[0] != '\0') {
+    const auto result = neo::mac::capture_board_window_probe(**host.value, board_probe);
+    std::fprintf(stdout, "Board window probe: %s\n",
+                 result.ok() ? "PASS" : result.detail.c_str());
+    (*host.value)->request_quit();
+    return result.ok() ? 0 : 1;
   }
   if (const char* probe_env = std::getenv("NEOCSCP_WINDOW_PROBE_JSON");
       probe_env != nullptr && probe_env[0] != '\0') {

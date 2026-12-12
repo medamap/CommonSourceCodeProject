@@ -267,6 +267,11 @@ void MacBoardViewLayer::reset() {
   vm_ = nullptr;
   document_ = {};
   static_canvas_rgba_.clear();
+  board_background_rgba_.clear();
+  buttons_.clear();
+  pointer_buttons_.clear();
+  pointer_inside_.clear();
+  visual_generation_ = 0;
   diagnostics_.clear();
   static_drawn_layers_.clear();
   vm_layers_.clear();
@@ -322,6 +327,13 @@ Status MacBoardViewLayer::initialize_with_paths(const MacBoardAssetPaths& paths,
   // CRC/limit checked, and composited by the authoritative board_view engine.
   gui::BoardViewRequest request;
   request.document = document_;
+  // Windows draws the PNG at its natural size inside the vm_buttons control,
+  // not stretched to the control dimensions. Cache the background separately
+  // so a held button can be repainted without leaving the released image below.
+  for (auto& layer : request.document.layers) {
+    if (layer.asset_key.compare(0, 17, "IDI_BITMAP_BUTTON") == 0)
+      layer.enabled = false;
+  }
   request.asset_root = paths_.asset_root;
   request.document_path = paths_.document_path;
   request.surface.width_px = document_.canvas_width;
@@ -361,7 +373,40 @@ Status MacBoardViewLayer::initialize_with_paths(const MacBoardAssetPaths& paths,
     return status_err(Status::InvalidArgument, last_error_);
   }
 
-  static_canvas_rgba_ = std::move(capture.canvas);
+  for (const auto& layer : document_.layers) {
+    if (layer.asset_key.compare(0, 17, "IDI_BITMAP_BUTTON") != 0) continue;
+    if (!layer.enabled) continue;
+    if (!std::all_of(layer.asset_key.begin() + 17, layer.asset_key.end(),
+                     [](unsigned char c) { return std::isdigit(c); }) ||
+        layer.asset_key.size() == 17) {
+      return status_err(Status::InvalidArgument, "invalid board button resource index");
+    }
+    auto asset = std::find_if(document_.assets.begin(), document_.assets.end(),
+        [&](const gui::BoardAsset& a) { return a.key == layer.asset_key; });
+    if (asset == document_.assets.end())
+      return status_err(Status::InvalidArgument, "missing board button resource");
+    auto decoded = gui::decode_png_file(
+        (std::filesystem::path(paths_.asset_root) / asset->path).string());
+    if (!decoded.status.ok() || !decoded.value)
+      return decoded.status;
+    if (layer.source.x != 0 || layer.source.y != 0 ||
+        layer.source.width != static_cast<int>(decoded.value->width) ||
+        layer.source.height != static_cast<int>(decoded.value->height))
+      return status_err(Status::InvalidArgument, "board button must use its whole PNG");
+    ButtonImage button;
+    button.placement = layer.id;
+    button.index = std::stoi(layer.asset_key.substr(17));
+    button.control = layer.destination;
+    button.control.x += layer.pivot_x;
+    button.control.y += layer.pivot_y;
+    button.image = std::move(*decoded.value);
+    buttons_.push_back(std::move(button));
+  }
+
+  board_background_rgba_ = std::move(capture.canvas);
+  static_canvas_rgba_ = board_background_rgba_;
+  for (const auto& button : buttons_)
+    paint_button(&static_canvas_rgba_, button, false);
 
   // Extract dynamic VM screen-buffer regions in z order.
   std::vector<gui::BoardLayer> sorted_layers = document_.layers;
@@ -439,9 +484,61 @@ Sampling MacBoardViewLayer::select_board_sampling(const Rect& dest,
 }
 
 std::unique_ptr<WsObject> MacBoardViewLayer::build_ws_object(
-    IWsActionSink* sink) const {
+    IWsActionSink* sink) {
   if (!ready_ || !has_transform_) return nullptr;
-  return make_board_object(document_, transform_, sink);
+  return make_board_object(document_, transform_, sink,
+      [this](const std::string& placement, const MacPointerEvent& event, bool inside) {
+        return button_pointer(placement, event, inside);
+      });
+}
+
+bool MacBoardViewLayer::button_pointer(const std::string& placement,
+                                      const MacPointerEvent& event, bool inside) {
+  const auto button = std::find_if(buttons_.begin(), buttons_.end(),
+      [&](const ButtonImage& b) { return b.placement == placement; });
+  if (button == buttons_.end()) return false;
+  if (event.phase == MacPointerPhase::Down) {
+    if (!event.primary_down()) return false;
+    pointer_buttons_[event.pointer_id] = placement;
+    pointer_inside_[event.pointer_id] = inside;
+  } else {
+    const auto held = pointer_buttons_.find(event.pointer_id);
+    if (held == pointer_buttons_.end() || held->second != placement) return false;
+    if (event.phase == MacPointerPhase::Move) {
+      if (pointer_inside_[event.pointer_id] == inside) return true;
+      pointer_inside_[event.pointer_id] = inside;
+    } else {
+      pointer_buttons_.erase(held);
+      pointer_inside_.erase(event.pointer_id);
+      if (event.phase == MacPointerPhase::Up && inside && vm_ != nullptr)
+        (void)vm_->press_board_button(button->index);
+    }
+  }
+  ++visual_generation_;
+  has_composed_frame_ = false;
+  return true;
+}
+
+void MacBoardViewLayer::paint_button(ByteBuffer* canvas,
+                                     const ButtonImage& button, bool pressed) const {
+  const auto& image = button.image;
+  const Rect& c = button.control;
+  const int offset = pressed ? 2 : 1;
+  const int w = static_cast<int>(image.width) - (pressed ? 2 : 0);
+  const int h = static_cast<int>(image.height) - (pressed ? 2 : 0);
+  if (w <= 0 || h <= 0) return;
+  for (int y = 0; y < h && y + offset < c.height; ++y) {
+    const int cy = c.y + offset + y;
+    if (cy < 0 || cy >= static_cast<int>(document_.canvas_height)) continue;
+    const int sy = (2 * y + 1) * image.height / (2 * h);
+    for (int x = 0; x < w && x + offset < c.width; ++x) {
+      const int cx = c.x + offset + x;
+      if (cx < 0 || cx >= static_cast<int>(document_.canvas_width)) continue;
+      const int sx = (2 * x + 1) * image.width / (2 * w);
+      blend_premultiplied_pixel(canvas, document_.canvas_width, cx, cy,
+          &image.rgba[(static_cast<std::size_t>(sy) * image.width + sx) * 4u]);
+    }
+  }
 }
 
 Status MacBoardViewLayer::compose_canvas_rgba(const ByteBuffer& vm_rgba,
@@ -453,6 +550,25 @@ Status MacBoardViewLayer::compose_canvas_rgba(const ByteBuffer& vm_rgba,
   if (out == nullptr) return status_err(Status::InvalidArgument, "output buffer is null");
 
   *out = static_canvas_rgba_;
+  for (const auto& button : buttons_) {
+    const bool pressed = std::any_of(pointer_buttons_.begin(), pointer_buttons_.end(),
+        [&](const auto& p) {
+          const auto inside = pointer_inside_.find(p.first);
+          return p.second == button.placement && inside != pointer_inside_.end() && inside->second;
+        });
+    if (!pressed) continue;
+    const Rect& c = button.control;
+    for (int y = std::max(0, c.y);
+         y < std::min(c.y + c.height, static_cast<int>(document_.canvas_height)); ++y) {
+      const int left = std::max(0, c.x);
+      const int right = std::min(c.x + c.width, static_cast<int>(document_.canvas_width));
+      if (right <= left) continue;
+      const std::size_t begin = (static_cast<std::size_t>(y) * document_.canvas_width + left) * 4u;
+      std::copy_n(board_background_rgba_.begin() + begin, (right - left) * 4u,
+                  out->begin() + begin);
+    }
+    paint_button(out, button, true);
+  }
   if (vm_rgba.empty() || vm_width == 0 || vm_height == 0) {
     return Status{};
   }
@@ -566,6 +682,7 @@ std::uint64_t MacBoardViewLayer::state_fingerprint() const {
   };
   mix(ready_ ? 0xB0A2D001u : 0xB0A2D000u);
   mix(transform_generation_);
+  mix(visual_generation_);
   if (vm_ != nullptr) {
     mix(static_cast<std::uint64_t>(vm_->board_active_draw_ranges() + 1024));
   }
@@ -632,7 +749,7 @@ std::uint64_t MacBoardViewLayer::layout_generation() const {
 
 std::uint64_t MacBoardViewLayer::frame_sequence() const {
   const std::uint64_t base = vm_ != nullptr ? vm_->frame_sequence() : 0u;
-  return base == 0u ? 1u : base;
+  return (base == 0u ? 1u : base) + visual_generation_;
 }
 
 }  // namespace neo::mac

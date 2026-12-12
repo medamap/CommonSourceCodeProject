@@ -92,6 +92,12 @@ class IMacVm : public IMacFrameProvider, public IVmFrameSource {
   // Active number of vm_ranges[] drawn by the core (< 0 means all enabled
   // vm-screen-buffer layers in the BoardDocument are active).
   virtual int board_active_draw_ranges() const { return -1; }
+  // Completed board click, matching Windows BN_CLICKED -> EMU::press_button.
+  // The index is the resource/table index; no virtual key profile is invented.
+  virtual Status press_board_button(int index) {
+    (void)index;
+    return {Status::Unsupported, "VM has no board buttons"};
+  }
 };
 
 // Optional state save/load capability of a Mac VM backend (TEM-0093).

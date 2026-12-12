@@ -4,6 +4,7 @@
 set -eu
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
+python3 NeoCSCP/platform/mac/generate_board_geometry.py --check
 BUILD_DIR="$ROOT/NeoCSCP/platform/mac/tests/.build"
 mkdir -p "$BUILD_DIR"
 CXX=${CXX:-clang++}

@@ -20,6 +20,7 @@
 #include "mac_events.hpp"
 
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -66,6 +67,11 @@ class FakeOneBoardVm final : public IMacVm {
   }
 
   void set_draw_ranges(int r) { draw_ranges_ = r; }
+  Status press_board_button(int index) override {
+    clicks.push_back(index);
+    return {};
+  }
+  std::vector<int> clicks;
 
   Status step() override {
     ++sequence_;
@@ -232,6 +238,106 @@ void test_all_ten_machines(const std::string& repo_root) {
       check(ws->children().size() == m.hits,
             std::string(m.name) + ": hit region child count mismatch");
     }
+
+    // Real router/capture path with a frozen VM frame: visual changes must
+    // invalidate the cache independently of emulation progress.
+    MacEventRouter router;
+    router.set_root(ws.get());
+    const WsObject* first = ws->child("hit-button00");
+    check(first != nullptr, "missing first button hit object");
+    if (!first) continue;
+    MacPointerEvent event;
+    event.pointer_id = 17;
+    event.x = first->bounds().x + first->bounds().width / 2;
+    event.y = first->bounds().y + first->bounds().height / 2;
+    event.buttons = 1;
+    event.phase = MacPointerPhase::Down;
+    ByteBuffer released, held, restored;
+    check(layer.copy_rows(0, m.h, &released).ok(), "released frame");
+    const auto sequence = layer.frame_sequence();
+    const auto fingerprint = layer.state_fingerprint();
+    check(router.pointer(event).ok(), "router down");
+    check(layer.copy_rows(0, m.h, &held).ok() && held != released,
+          std::string(m.name) + ": held button must change the rendered frame");
+    check(layer.frame_sequence() > sequence && layer.state_fingerprint() != fingerprint,
+          "pressed visual must invalidate frame and visual fingerprint");
+    check(vm.clicks.empty(), "Windows click activates on release, not down");
+
+    // Inspect the PNG's source pixel at the Windows normal and pressed origins.
+    const auto& control = *std::find_if(layer.document().layers.begin(),
+        layer.document().layers.end(), [](const auto& l) { return l.id == "button00"; });
+    const auto& asset = *std::find_if(layer.document().assets.begin(),
+        layer.document().assets.end(), [&](const auto& a) { return a.key == control.asset_key; });
+    const auto png = gui::decode_png_file(repo_root + "/" + asset.path);
+    const auto pixel = [&](int x, int y) {
+      return (static_cast<std::size_t>(control.destination.y + y) * m.w +
+              control.destination.x + x) * 4u;
+    };
+    check(std::memcmp(released.data() + pixel(1, 1), png.value->rgba.data(), 4) == 0,
+          "released PNG starts at control +1,+1 without stretching");
+    check(std::memcmp(held.data() + pixel(2, 2), png.value->rgba.data(), 4) == 0,
+          "pressed PNG starts at control +2,+2");
+    // A pixel near the far edge proves the full PNG is scaled into width-2.
+    const int tx = static_cast<int>(png.value->width) - 3;
+    const int ty = static_cast<int>(png.value->height) - 3;
+    const auto source = (static_cast<std::size_t>(png.value->height - 1) * png.value->width +
+                         png.value->width - 1) * 4u;
+    check(std::memcmp(held.data() + pixel(tx + 2, ty + 2),
+                      png.value->rgba.data() + source, 4) == 0,
+          "pressed PNG scales the full source into dimensions minus two");
+    event.phase = MacPointerPhase::Up;
+    event.buttons = 0;
+    check(router.pointer(event).ok(), "router up");
+    check(layer.copy_rows(0, m.h, &restored).ok() && restored == released,
+          "release must restore the exact frame");
+    check(vm.clicks == std::vector<int>{0}, "completed click must deliver table index zero");
+
+    event.phase = MacPointerPhase::Down;
+    event.buttons = 1;
+    (void)router.pointer(event);
+    event.phase = MacPointerPhase::Move;
+    const auto saved_x = event.x;
+    event.x = -20;
+    (void)router.pointer(event);
+    check(layer.copy_rows(0, m.h, &restored).ok() && restored == released,
+          "drag out restores normal image");
+    event.x = saved_x;
+    (void)router.pointer(event);
+    check(layer.copy_rows(0, m.h, &restored).ok() && restored == held,
+          "drag back restores pressed image");
+    check(router.cancel().ok(), "focus loss / resize cancels capture");
+    check(layer.copy_rows(0, m.h, &restored).ok() && restored == released,
+          "cancel restores normal image");
+    check(vm.clicks.size() == 1, "cancel must not activate button");
+    event.phase = MacPointerPhase::Down;
+    (void)router.pointer(event);
+    event.phase = MacPointerPhase::Up;
+    event.x = -20;
+    event.buttons = 0;
+    (void)router.pointer(event);
+    check(vm.clicks.size() == 1, "release outside must not activate button");
+
+    // All 318 controls, including reset and BX-1's final key, must deliver
+    // their resource/table index through the same hit tree.
+    for (std::size_t i = 0; i < ws->children().size(); ++i) {
+      const auto& bounds = ws->children()[i]->bounds();
+      event.x = bounds.x + bounds.width / 2;
+      event.y = bounds.y + bounds.height / 2;
+      event.phase = MacPointerPhase::Down;
+      event.buttons = 1;
+      (void)router.pointer(event);
+      event.phase = MacPointerPhase::Up;
+      event.buttons = 0;
+      (void)router.pointer(event);
+      check(vm.clicks.size() == i + 2 && vm.clicks.back() == static_cast<int>(i),
+            std::string(m.name) + ": every control must deliver its table index");
+    }
+    const auto before_right = layer.frame_sequence();
+    event.phase = MacPointerPhase::Down;
+    event.buttons = 2;
+    (void)router.pointer(event);
+    check(layer.frame_sequence() == before_right, "right button must not press board control");
+    (void)router.cancel();
   }
 }
 
@@ -254,6 +360,14 @@ void test_bit_exact_and_dynamic_ranges(const std::string& repo_root) {
   DirectRegionSource region_src(layer.document(), vm.pixels(), 784);
   gui::BoardViewRequest req;
   req.document = layer.document();
+  // Independent GUI compositor reference with Windows released image geometry.
+  for (auto& button : req.document.layers) {
+    if (button.id.compare(0, 6, "button") != 0) continue;
+    button.destination.x += 1;
+    button.destination.y += 1;
+    button.destination.width = button.source.width;
+    button.destination.height = button.source.height;
+  }
   req.asset_root = repo_root;
   req.document_path = paths.document_path;
   req.surface.width_px = 784;
@@ -309,6 +423,25 @@ void test_sampling_policy() {
         "mixed axis scale must use Nearest");
 }
 
+void test_tk85_black_rectangle(const std::string& root) {
+  FakeOneBoardVm vm("tk85", 784, 534, 8);
+  vm.fill_rect(0, 0, 784, 534, 0, 0, 0, 255);
+  MacBoardViewLayer layer;
+  check(layer.initialize_with_paths(
+      {root + "/persistent_datas/neo/boards/tk85.json", root, "test"}, &vm).ok(),
+      "TK85 black-region initialization");
+  ByteBuffer pixels;
+  check(layer.copy_rows(0, 534, &pixels).ok(), "TK85 black-region composition");
+  const auto old_led = (static_cast<std::size_t>(28) * 784 + 461) * 4u;
+  const auto correct_led = (static_cast<std::size_t>(130) * 784 + 446) * 4u;
+  check(std::memcmp(pixels.data() + old_led,
+                    layer.static_canvas_rgba().data() + old_led, 4) == 0,
+        "TK85 old TK80BS LED location must preserve the board photo");
+  check(pixels[correct_led] == 0 && pixels[correct_led + 1] == 0 &&
+            pixels[correct_led + 2] == 0 && pixels[correct_led + 3] == 255,
+        "TK85 correct LED location must receive VM output");
+}
+
 void test_negative_missing_asset(const std::string& repo_root) {
   FakeOneBoardVm vm("tk80bs", 784, 428, 8);
   MacBoardAssetPaths bad;
@@ -342,6 +475,7 @@ int main(int argc, char** argv) {
   test_all_ten_machines(repo_root);
   test_bit_exact_and_dynamic_ranges(repo_root);
   test_sampling_policy();
+  test_tk85_black_rectangle(repo_root);
   test_negative_missing_asset(repo_root);
   test_home_resolution_override(repo_root);
   if (g_failures != 0) {
