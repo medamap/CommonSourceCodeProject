@@ -94,7 +94,7 @@ struct MacMenuColors {
 // value cycles (the rule of the item is a cycle), so it shows the value it
 // selects instead of a plain tick.
 enum class MacMenuItemKind {
-  // The item is a command: it writes no state and the menu closes after it.
+  // The item is a command: it writes no state and keeps the menu open.
   kCommand,
   // The item is a check item: its state is flipped when it is activated.
   kCheck,
@@ -263,11 +263,12 @@ class MacMenuController {
   // Performs the activation of an item of the menu and reports whether the
   // menu stays open.
   //
-  // The rules of the activation are the rules of the reference:
+  // Activation preserves navigation:
   //   * an item that opens a submenu opens it and the menu stays open;
   //   * an item that carries a state (a check item, a radio item, a select
   //     item) is performed, its state changes and the menu stays open;
-  //   * a command is performed and the menu is closed.
+  //   * a command is performed and the menu stays open;
+  //   * explicit host closure (picker handoff / hidden modal) is respected.
   bool activate_item(const std::string& id);
 
   // The activation of the item that is selected.

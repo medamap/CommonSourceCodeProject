@@ -897,7 +897,7 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     if (menu_ == nullptr) return false;
     if (!menu_->visible()) {
       // A key stroke whose press closed the menu (Escape, BackSpace at the
-      // root, a command item) must not leak its release to the VM either:
+      // root, a picker handoff) must not leak its release to the VM either:
       // the stroke began while the menu was modal, so the menu consumes
       // both halves of it.
       if (event.phase == neo::KeyPhase::Up && swallow_release_ &&

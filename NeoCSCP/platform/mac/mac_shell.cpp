@@ -2612,6 +2612,19 @@ Status MacShell::initialize() {
         });
     menu_->set_click_hook([this](const std::string& command) {
       const Status status = invoke_menu_command(command, nullptr);
+      // File pickers keep their existing handoff: dismiss the menu after
+      // invoking Open/Recent/Create, including synchronous external pickers.
+      // Other commands (notably RESET/NMI and media eject/transport) stay open.
+      const auto media_command = parse_media_menu_command(command);
+      const bool opens_picker = media_command.has_value() &&
+          (media_command->action == MacMediaMenuAction::Open ||
+           media_command->action == MacMediaMenuAction::Recent);
+      if (menu_ != nullptr &&
+          (opens_picker || parse_blank_floppy_menu_command(command).has_value() ||
+           parse_blank_hard_disk_menu_command(command).has_value() ||
+           (media_ != nullptr && media_->picker_open()))) {
+        menu_->cancel();
+      }
       if (!status.ok() && process_nice_for_command(command, nullptr)) {
         std::fprintf(stderr, "mac_shell: process priority: %s\n", status.detail.c_str());
         show_toast("Priority failed: " + status.detail);

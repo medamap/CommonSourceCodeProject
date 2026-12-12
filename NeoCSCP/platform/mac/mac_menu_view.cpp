@@ -479,15 +479,10 @@ bool MacMenuController::activate_item(const std::string& id) {
   if (open_popup(id)) return true;
   if (!is_row_enabled(id)) return false;
   activate(id);
-  // An item that carries a state changes the state of the configuration and
-  // the menu stays open, so that the new state is seen in place.  A command
-  // is performed and the menu is closed, as before.
-  const auto command = command_of(id);
-  if (item_is_stateful(id) || command == "screen_margin_dialog" ||
-      command == "mouse_settings_dialog" || command == kMacVolumeDialogCommand ||
-      command == kMacFontDialogCommand || command == kMacHostPadCommand) return true;
-  cancel();
-  return false;
+  // Commands, checks, radios and selects preserve the current navigation so
+  // RESET/NMI can be invoked repeatedly. The host may explicitly hide/close
+  // the menu when opening a picker or another UI; never reopen it here.
+  return visible_;
 }
 
 bool MacMenuController::activate_selected() {
