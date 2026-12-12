@@ -154,10 +154,14 @@ PRODUCT_LOCAL_ACTIONS = {
 
 
 def mac_platform_nodes(product: dict):
-    """Host > Filter owns sampling and effects. Skip the legacy Mac subtree."""
+    """Project the frozen dataset to the current Mac product menu."""
     omitted = {"mac-menu-node:platform-display-filter"}
     for node in product.get("nodes", []):
         if node["id"] in omitted or node.get("parent_id") in omitted:
             omitted.add(node["id"])
             continue
+        # TEM-0356: sleep prevention belongs to the Mac platform menu.
+        # Copy the row so the persistent dataset and command semantics stay intact.
+        if node["id"] == "mac-menu-node:sleep-inhibit":
+            node = dict(node, parent_id="mac-menu-node:platform-root", ordinal=3)
         yield node

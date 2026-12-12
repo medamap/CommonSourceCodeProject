@@ -295,7 +295,7 @@ const MacMenuNodeData kMenuNodes[] = {
     {"mac-menu-node:ui-locale-ja", "にほんご", MacMenuNodeKind::Command, "ui_locale_ja", 270, 1, true},
     {"mac-menu-node:ui-locale-en", "English", MacMenuNodeKind::Command, "ui_locale_en", 270, 2, true},
     {"mac-menu-node:open-home-folder", "Open Home Folder", MacMenuNodeKind::Command, "open_home_folder", 0, 999, true},
-    {"mac-menu-node:sleep-inhibit", "Sleep Inhibit On / Off", MacMenuNodeKind::Command, "sleep_inhibit_toggle", 145, 13, true},
+    {"mac-menu-node:sleep-inhibit", "Sleep Inhibit On / Off", MacMenuNodeKind::Command, "sleep_inhibit_toggle", 261, 3, true},
     {"mac-menu-node:process-priority", "Process Priority (nice)", MacMenuNodeKind::Popup, "", 261, 2, true},
     {"mac-menu-node:process-nice-minus5", "High (-5)", MacMenuNodeKind::Command, "process_nice_minus5", 276, 0, true},
     {"mac-menu-node:process-nice-0", "Normal (0)", MacMenuNodeKind::Command, "process_nice_0", 276, 1, true},

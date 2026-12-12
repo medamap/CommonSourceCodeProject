@@ -139,6 +139,7 @@ pad.detached=パッド取り外し（接続数 {count}）
 
 media.close=[閉じる]
 [menu]
+Sleep Inhibit On / Off=Mac スリープ防止
 APSS Forward=APSSフォワード
 APSS Rewind=APSSリワインド
 Auto=オート
