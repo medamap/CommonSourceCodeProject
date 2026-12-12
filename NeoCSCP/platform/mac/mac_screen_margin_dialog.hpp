@@ -2,6 +2,7 @@
 
 // TEM-0285: staged, in-canvas screen margins. No native UI or core changes.
 #include "mac_events.hpp"
+#include "mac_settings_dialog.hpp"
 #include "mac_menu_config.hpp"
 #include <algorithm>
 #include <array>
@@ -47,21 +48,20 @@ class MacScreenMarginDialog {
     }
     // Reserved footer and button bands never scroll with the settings.
     l.footer = {p.x + pad, p.y + h * 6, p.width - 2 * pad, h * 2};
-    l.buttons[0] = {p.x + pad, p.y + p.height - h - std::max(1, p.height / 40), (p.width - 3 * pad) / 2, h};
-    l.buttons[1] = {l.buttons[0].x + l.buttons[0].width + pad,
-                    l.buttons[0].y, l.buttons[0].width, h};
+    l.buttons = mac_settings_buttons<2>(
+        {p.x + pad, p.y + p.height - h - std::max(1, p.height / 40),
+         p.width - 2 * pad, h}, pad);
     return l;
   }
   void move(int delta) {
-    selected_ = std::clamp(selected_ + delta, 0, 5);
-    if (selected_ < 4) last_slider_ = selected_;
+    selected_ = mac_settings_move(selected_, delta, 4, 2, last_slider_);
   }
   void scroll(int lines) { if (open_) move(-std::clamp(lines, -5, 5)); }
   Result key(const MacHostKeyEvent& e) {
     if (!open_ || e.phase != KeyPhase::Down) return Result::None;
     switch (e.native_code) {
       case 53: return Result::Cancel;
-      case 48: selected_ = selected_ < 4 ? 4 : last_slider_; break;
+      case 48: if (!e.repeat) selected_ = mac_settings_switch(selected_, 4, last_slider_); break;
       case 125: move(1); break;
       case 126: move(-1); break;
       case 123: case 124:

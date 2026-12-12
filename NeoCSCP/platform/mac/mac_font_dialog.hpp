@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_events.hpp"
+#include "mac_settings_dialog.hpp"
 
 #include <algorithm>
 #include <array>
@@ -83,10 +84,9 @@ class MacFontDialog {
     const int title_h = std::max(1, h / 10);
     const int button_h = std::max(1, h / 12);
     const int by = y + h - button_h - std::max(2, h / 28);
-    const int bw = (w - 3 * p) / 2;
     l.panel = {x,y,w,h};
     l.title = {x+p,y+title_h/4,w-2*p,title_h};
-    l.buttons = {{{x+p,by,bw,button_h},{x+2*p+bw,by,bw,button_h}}};
+    l.buttons = mac_settings_buttons<2>({x+p,by,w-2*p,button_h},p);
     l.legend = {x+p,by-2*button_h,w-2*p,button_h};
     l.error = {x+p,by-button_h,w-2*p,button_h};
     const int top = y + title_h * 3 / 2;
@@ -101,7 +101,7 @@ class MacFontDialog {
     const int n = count();
     switch (e.native_code) {
       case 53: return Result::Cancel;
-      case 48: if (!e.repeat && n) focus_ = focus_ < n ? n : draft_; break;
+      case 48: if (!e.repeat && n) focus_ = mac_settings_switch(focus_, n, draft_); break;
       case 125:
         if (focus_ < n) pick(focus_ + 1);
         else focus_ = n + 1;

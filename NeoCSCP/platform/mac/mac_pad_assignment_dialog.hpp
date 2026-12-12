@@ -2,6 +2,7 @@
 
 #include "mac_host_pads.hpp"
 #include "mac_events.hpp"
+#include "mac_settings_dialog.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,10 +37,10 @@ class MacPadAssignmentDialog {
     const int w = v.width*4/5, h = v.height*9/10;
     const int x = v.x+(v.width-w)/2, y = v.y+(v.height-h)/2;
     const int p = std::max(2,w/35), bh = std::max(1,h/11);
-    const int by = y+h-bh-std::max(2,h/25), bw=(w-3*p)/2;
+    const int by = y+h-bh-std::max(2,h/25);
     l.panel = {x,y,w,h};
     l.title = {x+p,y+bh/4,w-2*p,bh};
-    l.buttons = {{{x+p,by,bw,bh},{x+2*p+bw,by,bw,bh}}};
+    l.buttons = mac_settings_buttons<2>({x+p,by,w-2*p,bh},p);
     l.legend = {x+p,by-2*bh,w-2*p,bh};
     l.error = {x+p,by-bh,w-2*p,bh};
     const int rh = std::max(1,(l.legend.y-(y+2*bh))/static_cast<int>(kMacHostPadLimit));
@@ -47,13 +48,15 @@ class MacPadAssignmentDialog {
     return l;
   }
 
+  void scroll(int lines) { if (open_) select(selected_ - std::clamp(lines, -3, 3)); }
+
   Result key(const MacHostKeyEvent& e,const std::vector<MacHostPad>& pads) {
     if (!open_ || e.phase!=KeyPhase::Down) return Result::None;
     const int n=count();
     switch (e.native_code) {
       case 53: return Result::Cancel;
       case 48:
-        if (!e.repeat) selected_ = selected_<n ? n : last_;
+        if (!e.repeat) selected_ = mac_settings_switch(selected_, n, last_);
         break;
       case 125: if (selected_<n) select(selected_+1); break;
       case 126: select(selected_>=n ? n-1 : selected_-1); break;

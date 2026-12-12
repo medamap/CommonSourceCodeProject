@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mac_events.hpp"
+#include "mac_settings_dialog.hpp"
 #include "mac_vm.hpp"
 
 #include <algorithm>
@@ -68,9 +69,7 @@ class MacVolumeDialog {
     const int w = p.width - 2 * pad;
     l.title = {x, p.y + h / 3, w, h};
     const int button_y = p.y + p.height - h - std::max(1, h / 4);
-    const int bw = (w - 2 * pad) / 3;
-    for (int i = 0; i < 3; ++i)
-      l.buttons[i] = {x + i * (bw + pad), button_y, bw, h};
+    l.buttons = mac_settings_buttons<3>({x, button_y, w, h}, pad);
     l.footer = {x, button_y - h * 3 / 2, w, h * 3 / 2};
     const int row_y = p.y + h * 3 / 2;
     const int rh = std::max(1, (l.footer.y - row_y) / kVisibleDevices);
@@ -104,7 +103,7 @@ class MacVolumeDialog {
     const int n = slider_count();
     switch (e.native_code) {
       case 53: return Result::Cancel;
-      case 48: if (!e.repeat) pick(selected_ < n ? n : last_slider_); break;
+      case 48: if (!e.repeat) pick(mac_settings_switch(selected_, n, last_slider_)); break;
       case 125: if (selected_ < n) pick(selected_ + 1); break;
       case 126: pick(selected_ >= n ? n - 1 : selected_ - 1); break;
       case 123: case 124: {

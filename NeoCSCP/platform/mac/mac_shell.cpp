@@ -1257,7 +1257,7 @@ struct MacShell::GuiOverlayState {
           }
           if (has_atlas && overlay_font != nullptr)
             append_wrapped_grid_text(*combined,*overlay_font,atlas,
-                mac_ui_string("pad.legend",locale),l.legend,2,PackedRgba8{0xFFFFFFFF},
+                mac_ui_string("settings.legend",locale),l.legend,2,PackedRgba8{0xFFFFFFFF},
                 mac_dialog_content_scale(viewport)*0.78);
           if (pad_assignment_dialog->failed()) text(mac_ui_string("pad.error",locale),l.error,.8);
         }
@@ -1509,6 +1509,9 @@ struct MacShell::GuiOverlayState {
             case MacJoyToKeyDialog::Item::kOk:
               label = mac_ui_string("joyto_key.ok", locale);
               break;
+            case MacJoyToKeyDialog::Item::kCancel:
+              label = mac_ui_string("margin.cancel", locale);
+              break;
             case MacJoyToKeyDialog::Item::kReset:
               label = mac_ui_string("joyto_key.reset", locale);
               break;
@@ -1533,7 +1536,7 @@ struct MacShell::GuiOverlayState {
           if (has_atlas && overlay_font != nullptr) {
             const MacFontAtlas& font_atlas = *overlay_font;
             Rect label_box = row;
-            label_box.width = row.width / 2;
+            label_box.width = item >= MacJoyToKeyDialog::Item::kOk ? row.width : row.width / 2;
             append_grid_text(*combined, font_atlas, atlas, label, label_box,
                              PackedRgba8{0xFFFFFFFF}, layout.content_scale,
                              GridTextAlign::Left);
@@ -1549,8 +1552,8 @@ struct MacShell::GuiOverlayState {
           append_grid_text(*combined, font_atlas, atlas,
                            mac_ui_string("joyto_key.title", locale), layout.title,
                            PackedRgba8{0xFFFFFFFF}, layout.title_scale);
-          append_grid_text(*combined, font_atlas, atlas,
-                           mac_ui_string("joyto_key.legend", locale), layout.footer,
+          append_wrapped_grid_text(*combined, font_atlas, atlas,
+                           mac_ui_string("settings.legend", locale), layout.footer, 2,
                            PackedRgba8{0xFFFFFFFF}, layout.content_scale);
         }
       }
@@ -1577,6 +1580,9 @@ struct MacShell::GuiOverlayState {
             case MacJoystickDialog::Item::kOk:
               label = mac_ui_string("joyto_key.ok", locale);
               break;
+            case MacJoystickDialog::Item::kCancel:
+              label = mac_ui_string("margin.cancel", locale);
+              break;
             case MacJoystickDialog::Item::kReset:
               label = mac_ui_string("joyto_key.reset", locale);
               break;
@@ -1596,7 +1602,7 @@ struct MacShell::GuiOverlayState {
           if (has_atlas && overlay_font != nullptr) {
             const MacFontAtlas& font_atlas = *overlay_font;
             Rect label_box = row;
-            label_box.width = row.width / 2;
+            label_box.width = item >= MacJoystickDialog::Item::kOk ? row.width : row.width / 2;
             append_grid_text(*combined, font_atlas, atlas, label, label_box,
                              PackedRgba8{0xFFFFFFFF}, layout.content_scale,
                              GridTextAlign::Left);
@@ -1614,8 +1620,8 @@ struct MacShell::GuiOverlayState {
                                          : mac_ui_string("joystick.title2", locale);
           append_grid_text(*combined, font_atlas, atlas, title, layout.title,
                            PackedRgba8{0xFFFFFFFF}, layout.title_scale);
-          append_grid_text(*combined, font_atlas, atlas,
-                           mac_ui_string("joystick.legend", locale), layout.footer,
+          append_wrapped_grid_text(*combined, font_atlas, atlas,
+                           mac_ui_string("settings.legend", locale), layout.footer, 2,
                            PackedRgba8{0xFFFFFFFF}, layout.content_scale);
         }
       }
@@ -3295,7 +3301,7 @@ bool MacShell::handle_input_dialog_key(const MacHostKeyEvent& event) {
       const Status applied = apply_joy_to_key_config(joy_to_key_dialog_.config());
       if (!applied.ok()) return true;
     }
-    if (owned || result != MacJoyToKeyDialog::Result::None) mark_visual_dirty();
+    if (owned || event.phase == KeyPhase::Down || result != MacJoyToKeyDialog::Result::None) mark_visual_dirty();
     return true;
   }
   if (joystick_dialog_.is_open()) {
@@ -3306,7 +3312,7 @@ bool MacShell::handle_input_dialog_key(const MacHostKeyEvent& event) {
           apply_joystick_mapping(joystick_dialog_.pad(), joystick_dialog_.buttons());
       if (!applied.ok()) return true;
     }
-    if (owned || result != MacJoystickDialog::Result::None) mark_visual_dirty();
+    if (owned || event.phase == KeyPhase::Down || result != MacJoystickDialog::Result::None) mark_visual_dirty();
     return true;
   }
   return false;
@@ -3354,7 +3360,9 @@ bool MacShell::handle_input_dialog_pointer(const MacPointerEvent& event) {
 }
 
 bool MacShell::handle_input_dialog_scroll(const MacScrollIntent& intent) {
-  if (pad_assignment_dialog_.is_open()) return true;
+  if (pad_assignment_dialog_.is_open()) {
+    pad_assignment_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
+  }
   if (font_dialog_.is_open()) {
     font_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
   }
@@ -3367,7 +3375,13 @@ bool MacShell::handle_input_dialog_scroll(const MacScrollIntent& intent) {
   if (screen_margin_dialog_.is_open()) {
     screen_margin_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
   }
-  return joy_to_key_dialog_.is_open() || joystick_dialog_.is_open();
+  if (joy_to_key_dialog_.is_open()) {
+    joy_to_key_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
+  }
+  if (joystick_dialog_.is_open()) {
+    joystick_dialog_.scroll(intent.dy); mark_visual_dirty(); return true;
+  }
+  return false;
 }
 
 // --- TEM-0241: the home folder wizard of the app's own GUI ---------------

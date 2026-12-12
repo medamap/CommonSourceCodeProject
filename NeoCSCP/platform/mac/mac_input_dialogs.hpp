@@ -24,7 +24,7 @@
 //
 // The port draws the two dialogs into the overlay of the canvas, in the
 // shape of the own GUI of the app (TEM-0197): the cursor keys move the
-// selection, Enter decides, a double click decides, Esc cancels and the
+// selection, Enter decides, decision buttons accept a single click, Esc cancels and the
 // legend of the keys is a band inside the panel, at its bottom.  No native
 // dialog is used.
 //
@@ -39,7 +39,7 @@
 // implementations cannot be added to the build as a separate translation
 // unit.
 
-#include "mac_dialog_layout.hpp"
+#include "mac_settings_dialog.hpp"
 #include "mac_events.hpp"
 #include "osd_input.hpp"
 
@@ -196,7 +196,7 @@ class MacJoyToKeyDialog {
  public:
   enum class Result : std::uint8_t { None, Cancelled, Committed };
 
-  // The items of the dialog, in the order of the original.
+  // Draft controls (including Reset), followed by the fixed OK/Cancel pair.
   enum class Item : std::uint8_t {
     kEnable = 0,
     kTypeCursor,
@@ -211,12 +211,13 @@ class MacJoyToKeyDialog {
     kButton6,
     kButton7,
     kButton8,
-    kOk,
     kReset,
+    kOk,
+    kCancel,
     kCount,
   };
 
-  static constexpr std::size_t kItemCount = 15;
+  static constexpr std::size_t kItemCount = 16;
   // The number of the rows of the dialog that are visible at once.
   static constexpr std::size_t kVisibleRows = 12;
 
@@ -239,6 +240,7 @@ class MacJoyToKeyDialog {
     config_ = config;
     selected_ = Item::kEnable;
     capturing_ = false;
+    last_setting_ = 0;
     first_visible_ = 0;
     held_keys_.clear();
     return true;
@@ -252,34 +254,14 @@ class MacJoyToKeyDialog {
   // The layout of the dialog: the rows that are visible are the rows from
   // `first_visible`.
   static Layout layout(const neo::Rect& viewport, std::size_t first_visible) {
-    const DialogMetrics metrics = mac_dialog_metrics(viewport, kDialogPanelWidthEm,
-                                                     static_cast<std::int32_t>(kVisibleRows),
-                                                     /*message_lines=*/0,
-                                                     /*with_field=*/false);
+    const auto common = mac_settings_list_layout(viewport, static_cast<int>(Item::kOk),
+                                                  static_cast<int>(first_visible), kVisibleRows);
     Layout out;
-    out.title_scale = metrics.title_scale;
-    out.content_scale = metrics.content_scale;
-    out.title_height = metrics.title_height;
-    out.content_height = metrics.content_height;
-    out.panel = mac_dialog_panel_rect(viewport, metrics);
-    const std::int32_t y = out.panel.y;
-    out.title = mac_dialog_text_rect(out.panel, metrics, y + metrics.pad, metrics.title_box);
-    const std::int32_t row_y = out.title.y + metrics.title_box + metrics.gap;
-    for (std::size_t index = 0; index < kItemCount; ++index) {
-      if (index < first_visible) {
-        out.rows[index] = neo::Rect{0, 0, 0, 0};
-        continue;
-      }
-      const std::size_t visible = index - first_visible;
-      if (visible >= kVisibleRows) {
-        out.rows[index] = neo::Rect{0, 0, 0, 0};
-        continue;
-      }
-      out.rows[index] = mac_dialog_text_rect(
-          out.panel, metrics, row_y + static_cast<std::int32_t>(visible) * metrics.row_height,
-          metrics.row_height);
-    }
-    out.footer = mac_dialog_footer_rect(out.panel, metrics);
+    out.panel = common.panel; out.title = common.title; out.footer = common.footer;
+    out.title_scale = common.title_scale; out.content_scale = common.content_scale;
+    for (std::size_t i = 0; i < common.rows.size(); ++i) out.rows[i] = common.rows[i];
+    out.rows[static_cast<int>(Item::kOk)] = common.buttons[0];
+    out.rows[static_cast<int>(Item::kCancel)] = common.buttons[1];
     return out;
   }
 
@@ -321,6 +303,11 @@ class MacJoyToKeyDialog {
       return Result::None;
     }
     switch (event.native_code) {
+      case 48:
+        selected_ = static_cast<Item>(mac_settings_switch(static_cast<int>(selected_),
+                                      static_cast<int>(Item::kOk), last_setting_));
+        sync_selection();
+        return Result::None;
       case input_dialogs_detail::kNativeEscape:
         open_ = false;
         return Result::Cancelled;
@@ -340,8 +327,7 @@ class MacJoyToKeyDialog {
     }
   }
 
-  // Handles a pointer event.  A double click on a row decides it, a double
-  // click on the OK row confirms the dialog.
+  // A double click activates a draft row; decision buttons use a single click.
   Result pointer(const MacPointerEvent& event, const neo::Rect& viewport) {
     if (!open_ || event.phase != MacPointerPhase::Down || !event.primary_down()) {
       return Result::None;
@@ -350,11 +336,16 @@ class MacJoyToKeyDialog {
     for (std::size_t index = 0; index < kItemCount; ++index) {
       if (!contains(rows.rows[index], event.x, event.y)) continue;
       selected_ = static_cast<Item>(index);
-      scroll_to_selection();
-      if (event.native_click_count >= 2) return activate();
+      sync_selection();
+      capturing_ = false;
+      if (index >= static_cast<int>(Item::kOk) || event.native_click_count >= 2) return activate();
       return Result::None;
     }
     return Result::None;
+  }
+
+  void scroll(int lines) {
+    if (open_ && !capturing_) move(-std::clamp(lines, -3, 3));
   }
 
   // The state of the dialog.
@@ -385,21 +376,17 @@ class MacJoyToKeyDialog {
     return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
   }
   void move(std::int32_t delta) {
-    auto index = static_cast<std::int32_t>(selected_) + delta;
-    if (index < 0) index = 0;
-    if (index >= static_cast<std::int32_t>(kItemCount)) {
-      index = static_cast<std::int32_t>(kItemCount) - 1;
-    }
-    selected_ = static_cast<Item>(index);
-    scroll_to_selection();
+    selected_ = static_cast<Item>(mac_settings_move(static_cast<int>(selected_), delta,
+                  static_cast<int>(Item::kOk), 2, last_setting_));
+    sync_selection();
   }
-  void scroll_to_selection() {
+  void sync_selection() {
     const auto index = static_cast<std::size_t>(selected_);
-    if (index < first_visible_) {
-      first_visible_ = index;
-    } else if (index >= first_visible_ + kVisibleRows) {
-      first_visible_ = index - kVisibleRows + 1;
-    }
+    if (index >= static_cast<int>(Item::kOk)) return;
+    last_setting_ = static_cast<int>(index);
+
+    if (index < first_visible_) first_visible_ = index;
+    else if (index >= first_visible_ + kVisibleRows) first_visible_ = index - kVisibleRows + 1;
   }
   Result activate() {
     switch (selected_) {
@@ -418,6 +405,9 @@ class MacJoyToKeyDialog {
       case Item::kNumpad5:
         config_.numpad5 = !config_.numpad5;
         return Result::None;
+      case Item::kCancel:
+        open_ = false;
+        return Result::Cancelled;
       case Item::kOk:
         // The OK button of the original confirms the dialog and closes it.
         open_ = false;
@@ -438,6 +428,7 @@ class MacJoyToKeyDialog {
   bool open_ = false;
   JoyToKeyConfig config_{};
   Item selected_ = Item::kEnable;
+  int last_setting_ = 0;
   bool capturing_ = false;
   std::size_t first_visible_ = 0;
   std::set<std::pair<std::uint32_t, std::uint64_t>> held_keys_;
@@ -448,8 +439,7 @@ class MacJoystickDialog {
  public:
   enum class Result : std::uint8_t { None, Cancelled, Committed };
 
-  // The items of the dialog: the six rows of the original, the OK button
-  // and the Reset button.
+  // Six assignments and Reset, followed by the fixed OK/Cancel pair.
   enum class Item : std::uint8_t {
     kButton1 = 0,
     kButton2,
@@ -457,13 +447,14 @@ class MacJoystickDialog {
     kButton4,
     kButton5,
     kButton6,
-    kOk,
     kReset,
+    kOk,
+    kCancel,
     kCount,
   };
 
-  static constexpr std::size_t kItemCount = 8;
-  static constexpr std::size_t kVisibleRows = 8;
+  static constexpr std::size_t kItemCount = 9;
+  static constexpr std::size_t kVisibleRows = 7;
 
   struct Layout {
     neo::Rect panel{};
@@ -485,6 +476,7 @@ class MacJoystickDialog {
     buttons_ = buttons;
     selected_ = Item::kButton1;
     capturing_ = false;
+    last_setting_ = 0;
     held_keys_.clear();
     return true;
   }
@@ -495,25 +487,14 @@ class MacJoystickDialog {
   }
 
   static Layout layout(const neo::Rect& viewport) {
-    const DialogMetrics metrics = mac_dialog_metrics(viewport, kDialogPanelWidthEm,
-                                                     static_cast<std::int32_t>(kVisibleRows),
-                                                     /*message_lines=*/0,
-                                                     /*with_field=*/false);
+    const auto common = mac_settings_list_layout(viewport, static_cast<int>(Item::kOk),
+                                                  0, kVisibleRows);
     Layout out;
-    out.title_scale = metrics.title_scale;
-    out.content_scale = metrics.content_scale;
-    out.title_height = metrics.title_height;
-    out.content_height = metrics.content_height;
-    out.panel = mac_dialog_panel_rect(viewport, metrics);
-    const std::int32_t y = out.panel.y;
-    out.title = mac_dialog_text_rect(out.panel, metrics, y + metrics.pad, metrics.title_box);
-    const std::int32_t row_y = out.title.y + metrics.title_box + metrics.gap;
-    for (std::size_t index = 0; index < kItemCount; ++index) {
-      out.rows[index] = mac_dialog_text_rect(
-          out.panel, metrics, row_y + static_cast<std::int32_t>(index) * metrics.row_height,
-          metrics.row_height);
-    }
-    out.footer = mac_dialog_footer_rect(out.panel, metrics);
+    out.panel = common.panel; out.title = common.title; out.footer = common.footer;
+    out.title_scale = common.title_scale; out.content_scale = common.content_scale;
+    for (std::size_t i = 0; i < common.rows.size(); ++i) out.rows[i] = common.rows[i];
+    out.rows[static_cast<int>(Item::kOk)] = common.buttons[0];
+    out.rows[static_cast<int>(Item::kCancel)] = common.buttons[1];
     return out;
   }
 
@@ -549,6 +530,11 @@ class MacJoystickDialog {
       return Result::None;
     }
     switch (event.native_code) {
+      case 48:
+        selected_ = static_cast<Item>(mac_settings_switch(static_cast<int>(selected_),
+                                      static_cast<int>(Item::kOk), last_setting_));
+        sync_selection();
+        return Result::None;
       case input_dialogs_detail::kNativeEscape:
         open_ = false;
         return Result::Cancelled;
@@ -576,10 +562,16 @@ class MacJoystickDialog {
     for (std::size_t index = 0; index < kItemCount; ++index) {
       if (!contains(rows.rows[index], event.x, event.y)) continue;
       selected_ = static_cast<Item>(index);
-      if (event.native_click_count >= 2) return activate();
+      sync_selection();
+      capturing_ = false;
+      if (index >= static_cast<int>(Item::kOk) || event.native_click_count >= 2) return activate();
       return Result::None;
     }
     return Result::None;
+  }
+
+  void scroll(int lines) {
+    if (open_ && !capturing_) move(-std::clamp(lines, -3, 3));
   }
 
   // The state of the dialog.
@@ -593,15 +585,20 @@ class MacJoystickDialog {
     return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
   }
   void move(std::int32_t delta) {
-    auto index = static_cast<std::int32_t>(selected_) + delta;
-    if (index < 0) index = 0;
-    if (index >= static_cast<std::int32_t>(kItemCount)) {
-      index = static_cast<std::int32_t>(kItemCount) - 1;
-    }
-    selected_ = static_cast<Item>(index);
+    selected_ = static_cast<Item>(mac_settings_move(static_cast<int>(selected_), delta,
+                  static_cast<int>(Item::kOk), 2, last_setting_));
+    sync_selection();
+  }
+  void sync_selection() {
+    const auto index = static_cast<std::size_t>(selected_);
+    if (index >= static_cast<int>(Item::kOk)) return;
+    last_setting_ = static_cast<int>(index);
   }
   Result activate() {
     switch (selected_) {
+      case Item::kCancel:
+        open_ = false;
+        return Result::Cancelled;
       case Item::kOk:
         // The OK button of the original confirms the dialog and closes it.
         open_ = false;
@@ -627,6 +624,7 @@ class MacJoystickDialog {
   int pad_ = 0;
   std::array<int, 16> buttons_{};
   Item selected_ = Item::kButton1;
+  int last_setting_ = 0;
   bool capturing_ = false;
   std::set<std::pair<std::uint32_t, std::uint64_t>> held_keys_;
 };

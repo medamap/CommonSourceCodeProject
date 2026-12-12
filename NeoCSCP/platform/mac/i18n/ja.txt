@@ -116,11 +116,11 @@ margin.right=右
 margin.ok=OK
 margin.cancel=キャンセル
 settings.legend=[HTAB] 切替 [↑] [↓] 選択 [Enter] 決定 [Esc] キャンセル
-joyto_key.legend=[↑] [↓] 選択  [Enter] 決定  [Esc] 閉じる
+joyto_key.legend=[HTAB] 切替 [↑] [↓] 選択 [Enter] 決定 [Esc] キャンセル
 joystick.title1=ジョイスティック #1
 joystick.title2=ジョイスティック #2
 joystick.button=ボタン #{n}
-joystick.legend=[↑] [↓] 選択  [Enter] 決定  [Esc] 閉じる
+joystick.legend=[HTAB] 切替 [↑] [↓] 選択 [Enter] 決定 [Esc] キャンセル
 
 font.title=UI フォント
 font.empty=対応フォントなし
