@@ -175,11 +175,12 @@ std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& language) 
       charset.push_back(0x2019);
     }
   }
-  if (locale == "ko" || locale == "fr" || locale == "es") {
-    std::set<std::uint32_t> seen(charset.begin(), charset.end());
-    for (const auto cp : mac_locale_text_charset(locale)) {
-      if (seen.insert(cp).second) charset.push_back(cp);
-    }
+  // Unicode blocks are a base repertoire, not the complete set of glyphs
+  // requested by a catalog. Include every locale's UI and menu translations
+  // so symbols outside those blocks reach the shared runtime atlas too.
+  std::set<std::uint32_t> seen(charset.begin(), charset.end());
+  for (const auto cp : mac_locale_text_charset(locale)) {
+    if (seen.insert(cp).second) charset.push_back(cp);
   }
   return charset;
 }
@@ -189,21 +190,15 @@ bool mac_menu_locale_has_codepoint(const std::string& language, std::uint32_t cp
   const auto locale = mac_resolve_ui_locale("", language);
   const LocaleBlocks blocks = blocks_of_locale(locale);
   if (in_blocks(cp, blocks.kana, blocks.ideographs)) return true;
-  if (locale == "ja") {
-    const auto extra = mac_ui_ja_extra_charset();
-    return std::find(extra.begin(), extra.end(), cp) != extra.end();
-  }
-  if (locale == "ko" || locale == "fr" || locale == "es") {
-    const auto charset = mac_menu_locale_charset(locale);
-    return std::find(charset.begin(), charset.end(), cp) != charset.end();
-  }
-  return false;
+  const auto charset = mac_menu_locale_charset(locale);
+  return std::find(charset.begin(), charset.end(), cp) != charset.end();
 }
 
 std::vector<std::uint32_t> mac_shared_menu_charset() {
   auto charset = mac_menu_locale_charset("ja");
   std::set<std::uint32_t> seen(charset.begin(), charset.end());
-  for (const std::string locale : {"zh", "ko", "fr", "es"}) {
+  // English is also the UI fallback for missing localized keys.
+  for (const std::string locale : {"zh", "ko", "fr", "es", "en"}) {
     for (const auto cp : mac_menu_locale_charset(locale)) {
       if (seen.insert(cp).second) charset.push_back(cp);
     }
