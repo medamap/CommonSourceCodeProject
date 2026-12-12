@@ -151,7 +151,7 @@
   },
   "config_name": "\"x1turbo\"",
   "device_name": "\"SHARP X1turbo\"",
-  "generated_at": "2026-12-05T06:10:07",
+  "generated_at": "2026-12-09T20:41:53",
   "machine": "x1turbo",
   "output_sha256": {
     "src/config.cpp": "733e455102e64507da0ee78650cb32698b86ad49c89839736b7cdd9ce9add424",
@@ -167,7 +167,7 @@
       "dropped_lines": 206,
       "kept_lines": 302
     },
-    "macro_count": 4858
+    "macro_count": 4861
   },
   "schema": "neocscp-machine-generation/1",
   "sources_of_truth": {

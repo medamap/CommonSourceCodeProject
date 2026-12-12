@@ -41,7 +41,7 @@
 
 // device informations for win32
 #define USE_OPTION_SWITCH
-#define USE_GENERAL_PARAM	1
+#define USE_GENERAL_PARAM	5
 #define USE_SPECIAL_RESET
 #define USE_CPU_TYPE		2
 #define USE_FLOPPY_DISK		4
@@ -59,9 +59,9 @@
 #endif
 #define USE_SCANLINE
 #ifdef SUPPORT_QUICK_DISK
-#define USE_SOUND_VOLUME	5
+#define USE_SOUND_VOLUME	10
 #else
-#define USE_SOUND_VOLUME	4
+#define USE_SOUND_VOLUME	9
 #endif
 #define USE_MIDI
 #define USE_PRINTER
@@ -69,24 +69,34 @@
 #define USE_DEBUGGER
 #define USE_STATE
 
-#define OPTION_SWITCH_CMU800		(1 << 0)
-#define OPTION_SWITCH_CMU800_TEMPO_INC_10	(1 << 1)
-#define OPTION_SWITCH_CMU800_TEMPO_DEC_10	(1 << 2)
-#define OPTION_SWITCH_CMU800_TEMPO_INC_5	(1 << 3)
-#define OPTION_SWITCH_CMU800_TEMPO_DEC_5	(1 << 4)
-#define OPTION_SWITCH_CMU800_TEMPO_INC_1	(1 << 5)
-#define OPTION_SWITCH_CMU800_TEMPO_DEC_1	(1 << 6)
-#define OPTION_SWITCH_CMU800_TEMPO_160	(1 << 7)
-#define OPTION_SWITCH_MZ1E05		(1 << 8)
-#define OPTION_SWITCH_MZ1E18		(1 << 9)
-#define OPTION_SWITCH_MZ1R12		(1 << 10)
-#define OPTION_SWITCH_MZ1R13		(1 << 11)
-#define OPTION_SWITCH_MZ1M01		(1 << 12)
-#define OPTION_SWITCH_PIO3034_A0H	(1 << 13)
-#define OPTION_SWITCH_PIO3034_A4H	(1 << 14)
-#define OPTION_SWITCH_PIO3034_A8H	(1 << 15)
-#define OPTION_SWITCH_PIO3034_ACH	(1 << 16)
+#define OPTION_SWITCH_CMU800				(1 << 0)
+#define OPTION_SWITCH_CMU800_MIDI			(1 << 1)
+#define OPTION_SWITCH_CMU800_TEMPO_INC_10	(1 << 2)
+#define OPTION_SWITCH_CMU800_TEMPO_DEC_10	(1 << 3)
+#define OPTION_SWITCH_CMU800_TEMPO_INC_5	(1 << 4)
+#define OPTION_SWITCH_CMU800_TEMPO_DEC_5	(1 << 5)
+#define OPTION_SWITCH_CMU800_TEMPO_INC_1	(1 << 6)
+#define OPTION_SWITCH_CMU800_TEMPO_DEC_1	(1 << 7)
+#define OPTION_SWITCH_CMU800_TEMPO_160		(1 << 8)
+#define OPTION_SWITCH_CMU800_MELODY_SUSTAIN_INC_1	(1 << 9)
+#define OPTION_SWITCH_CMU800_MELODY_SUSTAIN_DEC_1	(1 << 10)
+#define OPTION_SWITCH_CMU800_MELODY_DECAY_INC_1		(1 << 11)
+#define OPTION_SWITCH_CMU800_MELODY_DECAY_DEC_1		(1 << 12)
+#define OPTION_SWITCH_CMU800_BASS_DECAY_INC_1		(1 << 13)
+#define OPTION_SWITCH_CMU800_BASS_DECAY_DEC_1		(1 << 14)
+#define OPTION_SWITCH_CMU800_CHORD_DECAY_INC_1		(1 << 15)
+#define OPTION_SWITCH_CMU800_CHORD_DECAY_DEC_1		(1 << 16)
+#define OPTION_SWITCH_MZ1E05		(1 << 17)
+#define OPTION_SWITCH_MZ1E18		(1 << 18)
+#define OPTION_SWITCH_MZ1R12		(1 << 19)
+#define OPTION_SWITCH_MZ1R13		(1 << 20)
+#define OPTION_SWITCH_MZ1M01		(1 << 21)
+#define OPTION_SWITCH_PIO3034_A0H	(1 << 22)
+#define OPTION_SWITCH_PIO3034_A4H	(1 << 23)
+#define OPTION_SWITCH_PIO3034_A8H	(1 << 24)
+#define OPTION_SWITCH_PIO3034_ACH	(1 << 25)
 #define OPTION_SWITCH_PIO3034		(OPTION_SWITCH_PIO3034_A0H | OPTION_SWITCH_PIO3034_A4H | OPTION_SWITCH_PIO3034_A8H | OPTION_SWITCH_PIO3034_ACH)
+#define OPTION_SWITCH_CMU800_MASK	(OPTION_SWITCH_CMU800 | OPTION_SWITCH_CMU800_MIDI)
 
 #define OPTION_SWITCH_DEFAULT		(OPTION_SWITCH_CMU800 | OPTION_SWITCH_MZ1E05 | OPTION_SWITCH_MZ1E18 | OPTION_SWITCH_MZ1R12 | OPTION_SWITCH_MZ1R13 | OPTION_SWITCH_MZ1M01 | OPTION_SWITCH_PIO3034_A0H)
 
@@ -96,7 +106,9 @@
 
 #ifdef USE_SOUND_VOLUME
 static const _TCHAR *sound_device_caption[] = {
-	_T("Beep"), _T("CMT (Signal)"), _T("Noise (FDD)"), _T("Noise (CMT)"),
+	_T("Beep"),
+	_T("CMU-800 Melody"), _T("CMU-800 Bass"), _T("CMU-800 Chord"), _T("CMU-800 Rhythm"), _T("CMU-800 Master"),
+	_T("CMT (Signal)"), _T("Noise (FDD)"), _T("Noise (CMT)"),
 #ifdef SUPPORT_QUICK_DISK
 	_T("Noise (QD)"),
 #endif
@@ -168,6 +180,7 @@ protected:
 	
 	// CMU-800
 	CMU800* cmu800;	
+	bool ctrl;
 	// MZ-1E05
 	MB8877* fdc;
 	FLOPPY* floppy;
@@ -260,6 +273,9 @@ public:
 	void push_apss_rewind(int drv) {}
 	bool is_frame_skippable();
 	
+	void key_down(int code, bool repeat);
+	void key_up(int code);
+
 	void update_config();
 	bool process_state(FILEIO* state_fio, bool loading);
 	

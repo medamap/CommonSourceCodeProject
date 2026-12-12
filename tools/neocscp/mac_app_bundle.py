@@ -38,7 +38,7 @@ if __package__ in (None, ""):
         sha256_file,
     )
     from neocscp.machine_ini import write_unified_machine_ini
-    from neocscp.machine_plan import GENERATED_CONFIG_HEADER
+    from neocscp.machine_plan import GENERATED_CONFIG_HEADER, vcxproj_sources
 else:
     from .mac_app_icon import (
         convert_machine_icon,
@@ -46,7 +46,7 @@ else:
         sha256_file,
     )
     from .machine_ini import write_unified_machine_ini
-    from .machine_plan import GENERATED_CONFIG_HEADER
+    from .machine_plan import GENERATED_CONFIG_HEADER, vcxproj_sources
 
 
 X1TURBO_CORE_SOURCES: Sequence[str] = (
@@ -478,8 +478,13 @@ def compile_machine_bare(
             )
 
         for source in plan.core_sources:
+            # TEM-0347: kuran's CMU800 reads its bundled rhythm samples with
+            # create_local_path. Redirect only that translation unit; ROMs
+            # and user media keep the core's normal machine-home resolver.
+            source_flags = (["-Dcreate_local_path=neo_mac_cmu800_path"]
+                            if source == "src/vm/cmu800.cpp" else [])
             compile_one(
-                ["clang++", *core_flags, "-c", source],
+                ["clang++", *core_flags, *source_flags, "-c", source],
                 object_name("core_", source),
             )
 
@@ -577,6 +582,22 @@ def compile_x1turbo_bare(
         min_macos=min_macos,
         work_dir=obj_dir / "prelude",
     )
+
+
+def install_bundle_cmu800_assets(machine: str, root: Path, resources_dir: Path) -> Dict[str, object]:
+    """Bundle kuran/boyahina rhythm data only for machines compiling CMU800."""
+    if "src/vm/cmu800.cpp" not in vcxproj_sources(root, machine):
+        return {"bundled": False}
+    source = root / "NeoCSCP/assets/cmu800"
+    destination = resources_dir / "cmu800"
+    destination.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for name in ("CMU800BassDrum.wav", "CMU800SnareDrum.wav",
+                 "CMU800LowTom.wav", "CMU800HighTom.wav", "CMU800Cymbal.wav",
+                 "CMU800OpenHiHat.wav", "CMU800ClosedHiHat.wav", "PROVENANCE.md"):
+        shutil.copy2(source / name, destination / name)
+        files[name] = sha256_file(destination / name)
+    return {"bundled": True, "directory": "cmu800", "sha256": files}
 
 
 def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
@@ -897,6 +918,7 @@ def package_mac_app(
     # file that may live outside the bundle is the {machine}.ini next to it
     # (the deployment writes it there) and the media files of the home.
     asset_record = install_bundle_assets(root, resources_dir)
+    cmu800_record = install_bundle_cmu800_assets(machine, root, resources_dir)
     board_asset_record = install_bundle_board_assets(machine, root, resources_dir)
     ini_record = install_bundle_ini(machine, root, resources_dir)
 
@@ -973,6 +995,7 @@ def package_mac_app(
         },
         "icon": icon_record,
         "assets": asset_record,
+        "cmu800_assets": cmu800_record,
         "board_assets": board_asset_record,
         "ini": ini_record,
     }

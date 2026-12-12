@@ -74,7 +74,7 @@
   "rc": {
    "menu_block_start_line": 80,
    "path": "src/res/mz80a.rc",
-   "sha256": "fb41b4f10bbe2b789cf346e111a0e806a7d17c6937c8dc5d0737e15c7bdb2dca"
+   "sha256": "41ed6fbe10dedf877038af03cce7d569875927341336f1bb9ae5c37e4aed44e9"
   }
  },
  "tree": [
@@ -589,7 +589,7 @@
     {
      "children": [
       {
-       "command": "ID_VM_OPTION_SWITCH8",
+       "command": "ID_VM_OPTION_SWITCH17",
        "kind": "command",
        "label": "MZ-80AFI (FD I/F)",
        "note": "absent in Android menu",
@@ -618,50 +618,104 @@
       {
        "command": "ID_VM_OPTION_SWITCH1",
        "kind": "command",
-       "label": "CMU-800 Tempo +10",
-       "note": "absent in Android menu",
+       "label": "CMU-800 MIDI",
        "origin": "rc"
       },
       {
        "command": "ID_VM_OPTION_SWITCH2",
        "kind": "command",
-       "label": "CMU-800 Tempo -10",
+       "label": "CMU-800 Tempo +10",
        "note": "absent in Android menu",
        "origin": "rc"
       },
       {
        "command": "ID_VM_OPTION_SWITCH3",
        "kind": "command",
-       "label": "CMU-800 Tempo +5",
+       "label": "CMU-800 Tempo -10",
        "note": "absent in Android menu",
        "origin": "rc"
       },
       {
        "command": "ID_VM_OPTION_SWITCH4",
        "kind": "command",
-       "label": "CMU-800 Tempo -5",
+       "label": "CMU-800 Tempo +5",
        "note": "absent in Android menu",
        "origin": "rc"
       },
       {
        "command": "ID_VM_OPTION_SWITCH5",
        "kind": "command",
-       "label": "CMU-800 Tempo +1",
+       "label": "CMU-800 Tempo -5",
        "note": "absent in Android menu",
        "origin": "rc"
       },
       {
        "command": "ID_VM_OPTION_SWITCH6",
        "kind": "command",
-       "label": "CMU-800 Tempo -1",
+       "label": "CMU-800 Tempo +1",
        "note": "absent in Android menu",
        "origin": "rc"
       },
       {
        "command": "ID_VM_OPTION_SWITCH7",
        "kind": "command",
+       "label": "CMU-800 Tempo -1",
+       "note": "absent in Android menu",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH8",
+       "kind": "command",
        "label": "CMU-800 Tempo 160",
        "note": "absent in Android menu",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH9",
+       "kind": "command",
+       "label": "CMU-800 Melody Sustain +",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH10",
+       "kind": "command",
+       "label": "CMU-800 Melody Sustain -",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH11",
+       "kind": "command",
+       "label": "CMU-800 Melody Decay +",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH12",
+       "kind": "command",
+       "label": "CMU-800 Melody Decay -",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH13",
+       "kind": "command",
+       "label": "CMU-800 Bass Decay +",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH14",
+       "kind": "command",
+       "label": "CMU-800 Bass Decay -",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH15",
+       "kind": "command",
+       "label": "CMU-800 Chord Decay +",
+       "origin": "rc"
+      },
+      {
+       "command": "ID_VM_OPTION_SWITCH16",
+       "kind": "command",
+       "label": "CMU-800 Chord Decay -",
        "origin": "rc"
       },
       {

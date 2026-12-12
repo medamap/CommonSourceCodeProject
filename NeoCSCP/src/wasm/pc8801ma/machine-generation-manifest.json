@@ -106,7 +106,7 @@
   },
   "config_name": "\"pc8801ma\"",
   "device_name": "\"NEC PC-8801MA\"",
-  "generated_at": "2026-12-04T23:31:14",
+  "generated_at": "2026-12-11T11:55:24",
   "machine": "pc8801ma",
   "output_sha256": {
     "src/config.cpp": "2caa1cbbf7c48fb4de10543c74fcb65cdfe3d059774df67addbfedb04dfea083",
@@ -122,7 +122,7 @@
       "dropped_lines": 201,
       "kept_lines": 307
     },
-    "macro_count": 4903
+    "macro_count": 4917
   },
   "schema": "neocscp-machine-generation/1",
   "sources_of_truth": {

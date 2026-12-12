@@ -3,6 +3,9 @@
     "device_macros": {
       "ay_3_891x": "NEO_MACHINE_DEVICE_AY_3_891X",
       "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "cmu800envelope": "NEO_MACHINE_DEVICE_CMU800ENVELOPE",
+      "cmu800rhythm": "NEO_MACHINE_DEVICE_CMU800RHYTHM",
+      "cmu800tone": "NEO_MACHINE_DEVICE_CMU800TONE",
       "disk": "NEO_MACHINE_DEVICE_DISK",
       "event": "NEO_MACHINE_DEVICE_EVENT",
       "fmgen/fmgen": "NEO_MACHINE_DEVICE_FMGEN_FMGEN",
@@ -27,6 +30,9 @@
     "device_set": [
       "ay_3_891x",
       "cmu800",
+      "cmu800envelope",
+      "cmu800rhythm",
+      "cmu800tone",
       "disk",
       "event",
       "fmgen/fmgen",
@@ -57,7 +63,7 @@
     ]
   },
   "build_targets": {
-    "core_source_count": 35,
+    "core_source_count": 38,
     "defines": [
       "-D_PC8001=1"
     ],
@@ -67,6 +73,9 @@
     "vm_sources": [
       "src/vm/ay_3_891x.cpp",
       "src/vm/cmu800.cpp",
+      "src/vm/cmu800envelope.cpp",
+      "src/vm/cmu800rhythm.cpp",
+      "src/vm/cmu800tone.cpp",
       "src/vm/disk.cpp",
       "src/vm/event.cpp",
       "src/vm/fmgen/fmgen.cpp",
@@ -91,12 +100,12 @@
   },
   "config_name": "\"pc8001\"",
   "device_name": "\"NEC PC-8001\"",
-  "generated_at": "2026-12-04T23:31:13",
+  "generated_at": "2026-12-11T11:55:24",
   "machine": "pc8001",
   "output_sha256": {
     "src/config.cpp": "e52814d6cd9ce74a5391aa6279cf9f52e8e96052010f5bec6a89914e6e0da35f",
     "src/config.h": "0639c96c47f2e0b6b23c7f816f1e7d4a0b4b4c8d1702b42f6a176e7c21a1d494",
-    "src/machine_devices.h": "2df938d59a440d4a45b9887cef92820d7a6f20c482825b2ab8e709860dfb1f80"
+    "src/machine_devices.h": "fb226411d1d5907c1e42da62ec614f814ef06a5eae7bbe407119befd0d9096fa"
   },
   "projection": {
     "config_header": {
@@ -107,7 +116,7 @@
       "dropped_lines": 212,
       "kept_lines": 296
     },
-    "macro_count": 4876
+    "macro_count": 4890
   },
   "schema": "neocscp-machine-generation/1",
   "sources_of_truth": {

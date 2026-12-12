@@ -3,6 +3,9 @@
     "device_macros": {
       "and": "NEO_MACHINE_DEVICE_AND",
       "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "cmu800envelope": "NEO_MACHINE_DEVICE_CMU800ENVELOPE",
+      "cmu800rhythm": "NEO_MACHINE_DEVICE_CMU800RHYTHM",
+      "cmu800tone": "NEO_MACHINE_DEVICE_CMU800TONE",
       "datarec": "NEO_MACHINE_DEVICE_DATAREC",
       "disk": "NEO_MACHINE_DEVICE_DISK",
       "event": "NEO_MACHINE_DEVICE_EVENT",
@@ -26,6 +29,9 @@
     "device_set": [
       "and",
       "cmu800",
+      "cmu800envelope",
+      "cmu800rhythm",
+      "cmu800tone",
       "datarec",
       "disk",
       "event",
@@ -55,7 +61,7 @@
     ]
   },
   "build_targets": {
-    "core_source_count": 34,
+    "core_source_count": 37,
     "defines": [
       "-D_MZ80A=1"
     ],
@@ -65,6 +71,9 @@
     "vm_sources": [
       "src/vm/and.cpp",
       "src/vm/cmu800.cpp",
+      "src/vm/cmu800envelope.cpp",
+      "src/vm/cmu800rhythm.cpp",
+      "src/vm/cmu800tone.cpp",
       "src/vm/datarec.cpp",
       "src/vm/disk.cpp",
       "src/vm/event.cpp",
@@ -88,12 +97,12 @@
   },
   "config_name": "\"mz80a\"",
   "device_name": "\"SHARP MZ-80A\"",
-  "generated_at": "2026-12-04T23:31:12",
+  "generated_at": "2026-12-11T11:55:23",
   "machine": "mz80a",
   "output_sha256": {
     "src/config.cpp": "72f7e314e69b498bdb9e3c6bd506de7e414f3dc1026275c4d52cf1189aac649f",
     "src/config.h": "05d0f3f0cd8f9da27f079f4f230db2ac91166c923d4202d1d581305d6a41f5de",
-    "src/machine_devices.h": "ea30719d9e189451030b048f3caccd5818a184cf176375d6e9085daefc56f0fe"
+    "src/machine_devices.h": "535853216a6a42db7b5d72316a6dd61953e0082516aaa85ca4ce00d8e40b3c05"
   },
   "projection": {
     "config_header": {
@@ -104,7 +113,7 @@
       "dropped_lines": 263,
       "kept_lines": 245
     },
-    "macro_count": 4844
+    "macro_count": 4857
   },
   "schema": "neocscp-machine-generation/1",
   "sources_of_truth": {
