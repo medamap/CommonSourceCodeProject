@@ -145,6 +145,9 @@ class IMacVmConfig {
   // Saves core `config` to `{machine}.ini` through generated `save_config()`.
   virtual Status save_core_config(const std::string& path) const = 0;
 
+  // Number of choices the compiled core exposes for a Device radio field.
+  virtual int device_menu_radio_limit(const std::string&) const { return 0; }
+
   // Reads or writes an integer/boolean field of core `config_t` by canonical name.
   virtual bool read_core_config_int(const std::string& field,
                                     std::int32_t* value) const = 0;

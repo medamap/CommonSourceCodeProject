@@ -87,6 +87,7 @@ class MacX1Vm final : public IMacVm,
   std::string config_file_path() const override;
   Status load_core_config(const std::string& path) override;
   Status save_core_config(const std::string& path) const override;
+  int device_menu_radio_limit(const std::string& field) const override;
   bool read_core_config_int(const std::string& field,
                             std::int32_t* value) const override;
   bool write_core_config_int(const std::string& field,
@@ -220,6 +221,7 @@ class MacX1Vm final : public IMacVm,
 
  private:
   MacX1Vm();
+  void refresh_core_device_bindings();
   Status refresh_snapshot();
   // TEM-0255: recomputes the joypad status word of the JoyKey mode and
   // hands it to the core.

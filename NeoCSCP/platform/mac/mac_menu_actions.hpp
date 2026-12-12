@@ -10,8 +10,10 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <unordered_map>
 
 #include "mac_menu_config.hpp"
+#include "mac_menu_data.hpp"
 #include "neo/menu.hpp"
 
 namespace neo::mac {
@@ -65,7 +67,8 @@ class MacMenuActions {
   // the same `{machine}.ini` file.
   static std::unique_ptr<MacMenuActions> create(
       const std::string& config_path,
-      IMacVmConfig* core_config = nullptr);
+      IMacVmConfig* core_config = nullptr,
+      const std::vector<MacMenuNodeData>* machine_rows = nullptr);
 
   // The configuration the menu writes.
   MacMenuConfig& config() { return config_; }
@@ -87,6 +90,10 @@ class MacMenuActions {
   // The state of an item of the menu: true when the item is checked.
   bool checked(const std::string& command) const;
 
+  // Device actions are generated globally, but only that machine's rows are exposed.
+  bool device_command_present(const std::string& command) const;
+  bool device_command_enabled(const std::string& command) const;
+
   // Applies the click of an item of the menu.
   //
   // The configuration is updated and the file of the configuration of the
@@ -106,6 +113,8 @@ class MacMenuActions {
   neo::MenuActionEngine engine_;
   std::string config_path_;
   IMacVmConfig* core_config_ = nullptr;
+  bool has_machine_rows_ = false;
+  std::unordered_map<std::string, bool> device_rows_;
 };
 
 } // namespace neo::mac

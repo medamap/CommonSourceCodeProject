@@ -17,4 +17,7 @@ const std::vector<neo::MenuActionSpec>& mac_menu_action_specs();
 // The radio groups of the menu of the Mac version.
 const std::vector<neo::MenuActionGroup>& mac_menu_action_groups();
 
+// True for commands derived from the original Windows Device/CPU rules.
+bool mac_is_device_menu_action(const std::string& command);
+
 } // namespace neo::mac

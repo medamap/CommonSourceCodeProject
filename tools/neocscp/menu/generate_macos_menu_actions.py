@@ -68,6 +68,7 @@ DRAFT = pathlib.Path("persistent/menu/draft-v7/menu-draft.json")
 PROPOSAL = pathlib.Path("persistent/menu/draft-v7/wasm-gui-x1turbo-proposal.json")
 LABELS = pathlib.Path("persistent/resource-labels/labels.json")
 ANDROID_OSD = pathlib.Path("src/Android/osd.h")
+WINMAIN = pathlib.Path("src/win32/winmain.cpp")
 TARGET = pathlib.Path("NeoCSCP/platform/mac/mac_menu_actions_data.cpp")
 
 # The conditions of the reference handlers that hold only on the Windows
@@ -311,6 +312,54 @@ def radio_value(entry: dict, command_id: int, labels: Labels, filters: dict[str,
     return (command_id - labels.value(entry["base"])) * entry["factor"]
 
 
+def win_device_actions(labels: Labels) -> dict[str, dict]:
+    """Derive state and effects from the Windows Device ID families, not x1turbo."""
+    src = (REPO / WINMAIN).read_text(encoding="cp932", errors="replace")
+    src = re.sub(r"//[^\n]*|/\*.*?\*/", "", src, flags=re.S)
+    writes: dict[str, bool] = {}
+    for match in re.finditer(r"((?:case ID_\w+:\s*)+)(.*?)(?:\bbreak\s*;)", src, re.S):
+        cases, body = match.groups()
+        for cmd in re.findall(r"case (ID_\w+):", cases):
+            writes.setdefault(cmd, "emu->update_config()" in body)
+    result: dict[str, dict] = {}
+
+    def add(cmd: str, kind: str, field: str, *, base: str = "", value: int = 0) -> None:
+        if cmd not in writes:
+            raise ValueError(f"Windows Device command has no handler: {cmd}")
+        result[cmd] = dict(
+            command=cmd, id=labels.value(cmd), kind=kind, field=field,
+            group=f"{field}:{base}" if base else "", value=value,
+            rule="kToggle" if kind == "kCheck" else "kNone",
+            predicate="kNonZero", modulus=0, action="kNone", argument=0,
+            effects=["kUpdateConfig"] if writes[cmd] else [], comments=[])
+
+    for base, field in re.findall(
+        r"CheckMenuRadioItem\(hMenu,\s*(ID_(?:VM_\w+|CPU_POWER)0),[^,\n]+,\s*\1 \+ config\.(\w+),",
+        src,
+    ):
+        for index in range(5 if field == "cpu_power" else 8):
+            cmd = base[:-1] + str(index)
+            add(cmd, "kRadio", field, base=base, value=index)
+    assert {e["field"] for e in result.values()} == {
+        "boot_mode","cpu_type","device_type","drive_type","keyboard_type","mouse_type",
+        "joystick_type","sound_type","monitor_type","printer_type","serial_type","cpu_power"}
+    for base, field in re.findall(
+        r"CheckMenuItem\(hMenu,\s*(ID_VM_\w+0) \+ i,\s*\(config\.(\w+) & \(1 << i\)\)",
+        src,
+    ):
+        for index in range(32):
+            add(base[:-1]+str(index), "kCheck", f"{field}_bit_{index}")
+    assert sum("_bit_" in e["field"] for e in result.values()) == 64
+    for command, field in re.findall(
+        r"CheckMenuItem\(hMenu,\s*(ID_VM_\w+),\s*config\.(\w+) \? MF_CHECKED : MF_UNCHECKED",
+        src,
+    ):
+        add(command, "kCheck", field)
+    assert {"ID_VM_SOUND_NOISE_FDD","ID_VM_SOUND_NOISE_CMT","ID_VM_SOUND_TAPE_SIGNAL",
+            "ID_VM_SOUND_TAPE_VOICE","ID_VM_MONITOR_SCANLINE","ID_VM_MONITOR_SCANLINE_AUTO"} <= result.keys()
+    return result
+
+
 def build_entries() -> tuple[list[dict], list[dict]]:
     draft, _proposal, labels, filters = load()
     handler_unit = next(unit for unit in draft["handler_units"] if unit["platform"] == "android")
@@ -324,7 +373,16 @@ def build_entries() -> tuple[list[dict], list[dict]]:
     entries: list[dict] = []
     radio_groups: dict[str, dict] = {}
 
-    for command in enabled_commands():
+    device = win_device_actions(labels)
+    for command in dict.fromkeys([*enabled_commands(), *device]):
+        if command in device:
+            entry = device[command]
+            entries.append(entry)
+            if entry["group"]:
+                record = radio_groups.setdefault(entry["group"],
+                    {"name": entry["group"], "field": entry["field"], "members": []})
+                record["members"].append(command)
+            continue
         command_id = labels.value(command)
         group = groups.get(command)
         entry = {
@@ -427,12 +485,15 @@ def render(entries: list[dict], groups: list[dict]) -> str:
     lines.append("//")
     lines.append(f"// source: {DRAFT}")
     lines.append(f"// source sha256: {sha256(REPO / DRAFT)}")
+    lines.append(f"// source: {WINMAIN}")
+    lines.append(f"// source sha256: {sha256(REPO / WINMAIN)}")
     lines.append(f"// dataset: {LABELS}")
     lines.append(f"// dataset sha256: {sha256(REPO / LABELS)}")
     lines.append(f"// dataset: {PROPOSAL}")
     lines.append(f"// dataset sha256: {sha256(REPO / PROPOSAL)}")
     lines.append("")
     lines.append('#include "mac_menu_actions_data.hpp"')
+    lines.append("#include <unordered_set>")
     lines.append("")
     lines.append("namespace neo::mac {")
     lines.append("namespace {")
@@ -490,6 +551,15 @@ def render(entries: list[dict], groups: list[dict]) -> str:
     lines.append("  static const std::vector<MenuActionGroup> groups(")
     lines.append("      std::begin(kMenuActionGroups), std::end(kMenuActionGroups));")
     lines.append("  return groups;")
+    lines.append("}")
+    lines.append("")
+    lines.append("bool mac_is_device_menu_action(const std::string& command) {")
+    lines.append("  static const std::unordered_set<std::string> commands{")
+    _, _, labels, _ = load()
+    for cmd in sorted(win_device_actions(labels)):
+        lines.append(f'    "{cmd}",')
+    lines.append("  };")
+    lines.append("  return commands.count(command) != 0;")
     lines.append("}")
     lines.append("")
     lines.append("} // namespace neo::mac")

@@ -1,5 +1,8 @@
 #include "mac_shell.hpp"
 
+#include "mac_menu_actions_data.hpp"
+#include "mac_menu_data_per_machine.hpp"
+
 #include "mac_cp_observe.hpp"
 #include "mac_config_rotation.hpp"
 #include "mac_home.hpp"
@@ -2468,7 +2471,8 @@ Status MacShell::initialize() {
     struct stat st {};
     machine_ini_existed = (::stat(machine_ini_path_.c_str(), &st) == 0);
   }
-  menu_actions_ = MacMenuActions::create(machine_ini_path_, vm_config_);
+  menu_actions_ = MacMenuActions::create(machine_ini_path_, vm_config_,
+                                          &mac_menu_nodes_per_machine(config_.machine));
   if (menu_actions_ != nullptr && machine_ini_existed) {
     const auto loaded_policy = make_layout_policy_from_menu_config(menu_actions_->config());
     if (loaded_policy.status.ok() && loaded_policy.value.has_value()) {
@@ -5220,7 +5224,8 @@ bool MacShell::query_menu_command(const std::string& command,
   }
   if (menu_actions_ == nullptr) return false;
   const neo::MenuActionSpec* spec = menu_actions_->engine().find(command);
-  if (spec == nullptr) return false;
+  if (spec == nullptr || (mac_is_device_menu_action(command) &&
+                          !menu_actions_->device_command_present(command))) return false;
   if (id_out != nullptr) *id_out = spec->id;
   if (checked_out != nullptr) *checked_out = menu_actions_->checked(command);
   return true;
@@ -5280,8 +5285,8 @@ bool MacShell::query_menu_command_id(std::int32_t command_id,
                                      bool* checked_out) const {  if (menu_actions_ == nullptr) return false;
   const neo::MenuActionSpec* spec = menu_actions_->engine().find_by_id(command_id);
   if (spec == nullptr) return false;
+  if (!query_menu_command(spec->command, nullptr, checked_out)) return false;
   if (name_out != nullptr) *name_out = spec->command;
-  if (checked_out != nullptr) *checked_out = menu_actions_->checked(spec->command);
   return true;
 }
 
@@ -5290,10 +5295,9 @@ void MacShell::refresh_menu_hooks() {
   MacMediaController* raw_media = media_.get();
   MacStateController* raw_state = state_.get();
   MacMenuActions* raw_actions = menu_actions_.get();
-  IMacVmConfig* raw_vm_config = vm_config_;
   const MacShell* raw_shell = this;
   menu_->set_command_state_hook(
-      [raw_media, raw_state, raw_actions, raw_vm_config, raw_shell](
+      [raw_media, raw_state, raw_actions, raw_shell](
           const std::string& command, bool* enabled, bool* checked,
           bool* radio, std::optional<std::string>* dynamic_label) {
         if (raw_shell != nullptr && command == kMacHostPadCommand) {
@@ -5364,16 +5368,11 @@ void MacShell::refresh_menu_hooks() {
             raw_state->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
           return true;
         }
-        if (raw_actions != nullptr && raw_vm_config != nullptr &&
-            (command.rfind("ID_VM_DRIVE_TYPE", 0) == 0 ||
-             command.rfind("ID_VM_MONITOR_TYPE", 0) == 0)) {
-          const neo::MenuActionSpec* spec = raw_actions->engine().find(command);
-          if (spec != nullptr) {
-            if (enabled != nullptr) *enabled = true;
-            if (radio != nullptr) *radio = (spec->kind == neo::MenuActionKind::kRadio);
-            if (checked != nullptr) *checked = raw_actions->checked(command);
-            return true;
-          }
+        if (raw_actions != nullptr && mac_is_device_menu_action(command)) {
+          if (enabled != nullptr) *enabled = raw_actions->device_command_enabled(command);
+          if (radio != nullptr) *radio = raw_actions->engine().is_radio(command);
+          if (checked != nullptr) *checked = raw_actions->checked(command);
+          return true;
         }
         return false;
       });
