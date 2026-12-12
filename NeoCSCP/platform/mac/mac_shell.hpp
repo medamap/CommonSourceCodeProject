@@ -368,14 +368,13 @@ class MacShell {
   Status apply_menu_layout_config();
   Status set_surface_policy(const MacSurfacePolicy& policy);
   Status set_filter_settings(const FilterSettings& settings);
-  // The display filter of the platform menu (Mac > Display > Filter,
-  // TEM-0161): the requested sampling, its effective form after the
-  // negotiation with the backend capabilities, and whether the active
-  // backend can sample bilinear at all.  The request is persisted in
-  // the shell configuration; the menu and the mailbox share these.
+  // Host DOT overrides the legacy mailbox sampling preference.
+  bool dot_mode() const {
+    return menu_actions_ && menu_actions_->config().shader_dot > 0;
+  }
   Sampling display_filter() const {
-    return config_.display_filter == "nearest" ? Sampling::Nearest
-                                               : Sampling::Bilinear;
+    return dot_mode() || config_.display_filter == "nearest"
+               ? Sampling::Nearest : Sampling::Bilinear;
   }
   Sampling effective_display_filter() const {
     return effective_filters().effective.sampling;
@@ -869,6 +868,7 @@ class MacShell {
   MacShell();
   // TEM-0231: the live apply of the draw method (without a write of the
   // file of the machine).
+  Status apply_host_filters();
   Status apply_draw_method(const std::string& name);
   void refresh_menu_hooks();
   void bind_presented_screenshot_reader();

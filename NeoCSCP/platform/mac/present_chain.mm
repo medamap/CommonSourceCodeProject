@@ -127,7 +127,10 @@ backend::BackendProbeReport MacProbeProvider::probe(BackendId id,
     case BackendId::Metal: {
       // The Metal candidate of the Mac chain: the report of the accepted
       // Metal backend, which asks the machine for a real device.
-      return metal::probe_report(metrics);
+      report = metal::probe_report(metrics);
+      // The common VM filter stage does not require native effect shaders.
+      report.capabilities.shader_effects = false;
+      return report;
     }
     case BackendId::CoreGraphicsQuartz: {
       report.compiled_in = true;

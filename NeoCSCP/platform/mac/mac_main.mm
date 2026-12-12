@@ -3129,6 +3129,32 @@ int main(int argc, char** argv) {
     });
     const std::string initial_json = raw_host->probe_window_content_json();
 
+    // Read successive presentations of one VM frame, without advancing
+    // emulation between menu commands (avoid boot animation differences).
+    if (const char* dir = std::getenv("NEOCSCP_WINDOW_PROBE_FILTER_DIR"); dir && *dir) {
+      if (!raw_shell || !raw_host->window_visible() || !raw_shell->menu()) return 1;
+      auto capture = [&](const char* item, const char* name) {
+        const std::string command = std::string("ID_FILTER_") + item;
+        if (!raw_shell->invoke_menu_command(command).ok() ||
+            !raw_shell->screen().draw_screen_if_dirty().ok()) return false;
+        const auto& screen = raw_shell->screen();
+        const auto rect = raw_shell->last_vm_screen_rect();
+        std::printf("filter %s backend=%s effect=%s sampling=%s shader=%d rect=%d,%d,%d,%d\n",
+                    name, raw_shell->draw_method_active().c_str(),
+                    screen.effective_filters().effective.effect.c_str(),
+                    raw_shell->display_filter_effective_name().c_str(),
+                    screen.backend_capabilities().shader_effects,
+                    rect.x, rect.y, rect.width, rect.height);
+        return raw_shell->capture_presented_window_png(
+            std::string(dir) + "/" + name + ".png").ok();
+      };
+      if (!capture("NONE", "none") || !capture("BLUR", "blur") ||
+          !capture("RGB", "rgb") || !capture("GREEN", "green") ||
+          !capture("NONE", "reset") || !capture("DOT", "dot") ||
+          !capture("DOT", "restored") || !capture("SUPERIMPOSE", "key") ||
+          !capture("SUPERIMPOSE", "half") || !capture("SUPERIMPOSE", "off")) return 1;
+    }
+
     // TEM-0364: opt-in real-window probe, with local canvas input only.
     if (const char* dir = std::getenv("NEOCSCP_WINDOW_PROBE_FONT_DIR");
         dir != nullptr && dir[0] != '\0') {

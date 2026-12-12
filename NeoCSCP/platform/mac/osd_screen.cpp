@@ -78,6 +78,52 @@ Result<ByteBuffer> canonicalize_vm_frame_rgba8(const FrameLease& lease) {
   return {ok(), std::move(out)};
 }
 
+// Apply Android Host effects to the VM texture only, before UI composition.
+// Coordinates are in source pixels so the mask stays fixed when resizing.
+void apply_host_filter(ByteBuffer& rgba, std::size_t width, std::size_t height,
+                       const std::string& effect, int superimpose) {
+  const bool blur = effect == "blur";
+  const bool rgb = effect == "rgb";
+  const bool green = effect == "green";
+  if (!blur && !rgb && !green && !superimpose) return;
+  const ByteBuffer source = blur ? rgba : ByteBuffer{};
+  const std::size_t stride = width * 4;
+  for (std::size_t y = 0; y < height; ++y) {
+    for (std::size_t x = 0; x < width; ++x) {
+      const auto i = y * stride + x * 4;
+      auto* pixel = rgba.data() + i;
+      if (blur) {
+        // Clamp the 3x3 box kernel at all edges, including one-pixel axes.
+        const auto left = x ? i - 4 : i;
+        const auto right = x + 1 < width ? i + 4 : i;
+        for (int c = 0; c < 3; ++c) {
+          int sum = 0;
+          for (auto j : {left + c, i + c, right + c}) {
+            sum += source[y ? j - stride : j] + source[j] +
+                   source[y + 1 < height ? j + stride : j];
+          }
+          pixel[c] = (sum + 4) / 9;
+        }
+      }
+      // Android keys near-black to transparent or half-transparent.
+      if (superimpose && pixel[0] <= 12 && pixel[1] <= 12 && pixel[2] <= 12) {
+        pixel[3] = superimpose == 1 ? 0 : 128;
+      }
+      const int channel = (x + y) % 3;
+      if (rgb) {
+        for (int c = 0; c < 3; ++c) {
+          pixel[c] = c == channel ? std::min(255, pixel[c] * 3) : pixel[c] / 2;
+        }
+      } else if (green) {
+        constexpr int gain[] = {7, 12, 8};
+        const int gray = 299 * pixel[0] + 587 * pixel[1] + 114 * pixel[2];
+        pixel[0] = pixel[2] = 0;
+        pixel[1] = std::min(255, (gray * gain[channel] + 5000) / 10000);
+      }
+    }
+  }
+}
+
 } // namespace
 
 MacScreen::~MacScreen() { release(); }
@@ -323,6 +369,8 @@ Status MacScreen::refresh_backend_capabilities() {
   if (config_.backend == nullptr) return status(Status::NoSurface, "no backend is configured");
   const ProbeResult probed = config_.backend->probe(metrics_);
   backend_capabilities_ = probed.capabilities;
+  // Host effects run on the CPU. The Mac chain has no effect shaders.
+  backend_capabilities_.shader_effects = false;
   const auto negotiated = negotiate_mac_filters(config_.filter_settings, backend_capabilities_);
   if (!negotiated.status.ok()) return negotiated.status;
   if (negotiated.value.has_value()) {
@@ -401,7 +449,8 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
   // Color-vision application point for the VM framebuffer.
   ByteBuffer transformed_rgba;
   ImageView vm_upload_view{};
-  if (cv_mode == MacColorVisionMode::C) {
+  const auto& effect = effective_filters_.effective.effect;
+  if (cv_mode == MacColorVisionMode::C && effect == "normal" && !config_.superimpose) {
     vm_upload_view = ImageView{lease.format, lease.width, lease.height, lease.stride_bytes,
                                Bytes{lease.storage->data(), lease.storage->size()}};
   } else {
@@ -410,6 +459,7 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
       return canonical.status;
     }
     transformed_rgba = std::move(*canonical.value);
+    apply_host_filter(transformed_rgba, lease.width, lease.height, effect, config_.superimpose);
     const Status applied = apply_color_vision_rgba8(
         transformed_rgba.data(), lease.width, lease.height, lease.width * 4u, cv_mode);
     if (!applied.ok()) return applied;

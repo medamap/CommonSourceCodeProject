@@ -151,3 +151,13 @@ PRODUCT_LOCAL_ACTIONS = {
         "comments": [],
     },
 }
+
+
+def mac_platform_nodes(product: dict):
+    """Host > Filter owns sampling and effects. Skip the legacy Mac subtree."""
+    omitted = {"mac-menu-node:platform-display-filter"}
+    for node in product.get("nodes", []):
+        if node["id"] in omitted or node.get("parent_id") in omitted:
+            omitted.add(node["id"])
+            continue
+        yield node

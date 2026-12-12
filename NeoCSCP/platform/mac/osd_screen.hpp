@@ -113,6 +113,7 @@ struct ScreenConfig {
   // Requested presentation filters (Nearest/Bilinear sampling, effect,
   // color-vision mode C/P/PA/D/DA, and ui_color_vision flag).
   FilterSettings filter_settings{};
+  int superimpose = 0;  // Near-black alpha key: off, transparent, half.
   // Number of file and system icons to lay out in the icon bands (§6).
   std::uint32_t file_icon_count = 0;
   std::uint32_t system_icon_count = kDefaultSystemIconCount;
@@ -131,9 +132,8 @@ struct ScreenConfig {
 // the surface at the size the frame is presented at, hands the frame over as a
 // FrameLease, and presents it.
 //
-// Presentation size rules are the ones of src/win32/osd_screen.cpp. The CRT
-// filter and the rotation are not implemented here: filters belong to the
-// render abstraction (FilterSettings) and rotation to the layout (Orientation).
+// Presentation size rules are the ones of src/win32/osd_screen.cpp. Host effects
+// are applied before upload. Rotation belongs to the layout (Orientation).
 class MacScreen {
  public:
   MacScreen() = default;
@@ -164,6 +164,10 @@ class MacScreen {
   // or icon counts at runtime.
   Status set_layout_policy(const LayoutPolicy& policy);
   Status set_surface_policy(const MacSurfacePolicy& policy);
+  void set_superimpose(int mode) {
+    config_.superimpose = mode;
+    dirty_ = true;
+  }
   Status set_filter_settings(const FilterSettings& settings);
   void set_progress(bool visible, std::uint32_t percent);
   void set_icon_counts(std::uint32_t file_count, std::uint32_t system_count);

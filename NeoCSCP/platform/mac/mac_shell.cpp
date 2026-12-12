@@ -41,6 +41,16 @@
 namespace neo::mac {
 namespace {
 
+// Values from the generated ID_FILTER_NONE radio group.
+const char* host_effect(int type) {
+  switch (type) {
+    case 1: return "blur";
+    case 2: return "rgb";
+    case 3: return "green";
+    default: return "normal";
+  }
+}
+
 Status invalid(const std::string& detail) { return Status{Status::InvalidArgument, detail}; }
 
 // The VM of the shell seen by the step boundary.
@@ -2127,6 +2137,7 @@ std::uint64_t MacShell::visual_state_hash() const {
   mix_u64(config_.fullscreen ? 1u : 0u);
   mix_u64(static_cast<std::uint64_t>(filter_settings_.sampling));
   mix_u64(filter_settings_.ui_color_vision ? 1u : 0u);
+  mix_str(filter_settings_.effect);
   mix_str(filter_settings_.color_vision);
 
   if (menu_ != nullptr) {
@@ -2453,11 +2464,9 @@ Status MacShell::initialize() {
   surface_policy_.retina_scale = options_.backing_scale > 0 ? options_.backing_scale : 1u;
   filter_settings_ = FilterSettings{};
   filter_settings_.color_vision = to_string(MacColorVisionMode::C);
-  filter_settings_.sampling = display_filter();
   screen_config.apply_layout = true;
   screen_config.layout_policy = layout_policy_;
   screen_config.surface_policy = surface_policy_;
-  screen_config.filter_settings = filter_settings_;
   screen_config.file_icon_count = options_.file_icon_count;
   screen_config.system_icon_count = options_.system_icon_count;
   // The menu of the emulator.  The menu is optional: when the font of the
@@ -2473,6 +2482,13 @@ Status MacShell::initialize() {
   }
   menu_actions_ = MacMenuActions::create(machine_ini_path_, vm_config_,
                                           &mac_menu_nodes_per_machine(config_.machine));
+  if (menu_actions_) {
+    const auto& mc = menu_actions_->config();
+    filter_settings_.effect = host_effect(mc.shader_type);
+    screen_config.superimpose = mc.shader_superimpose;
+  }
+  filter_settings_.sampling = display_filter();
+  screen_config.filter_settings = filter_settings_;
   if (menu_actions_ != nullptr && machine_ini_existed) {
     const auto loaded_policy = make_layout_policy_from_menu_config(menu_actions_->config());
     if (loaded_policy.status.ok() && loaded_policy.value.has_value()) {
@@ -3982,7 +3998,7 @@ bool MacShell::query_draw_method_state(
 Status MacShell::set_display_filter(Sampling sampling) {
   if (!initialized_) return invalid("the shell is not initialized");
   FilterSettings next = filter_settings_;
-  next.sampling = sampling;
+  next.sampling = dot_mode() ? Sampling::Nearest : sampling;
   const Status applied = set_filter_settings(next);
   if (!applied.ok()) return applied;
   config_.display_filter =
@@ -4172,14 +4188,18 @@ Status MacShell::undo_config() {
   if (!config_.render_backend.empty() && config_.render_backend != render_backend_requested_) {
     (void)apply_draw_method(config_.render_backend);
   }
-  const Sampling sampling = config_.display_filter == "nearest" ? Sampling::Nearest
-                                                                 : Sampling::Bilinear;
-  if (sampling != effective_display_filter()) {
-    FilterSettings next = filter_settings_;
-    next.sampling = sampling;
-    (void)set_filter_settings(next);
+  return apply_host_filters();
+}
+
+Status MacShell::apply_host_filters() {
+  FilterSettings next = filter_settings_;
+  next.sampling = display_filter();
+  if (menu_actions_) {
+    const auto& mc = menu_actions_->config();
+    next.effect = host_effect(mc.shader_type);
+    screen_.set_superimpose(mc.shader_superimpose);
   }
-  return Status{};
+  return set_filter_settings(next);
 }
 
 bool MacShell::undo_config_available() const {
@@ -5106,10 +5126,7 @@ Status MacShell::invoke_menu_command(const std::string& command,
   }
   if (command == "display_filter_bilinear" ||
       command == "display_filter_nearest") {
-    // The Filter radio group of the platform menu (TEM-0161). The
-    // shell owns the setting; the negotiation in the screen layer
-    // keeps the effective sampling at Nearest on a backend without
-    // the bilinear capability.
+    // Backward compatibility for scripted callers of the old command IDs.
     return set_display_filter(command == "display_filter_bilinear"
                                   ? Sampling::Bilinear
                                   : Sampling::Nearest);
@@ -5168,6 +5185,17 @@ Status MacShell::invoke_menu_command(const std::string& command,
       spec->kind == neo::MenuActionKind::kCheck) {
     if (config_changed_out != nullptr) {
       *config_changed_out = (spec->kind == neo::MenuActionKind::kCheck) || !was_checked;
+    }
+    if (spec->field == "shader_type" || spec->field == "shader_dot" ||
+        spec->field == "shader_superimpose") {
+      // A legacy Nearest preference must not lock DOT on after the
+      // user explicitly turns it off in the unified Host menu.
+      if (spec->field == "shader_dot" && !dot_mode() && config_.display_filter == "nearest") {
+        config_.display_filter = "bilinear";
+        const auto saved = save_shell_config();
+        if (!saved.ok()) return saved;
+      }
+      return apply_host_filters();
     }
     if (spec->field == "full_speed") {
       set_speed_mode(menu_actions_->config().full_speed ? MacSpeedMode::FullSpeed

@@ -1030,11 +1030,14 @@ Result<FilterSelection> negotiate_mac_filters(const FilterSettings& requested,
   const std::string lower_effect = to_lower_ascii(requested.effect);
   const bool effect_active = !lower_effect.empty() && lower_effect != "normal" &&
                              lower_effect != "none";
-  if (effect_active && !capabilities.shader_effects) {
+  // The Mac screen applies these three effects before backend upload.
+  if (lower_effect == "blur" || lower_effect == "rgb" || lower_effect == "green") {
+    selection.effective.effect = lower_effect;
+  } else if (effect_active && !capabilities.shader_effects) {
     selection.effective.effect = "normal";
     selection.reasons.push_back(
         "backend lacks shader_effects capability; falling back to normal effect");
-  } else if (lower_effect.empty() || lower_effect == "none") {
+  } else if (!effect_active) {
     selection.effective.effect = "normal";
   }
 

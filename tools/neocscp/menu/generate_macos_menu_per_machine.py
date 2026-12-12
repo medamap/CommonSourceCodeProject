@@ -55,7 +55,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
     __package__ = "tools.neocscp.menu"
 
-from .product_local import PRODUCT_LOCAL_NODES
+from .product_local import PRODUCT_LOCAL_NODES, mac_platform_nodes
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
 DATA_DIR = pathlib.Path("persistent/menu-data")
@@ -111,7 +111,7 @@ def platform_rows(draft: dict, proposal: dict) -> tuple[list[dict], list[int]]:
     platform layer of the product is the same layer in every table.
     """
     product = draft.get("mac_product_menu", {})
-    nodes = product.get("nodes", [])
+    nodes = mac_platform_nodes(product)
     labels = {node["id"]: node.get("label", "") for node in proposal["nodes"]}
     index_of: dict[str, int] = {}
     rows: list[dict] = []
