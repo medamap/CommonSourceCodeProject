@@ -18,6 +18,8 @@
 
 namespace neo::mac {
 
+bool mac_is_floppy_option(const std::string& command);
+
 // The argument of the reset action that selects the special reset (the NMI)
 // of the machine instead of the ordinary reset.
 //
@@ -93,6 +95,7 @@ class MacMenuActions {
   // Device actions are generated globally, but only that machine's rows are exposed.
   bool device_command_present(const std::string& command) const;
   bool device_command_enabled(const std::string& command) const;
+  bool floppy_option_enabled(const std::string& command) const;
 
   // Applies the click of an item of the menu.
   //

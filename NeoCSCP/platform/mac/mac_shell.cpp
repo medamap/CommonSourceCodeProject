@@ -5368,8 +5368,11 @@ void MacShell::refresh_menu_hooks() {
             raw_state->query_menu_command_state(command, enabled, checked, radio, dynamic_label)) {
           return true;
         }
-        if (raw_actions != nullptr && mac_is_device_menu_action(command)) {
-          if (enabled != nullptr) *enabled = raw_actions->device_command_enabled(command);
+        if (raw_actions != nullptr &&
+            (mac_is_device_menu_action(command) || mac_is_floppy_option(command))) {
+          if (enabled != nullptr) *enabled = mac_is_floppy_option(command)
+              ? raw_actions->floppy_option_enabled(command)
+              : raw_actions->device_command_enabled(command);
           if (radio != nullptr) *radio = raw_actions->engine().is_radio(command);
           if (checked != nullptr) *checked = raw_actions->checked(command);
           return true;

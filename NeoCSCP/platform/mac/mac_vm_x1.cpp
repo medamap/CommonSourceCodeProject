@@ -2473,6 +2473,11 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
   [[maybe_unused]] int joy_pad = 0;
   [[maybe_unused]] int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
+  if (parse_indexed_field(field, "floppy_write_protected_", USE_FLOPPY_DISK, &idx)) {
+    if (impl_->emu == nullptr || !impl_->emu->is_floppy_disk_inserted(idx)) return false;
+    *value = impl_->emu->is_floppy_disk_protected(idx) ? 1 : 0;
+    return true;
+  }
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     *value = config.correct_disk_timing[idx] ? 1 : 0;
     return true;
@@ -2626,6 +2631,11 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
   [[maybe_unused]] int joy_pad = 0;
   [[maybe_unused]] int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
+  if (parse_indexed_field(field, "floppy_write_protected_", USE_FLOPPY_DISK, &idx)) {
+    if (impl_->emu == nullptr || !impl_->emu->is_floppy_disk_inserted(idx)) return false;
+    impl_->emu->is_floppy_disk_protected(idx, value != 0);
+    return true;
+  }
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     config.correct_disk_timing[idx] = (value != 0);
     return true;

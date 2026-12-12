@@ -42,7 +42,41 @@ void append_special_reset_spec(std::vector<neo::MenuActionSpec>* specs) {
   specs->push_back(std::move(spec));
 }
 
+// Win32 FD_MENU_ITEMS uses independent toggles. Write protection belongs
+// to the mounted disk; its field is a VM state projection, never an INI key.
+void append_floppy_specs(std::vector<neo::MenuActionSpec>* specs,
+                         const std::vector<MacMenuNodeData>* rows) {
+  const auto& menu_rows = rows != nullptr ? *rows : mac_menu_nodes();
+  for (int drive = 0; drive < 8; ++drive) {
+    const char* commands[] = {"ID_WRITE_PROTECT_FD", "ID_CORRECT_TIMING_FD", "ID_IGNORE_CRC_FD"};
+    const char* fields[] = {"floppy_write_protected_", "correct_disk_timing_", "ignore_disk_crc_"};
+    for (int option = 0; option < 3; ++option) {
+      const std::string command = commands[option] + std::to_string(drive + 1);
+      bool present = false;
+      for (const auto& row : menu_rows) {
+        if (row.kind == MacMenuNodeKind::Command && row.command == command && row.enabled)
+          present = true;
+      }
+      if (!present || has_spec(*specs, command)) continue;
+      specs->push_back({command, 42006 + drive * 100 + option,
+                        neo::MenuActionKind::kCheck, "", 0,
+                        fields[option] + std::to_string(drive),
+                        neo::MenuCheckPredicate::kNonZero, neo::MenuCheckRule::kToggle,
+                        0, neo::MenuCommandAction::kNone, 0, {neo::MenuEffect::kNone}});
+    }
+  }
+}
+
 }  // namespace
+
+bool mac_is_floppy_option(const std::string& command) {
+  for (const char* prefix : {"ID_WRITE_PROTECT_FD", "ID_CORRECT_TIMING_FD", "ID_IGNORE_CRC_FD"}) {
+    const std::string start(prefix);
+    if (command.size() == start.size() + 1 && command.compare(0, start.size(), start) == 0 &&
+        command.back() >= '1' && command.back() <= '8') return true;
+  }
+  return false;
+}
 
 MacMenuActions::MacMenuActions(neo::MenuActionEngine engine,
                                std::string config_path,
@@ -58,6 +92,7 @@ std::unique_ptr<MacMenuActions> MacMenuActions::create(
   std::vector<neo::MenuActionSpec> specs = mac_menu_action_specs();
   std::vector<neo::MenuActionGroup> groups = mac_menu_action_groups();
   append_special_reset_spec(&specs);
+  append_floppy_specs(&specs, machine_rows);
   auto actions = std::unique_ptr<MacMenuActions>(new MacMenuActions(
       neo::MenuActionEngine(std::move(specs), std::move(groups)),
       config_path, core_config));
@@ -140,7 +175,17 @@ bool MacMenuActions::checked(const std::string& command) const {
   return engine_.checked(command, port);
 }
 
+bool MacMenuActions::floppy_option_enabled(const std::string& command) const {
+  const auto* spec = engine_.find(command);
+  std::int32_t value = 0;
+  return mac_is_floppy_option(command) && spec != nullptr && core_config_ != nullptr &&
+         core_config_->read_core_config_int(spec->field, &value);
+}
+
 neo::Status MacMenuActions::click(const std::string& command, MacMenuActionTarget* target) {
+  if (mac_is_floppy_option(command) && !floppy_option_enabled(command)) {
+    return {Status::Unsupported, "Floppy option is unavailable: " + command};
+  }
   const bool device = mac_is_device_menu_action(command);
   if (device && !device_command_enabled(command)) {
     return {Status::Unsupported, "Device command is unavailable in this machine: " + command};
@@ -148,7 +193,8 @@ neo::Status MacMenuActions::click(const std::string& command, MacMenuActionTarge
   MacMenuConfigPort port(&config_, core_config_);
   const neo::MenuClickResult result = engine_.click(command, &port);
   if (!result.status.ok()) return result.status;
-  if (!device && result.config_changed && !config_path_.empty()) {
+  const bool disk_state = command.rfind("ID_WRITE_PROTECT_FD", 0) == 0;
+  if (!device && !disk_state && result.config_changed && !config_path_.empty()) {
     const Status status = save();
     if (!status.ok()) return status;
   }
