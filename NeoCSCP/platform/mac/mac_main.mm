@@ -3019,6 +3019,29 @@ int main(int argc, char** argv) {
                  sync.detail.c_str());
     return 1;
   }
+  // TEM-0352 opt-in real-window transport probe, using the production media
+  // manager, live VM port, frame loop, and presented-window capture path.
+  if (const char* tape = std::getenv("NEOCSCP_WINDOW_PROBE_TAPE_PATH"); tape && *tape) {
+    auto* shell = (*host.value)->shell();
+    auto* media = shell ? shell->media() : nullptr;
+    if (!media) return 1;
+    const auto opened = media->open_media(neo::media::MediaKind::Tape, 0, tape);
+    if (!opened.ok()) { std::fprintf(stderr,"tape probe open: %s\n",opened.detail.c_str()); return 1; }
+    const auto transport = media->push_tape_transport(neo::mac::MacTapeTransport::FastForward, 0);
+    if (!transport.ok()) return 1;
+    const auto started = std::chrono::steady_clock::now();
+    (void)(*host.value)->pump_events([&]() {
+      const auto progress=media->tape_progress();
+      return (progress.visible && progress.percent >= 10) ||
+          std::chrono::steady_clock::now()-started > std::chrono::seconds(15);
+    });
+    const auto progress=media->tape_progress();
+    shell->update_media_progress();
+    std::printf("tape probe: visible=%d percent=%u window_visible=%d\n",
+                progress.visible,progress.percent,(*host.value)->window_visible());
+    std::fflush(stdout);
+    if (!progress.visible || progress.percent == 0) return 1;
+  }
   if (const char* capture_env = std::getenv("NEOCSCP_CAPTURE_PRESENTED_PNG");
       capture_env != nullptr && capture_env[0] != '\0') {
     const std::string capture_path(capture_env);

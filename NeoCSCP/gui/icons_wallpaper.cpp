@@ -1153,6 +1153,35 @@ Result<std::shared_ptr<const OverlayLayout>> IconsWallpaperController::update_la
   return {Status{}, current_layout_};
 }
 
+Result<std::shared_ptr<const OverlayLayout>> IconsWallpaperController::adopt_layout(OverlayLayout layout) {
+  layout.generation = next_generation_++;
+  layout.policy = policy_;
+  for (auto& icon : layout.icons) {
+    if (icon.band == IconBandKind::Media) {
+      if (icon.index >= media_icons_.size()) return {make_status(Status::InvalidArgument, "media geometry count"), std::nullopt};
+      const auto& state = media_icons_[icon.index];
+      icon.id=state.id; icon.label=state.label; icon.media_kind=state.kind; icon.drive_index=state.drive_index;
+    } else {
+      if (icon.index >= system_icons_.size()) return {make_status(Status::InvalidArgument, "system geometry count"), std::nullopt};
+      const auto& state=system_icons_[icon.index];
+      icon.id=state.id; icon.label=state.label; icon.system_kind=state.kind;
+    }
+  }
+  auto& snap=layout.snapshot;
+  snap.generation=layout.generation;
+  snap.surface.generation=layout.generation;
+  snap.placements.clear();
+  for (const auto& icon:layout.icons) {
+    Placement p; p.id=icon.id; p.asset_key=icon.id; p.destination=icon.clipped_rect;
+    p.source={0,0,icon.rect.width,icon.rect.height};
+    p.z=icon.band==IconBandKind::Media?3:4;
+    p.command=CommandKey{icon.id}; p.enabled=icon.visible;
+    snap.placements.push_back(std::move(p));
+  }
+  current_layout_=std::make_shared<const OverlayLayout>(std::move(layout));
+  return {Status{},current_layout_};
+}
+
 Result<std::optional<OverlayHitResult>> IconsWallpaperController::hit_test(
     Generation expected_generation, std::int32_t x, std::int32_t y) const {
   if (!current_layout_) {

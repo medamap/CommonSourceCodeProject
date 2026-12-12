@@ -2478,6 +2478,9 @@ Status MacShell::initialize() {
     if (loaded_policy.status.ok() && loaded_policy.value.has_value()) {
       layout_policy_ = *loaded_policy.value;
       screen_config.layout_policy = layout_policy_;
+      surface_policy_.safe_inset_left = menu_actions_->config().screen_left_margin;
+      surface_policy_.safe_inset_right = menu_actions_->config().screen_right_margin;
+      screen_config.surface_policy = surface_policy_;
     }
   }
   if (config_.menu_enabled) {
@@ -2839,6 +2842,7 @@ Status MacShell::step() {
   // Sync live media mounted/loading states before stepping and presenting.
   if (media_ != nullptr) {
     media_->sync_icons();
+    update_media_progress();
   }
   // The step of the stepper is the whole main loop of one frame: the VM is
   // driven, the frame boundary is crossed, the speed control decides whether
@@ -2867,6 +2871,7 @@ Status MacShell::tick() {
   if (dialog_paused()) return stepper_->service_control();
   if (media_ != nullptr) {
     media_->sync_icons();
+    update_media_progress();
   }
   const std::uint64_t frames_before = stepper_->frame_count();
   const Status status = stepper_->tick();
@@ -4009,29 +4014,30 @@ bool MacShell::query_display_filter_state(const std::string& command,
 
 FullscreenStretch MacShell::stretch_mode() const {
   if (config_.stretch_mode == "dot_by_dot") return FullscreenStretch::DotByDot;
-  if (config_.stretch_mode == "stretch_aspect") return FullscreenStretch::StretchAspect;
-  if (config_.stretch_mode == "fill") return FullscreenStretch::Fill;
+  if (config_.stretch_mode == "stretch_aspect") return FullscreenStretch::Stretch;
+  if (config_.stretch_mode == "stretch_full" || config_.stretch_mode == "fill") return FullscreenStretch::Fill;
   return FullscreenStretch::Stretch;
 }
 
 std::string MacShell::stretch_mode_name() const {
   switch (stretch_mode()) {
     case FullscreenStretch::DotByDot: return "dot_by_dot";
-    case FullscreenStretch::Stretch: return "stretch";
-    case FullscreenStretch::StretchAspect: return "stretch_aspect";
-    case FullscreenStretch::Fill: return "fill";
+    case FullscreenStretch::Stretch: return "aspect_stretch";
+    case FullscreenStretch::StretchAspect: return "aspect_stretch";
+    case FullscreenStretch::Fill: return "stretch_full";
   }
-  return "stretch";
+  return "aspect_stretch";
 }
 
 Status MacShell::set_stretch_mode(FullscreenStretch mode) {
   if (!initialized_) return invalid("the shell is not initialized");
+  if (mode == FullscreenStretch::StretchAspect) mode = FullscreenStretch::Stretch;
   screen_.set_fullscreen_stretch(mode);
   switch (mode) {
     case FullscreenStretch::DotByDot: config_.stretch_mode = "dot_by_dot"; break;
-    case FullscreenStretch::Stretch: config_.stretch_mode = "stretch"; break;
-    case FullscreenStretch::StretchAspect: config_.stretch_mode = "stretch_aspect"; break;
-    case FullscreenStretch::Fill: config_.stretch_mode = "fill"; break;
+    case FullscreenStretch::Stretch: config_.stretch_mode = "aspect_stretch"; break;
+    case FullscreenStretch::StretchAspect: config_.stretch_mode = "aspect_stretch"; break;
+    case FullscreenStretch::Fill: config_.stretch_mode = "stretch_full"; break;
   }
   config_.has_stretch_mode = true;
   return save_shell_config();
@@ -4043,8 +4049,8 @@ Status MacShell::set_stretch_mode_by_name(const std::string& name) {
     return invalid("invalid stretch_mode: " + name);
   }
   if (canonical == "dot_by_dot") return set_stretch_mode(FullscreenStretch::DotByDot);
-  if (canonical == "stretch_aspect") return set_stretch_mode(FullscreenStretch::StretchAspect);
-  if (canonical == "fill") return set_stretch_mode(FullscreenStretch::Fill);
+  if (canonical == "aspect_stretch") return set_stretch_mode(FullscreenStretch::Stretch);
+  if (canonical == "stretch_full") return set_stretch_mode(FullscreenStretch::Fill);
   return set_stretch_mode(FullscreenStretch::Stretch);
 }
 
@@ -4055,9 +4061,9 @@ bool MacShell::query_stretch_mode_state(const std::string& command,
   if (command == "stretch_mode_dot_by_dot") {
     target = FullscreenStretch::DotByDot;
   } else if (command == "stretch_mode_stretch") {
-    target = FullscreenStretch::Stretch;
+    target = FullscreenStretch::Fill;
   } else if (command == "stretch_mode_stretch_aspect") {
-    target = FullscreenStretch::StretchAspect;
+    target = FullscreenStretch::Stretch;
   } else if (command == "stretch_mode_fill") {
     target = FullscreenStretch::Fill;
   } else {
@@ -4104,6 +4110,11 @@ Status MacShell::set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui
   next.color_vision = to_string(mode);
   next.ui_color_vision = apply_to_ui;
   return set_filter_settings(next);
+}
+
+void MacShell::update_media_progress() {
+  const auto progress=media_ ? media_->tape_progress() : gui::ProgressBarState{};
+  set_progress(progress.visible,progress.percent);
 }
 
 void MacShell::set_progress(bool visible, std::uint32_t percent) {
@@ -4862,6 +4873,7 @@ Status MacShell::enable_media(const media::MediaMachineProfile& profile,
 void MacShell::sync_media_icons() {
   if (media_ != nullptr) {
     media_->sync_icons();
+    update_media_progress();
   }
 }
 
@@ -5109,9 +5121,9 @@ Status MacShell::invoke_menu_command(const std::string& command,
     // The Stretch Mode radio group of the platform menu (TEM-0195).
     const FullscreenStretch next =
         command == "stretch_mode_dot_by_dot" ? FullscreenStretch::DotByDot
-        : command == "stretch_mode_stretch_aspect" ? FullscreenStretch::StretchAspect
+        : command == "stretch_mode_stretch_aspect" ? FullscreenStretch::Stretch
         : command == "stretch_mode_fill" ? FullscreenStretch::Fill
-                                         : FullscreenStretch::Stretch;
+                                         : FullscreenStretch::Fill;
     const bool changed = (next != stretch_mode());
     const Status st = set_stretch_mode(next);
     if (st.ok() && config_changed_out != nullptr) *config_changed_out = changed;

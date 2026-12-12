@@ -867,6 +867,21 @@ bool MacMediaController::query_menu_command_state(
   return false;
 }
 
+gui::ProgressBarState MacMediaController::tape_progress() const {
+  gui::ProgressBarState progress;
+  const auto* transport=tape_transport_port();
+  if (!transport) return progress;
+  for (std::uint32_t slot=0;slot<manager_->profile().slot_count(media::MediaKind::Tape);++slot) {
+    const auto state=manager_->state(media::MediaKind::Tape,slot);
+    if (state.status.ok() && state.value && state.value->occupied && transport->tape_playing(slot)) {
+      progress.visible=true;
+      progress.percent=static_cast<std::uint32_t>(std::clamp(transport->tape_position(slot),0,100));
+      break;
+    }
+  }
+  return progress;
+}
+
 const IMacTapeTransportPort* MacMediaController::tape_transport_port() const {
   return dynamic_cast<const IMacTapeTransportPort*>(port_);
 }

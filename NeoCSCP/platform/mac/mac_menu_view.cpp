@@ -170,6 +170,12 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   std::vector<MacMenuNodeData> nodes = mac_menu_nodes_per_machine(machine);
   const auto& roots = mac_menu_root_indices_per_machine(machine);
 
+  // TEM-0352: project the generated four-mode data to the three product modes.
+  // Detach the obsolete row to preserve generated parent indices.
+  for (auto& node:nodes) {
+    if (node.command=="stretch_mode_fill") node.parent=-2;
+    if (node.command=="stretch_mode_stretch_aspect") node.label="Aspect Stretch";
+  }
   mac_project_screen_margin_menu(nodes);
   mac_project_mouse_settings_menu(nodes);
   mac_project_volume_menu(nodes);

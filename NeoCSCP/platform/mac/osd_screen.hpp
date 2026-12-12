@@ -24,17 +24,6 @@ struct ScreenGeometry {
 // window, Fullscreen fills the host surface.
 enum class WindowMode { Window, Fullscreen };
 
-// Fullscreen placement of the frame. The values are the ones of the core's
-// config.fullscreen_stretch_type.
-enum class FullscreenStretch { DotByDot = 0, Stretch = 1, StretchAspect = 2, Fill = 3 };
-
-// Computes the VM destination rectangle inside `available` according to `mode`
-// (TEM-0195), using the same 4-mode geometry rules as compute_draw_size().
-Rect compute_stretched_vm_rect(const Rect& available,
-                               std::uint32_t window_w, std::uint32_t window_h,
-                               std::uint32_t aspect_w, std::uint32_t aspect_h,
-                               FullscreenStretch mode);
-
 // The emulator core framebuffer as seen by the Mac screen layer.
 //
 // The Mac layer never reads core memory directly and never depends on the
@@ -95,7 +84,7 @@ struct ScreenConfig {
   // Required. The surface the backend presents to.
   ISurfacePort* surface = nullptr;
   WindowMode mode = WindowMode::Window;
-  FullscreenStretch fullscreen_stretch = FullscreenStretch::DotByDot;
+  FullscreenStretch fullscreen_stretch = FullscreenStretch::Stretch;
   // Host surface size in pixels. Used as the presented size in window mode.
   std::uint32_t host_window_width = 0, host_window_height = 0;
   Orientation orientation = Orientation::LandscapeLeft;

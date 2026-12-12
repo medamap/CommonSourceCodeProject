@@ -20,6 +20,18 @@
 
 namespace neo::mac {
 
+// Internal numeric compatibility: Stretch/StretchAspect both mean native
+// Aspect Stretch; Fill means full-area Stretch. The menu exposes three modes.
+enum class FullscreenStretch { DotByDot = 0, Stretch = 1, StretchAspect = 2, Fill = 3 };
+
+// Computes the VM destination rectangle inside `available` according to `mode`
+// inside the margin/band-free view. Dot by Dot uses integer multiples,
+// falling back to aspect-fit when even 1x cannot fit.
+Rect compute_stretched_vm_rect(const Rect& available,
+                               std::uint32_t window_w, std::uint32_t window_h,
+                               std::uint32_t aspect_w, std::uint32_t aspect_h,
+                               FullscreenStretch mode);
+
 // ---------------------------------------------------------------------------
 // Fixed product constants (TEM-0033 §3)
 // ---------------------------------------------------------------------------
@@ -154,6 +166,7 @@ struct MacLayoutState {
 
   // Surface-pixel rectangles (origin top-left, x right, y down).
   Rect viewport_rect{};
+  Rect screen_area_rect{}; // Margin and band deductions complete; all modes fit here.
   Rect vm_screen_rect{};
   Rect progress_bar_rect{};
 

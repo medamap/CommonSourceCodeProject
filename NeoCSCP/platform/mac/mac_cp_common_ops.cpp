@@ -123,7 +123,7 @@ const ParamSpec kParamSpecs[] = {
     {"display_filter", "shell", ParamValueType::String, true, true, false, 0, 0,
      "Display filter sampling of the platform menu (bilinear | nearest)"},
     {"stretch_mode", "shell", ParamValueType::String, true, true, false, 0, 0,
-     "Rendering stretch mode of the platform menu (dot_by_dot | stretch | stretch_aspect | fill)"},
+     "Rendering stretch mode of the platform menu (dot_by_dot | aspect_stretch | stretch_full)"},
     {"vm_screen_rect", "shell", ParamValueType::String, false, false, false, 0, 0,
      "Last drawn VM screen rectangle in surface pixels (x,y,width,height, read-only)"},
 
@@ -899,7 +899,7 @@ class MacParameterPortAdapter final : public IParameterPort {
       std::string canonical;
       if (!normalize_mac_stretch_mode(raw_value, &canonical)) {
         res.status = Status{Status::InvalidArgument,
-                            "invalid stretch_mode (expected dot_by_dot, stretch, stretch_aspect, or fill): " + raw_value};
+                            "invalid stretch_mode (expected dot_by_dot, aspect_stretch, or stretch_full): " + raw_value};
         return res;
       }
       const Status applied = shell_->set_stretch_mode_by_name(canonical);

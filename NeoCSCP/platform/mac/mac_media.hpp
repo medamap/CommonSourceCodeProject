@@ -354,6 +354,7 @@ class MacMediaController final : public IMacIconActionTarget,
   // media port of the live VM when it can drive the deck (it reaches the
   // core EMU API); it is null on a port without the tape deck.
   const IMacTapeTransportPort* tape_transport_port() const;
+  gui::ProgressBarState tape_progress() const;
   // Pushes one transport operation of the deck of a tape slot into the core.
   Status push_tape_transport(MacTapeTransport transport, std::uint32_t slot);
 

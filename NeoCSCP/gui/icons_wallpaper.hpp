@@ -369,6 +369,9 @@ class IconsWallpaperController {
       const OverlaySurfaceInput& surface,
       std::uint32_t vm_width, std::uint32_t vm_height);
 
+  // Adopt platform-computed geometry; draw and hit-test share this snapshot.
+  Result<std::shared_ptr<const OverlayLayout>> adopt_layout(OverlayLayout layout);
+
   std::shared_ptr<const OverlayLayout> layout() const { return current_layout_; }
   Generation layout_generation() const {
     return current_layout_ ? current_layout_->generation : 0;

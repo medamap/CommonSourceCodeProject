@@ -461,6 +461,7 @@ class MacShell {
                                bool* checked, bool* radio,
                                std::optional<std::string>* dynamic_label) const;
   Status set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui = false);
+  void update_media_progress();
   void set_progress(bool visible, std::uint32_t percent);
   // Shows a short message over the canvas for a few seconds (TEM-0153),
   // for operations that have no other visible reaction.  Draw-only:

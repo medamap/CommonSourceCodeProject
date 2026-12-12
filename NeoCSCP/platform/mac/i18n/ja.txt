@@ -264,3 +264,8 @@ Write Protected=ライトプロテクト
 にほんご=日本語
 UI Font=UI フォント
 Host Gamepads=ゲームパッド割り当て
+
+Stretch Mode=ストレッチ方式
+Stretch=ストレッチ
+Aspect Stretch=アスペクトストレッチ
+Dot by Dot=ドットバイドット

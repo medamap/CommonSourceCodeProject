@@ -116,43 +116,6 @@ bool mul_u64(U64 a, U64 b, U64* out) {
   return true;
 }
 
-// Exact floor(a * b / d) keeping every intermediate inside uint64_t.
-bool mul_div_u64(U64 a, U64 b, U64 d, U64* out) {
-  if (d == 0) return false;
-  const U64 bq = b / d;
-  const U64 br = b % d;
-  U64 q = 0;
-  U64 r = 0;
-  for (int bit = 63; bit >= 0; --bit) {
-    const U64 add = ((a >> bit) & 1u) ? br : 0u;
-    U64 q_part = 0;
-    U64 rem = 0;
-    if (r >= d - r) {
-      rem = r - (d - r);
-      q_part = 1;
-    } else {
-      rem = r + r;
-    }
-    if (add != 0) {
-      if (rem >= d - add) {
-        rem = rem - (d - add);
-        ++q_part;
-      } else {
-        rem += add;
-      }
-    }
-    if (((a >> bit) & 1u) != 0) {
-      if (q_part > std::numeric_limits<U64>::max() - bq) return false;
-      q_part += bq;
-    }
-    if (q > (std::numeric_limits<U64>::max() - q_part) / 2u) return false;
-    q = q * 2u + q_part;
-    r = rem;
-  }
-  *out = q;
-  return true;
-}
-
 bool fits_i32(I64 v) {
   return v >= std::numeric_limits<std::int32_t>::min() &&
          v <= std::numeric_limits<std::int32_t>::max();
@@ -413,274 +376,70 @@ Result<MacLayoutState> compute_layout_core_stepped(
     return {status(Status::InvalidArgument, "screen rate is not representable"), std::nullopt};
   }
 
-  // §5.6 real dimensions & §9.4 viewport (NOT legacy formula).
-  U64 real_w = 0, real_h = 0;
-  if (!mul_div_u64(emu_w, rate_num, rate_den, &real_w) ||
-      !mul_div_u64(emu_h, rate_num, rate_den, &real_h)) {
-    return {status(Status::InvalidArgument, "real screen size overflow"), std::nullopt};
+  // TEM-0352: margins are outside the bands. The composite occupies ALL of
+  // the remaining interior; only the VM is fitted within screen_area_rect.
+  const U64 real_w = scr_w, real_h = scr_h;
+  const I64 vp_x = safe_rect.x, vp_y = static_cast<I64>(safe_rect.y) + om;
+  const Rect viewport_rect{static_cast<std::int32_t>(vp_x), static_cast<std::int32_t>(vp_y),
+                           static_cast<std::int32_t>(real_w), static_cast<std::int32_t>(real_h)};
+  const auto scaled = [&](U64 value) -> I64 {
+    return value ? std::max<U64>(1u, value * rate_num / rate_den) : 0;
+  };
+  const I64 left = scaled(bl), right = scaled(br);
+  const I64 top = scaled(bt), bottom = scaled(bb), progress = scaled(pb);
+  if (left + right >= static_cast<I64>(real_w) ||
+      top + bottom + progress >= static_cast<I64>(real_h)) {
+    return {status(Status::InvalidArgument, "bands consume emulator view"), std::nullopt};
   }
-  if (real_w == 0 || real_h == 0 || !fits_u32_and_i32(real_w) || !fits_u32_and_i32(real_h)) {
-    return {status(Status::InvalidArgument, "real screen size is invalid"), std::nullopt};
-  }
-  if (real_w > scr_w || real_h > scr_h) {
-    return {status(Status::InvalidArgument, "viewport exceeds available surface"), std::nullopt};
-  }
-
-  const I64 vp_local_x = static_cast<I64>((scr_w - real_w) / 2u);
-  // TEM-0147: portrait is top-anchored at screen_top_margin (android_main.cpp
-  // calculateScreenInfo: bottomOffset = height - topOffsetSystem - realScreenHeight).
-  // Landscape (and TEM-0256 maximized) keeps vertical centering within the margins.
-  const I64 vp_local_y = (is_landscape || maximized)
-                             ? static_cast<I64>(om) + static_cast<I64>((scr_h - real_h) / 2u)
-                             : static_cast<I64>(om);
-  if (vp_local_x < 0 || vp_local_y < 0 ||
-      vp_local_x + static_cast<I64>(real_w) > static_cast<I64>(safe_rect.width) ||
-      vp_local_y + static_cast<I64>(real_h) > static_cast<I64>(safe_rect.height)) {
-    return {status(Status::InvalidArgument, "viewport is outside safe rect"), std::nullopt};
-  }
-
-  const I64 vp_x = static_cast<I64>(safe_rect.x) + vp_local_x;
-  const I64 vp_y = static_cast<I64>(safe_rect.y) + vp_local_y;
-  if (!fits_i32(vp_x) || !fits_i32(vp_y) ||
-      vp_x < 0 || vp_y < 0 ||
-      vp_x + static_cast<I64>(real_w) > static_cast<I64>(surface_width_px) ||
-      vp_y + static_cast<I64>(real_h) > static_cast<I64>(surface_height_px)) {
-    return {status(Status::InvalidArgument, "viewport is outside surface"), std::nullopt};
-  }
-
-  const Rect viewport_rect{
-      static_cast<std::int32_t>(vp_x),
-      static_cast<std::int32_t>(vp_y),
-      static_cast<std::int32_t>(real_w),
-      static_cast<std::int32_t>(real_h)};
-
-  // §7 progress bar & VM screen quad inside viewport.
-  // Progress bar is ALWAYS at the bottom edge of the composite with width == vm_screen_rect.width,
-  // except in TEM-0256 maximized mode where no progress bar is drawn.
-  const U64 lower_denom = emu_h + 2u * (static_cast<U64>(bb) + pb);
-  U64 pb_h = 0;
-  if (!maximized) {
-    if (!mul_div_u64(pb, real_h, lower_denom, &pb_h)) {
-      return {status(Status::InvalidArgument, "progress bar height overflow"), std::nullopt};
-    }
-    if (pb_h == 0 && real_h > 0) pb_h = 1u;
-  }
-
-  U64 vm_x0 = 0, vm_x1 = real_w;
-  U64 vm_y0 = 0, vm_y1 = real_h;
-  if (!maximized) {
-    if (is_landscape) {
-      const U64 left_denom = emu_w + 2u * static_cast<U64>(bl);
-      const U64 right_denom = emu_w + 2u * static_cast<U64>(br);
-      if (!mul_div_u64(bl, real_w, left_denom, &vm_x0) ||
-          !mul_div_u64(emu_w + br, real_w, right_denom, &vm_x1)) {
-        return {status(Status::InvalidArgument, "VM horizontal quad overflow"), std::nullopt};
-      }
-      vm_y0 = 0u;
-      vm_y1 = (real_h > pb_h) ? (real_h - pb_h) : 0u;
-    } else {
-      const U64 top_sys_denom = emu_h + 2u * static_cast<U64>(bt);
-      U64 bottom_reserve = 0;
-      if (!mul_div_u64(static_cast<U64>(bt), real_h, top_sys_denom, &vm_y0) ||
-          !mul_div_u64(static_cast<U64>(bb) + pb, real_h, lower_denom, &bottom_reserve)) {
-        return {status(Status::InvalidArgument, "VM vertical quad overflow"), std::nullopt};
-      }
-      vm_y1 = (real_h > bottom_reserve) ? (real_h - bottom_reserve) : 0u;
-    }
-  }
-  if (vm_x1 <= vm_x0 || vm_y1 <= vm_y0) {
-    return {status(Status::InvalidArgument, "VM screen quad is empty"), std::nullopt};
-  }
-
-  const Rect vm_screen_rect{
-      static_cast<std::int32_t>(vp_x + static_cast<I64>(vm_x0)),
-      static_cast<std::int32_t>(vp_y + static_cast<I64>(vm_y0)),
-      static_cast<std::int32_t>(vm_x1 - vm_x0),
-      static_cast<std::int32_t>(vm_y1 - vm_y0)};
-  const Rect progress_bar_rect =
-      maximized ? Rect{0, 0, 0, 0}
-                : Rect{vm_screen_rect.x,
-                       static_cast<std::int32_t>(vp_y + static_cast<I64>(real_h) -
-                                                 static_cast<I64>(pb_h)),
-                       vm_screen_rect.width,
-                       static_cast<std::int32_t>(pb_h)};
-
-  // §6.2 & §6.3 icon band geometry & placements.
-  MacIconBandMetrics file_band{};
-  MacIconBandMetrics system_band{};
+  const Rect vm_screen_rect{static_cast<std::int32_t>(vp_x + left),
+                            static_cast<std::int32_t>(vp_y + top),
+                            static_cast<std::int32_t>(real_w - left - right),
+                            static_cast<std::int32_t>(real_h - top - bottom - progress)};
+  const Rect progress_bar_rect = maximized ? Rect{} : Rect{
+      vm_screen_rect.x, static_cast<std::int32_t>(vp_y + real_h - progress),
+      vm_screen_rect.width, static_cast<std::int32_t>(progress)};
+  MacIconBandMetrics file_band{}, system_band{};
   std::vector<MacIconPlacement> icons;
-  // TEM-0284: the fit results of this attempt.
   bool landscape_column_overflow = false;
-  bool portrait_row_overflow_system = false;
-  bool portrait_row_overflow_file = false;
+  bool portrait_row_overflow_system = false, portrait_row_overflow_file = false;
+  const auto band = [&](MacIconBandKind kind, MacIconBandSide side,
+                        std::uint32_t emu_band, I64 thickness, std::uint32_t count,
+                        std::uint32_t steps, MacIconBandMetrics& out) {
+    // Keep the Android column pitch while keeping icons square and inside
+    // their band. Using the band width as pitch would force even a normal
+    // X1 window to portrait merely because the display is wide.
+    const I64 pitch = is_landscape && thickness
+        ? std::max<I64>(1, static_cast<U64>(emu_band) * real_h /
+                             (emu_w + 2u * emu_band))
+        : thickness;
+    const I64 size = thickness ? std::max<I64>(1, std::min(thickness, pitch) * 90 / 100) : 0;
+    const U64 extent = count ? static_cast<U64>(pitch) * (count - 1u) + size : 0;
+    out = {kind, side, emu_band, static_cast<std::int32_t>(size),
+           static_cast<std::int32_t>(pitch), count,
+           static_cast<std::uint32_t>(std::min<U64>(extent, UINT32_MAX)), steps};
+    if (is_landscape) landscape_column_overflow |= extent > real_h - progress;
+    else if (kind == MacIconBandKind::System) portrait_row_overflow_system = extent > real_w;
+    else portrait_row_overflow_file = extent > real_w;
+    for (std::uint32_t i=0; thickness && i<count; ++i) {
+      I64 x=vp_x, y=vp_y;
+      switch(side) {
+        case MacIconBandSide::Left: y += pitch*i; break;
+        case MacIconBandSide::Right: x += real_w-size; y += pitch*i; break;
+        case MacIconBandSide::Top: x += static_cast<I64>(real_w)-size-pitch*i; break;
+        case MacIconBandSide::Bottom: x += pitch*i; y += real_h-progress-size; break;
+      }
+      if (!fits_i32(x) || !fits_i32(y)) continue;
+      Rect r{static_cast<std::int32_t>(x),static_cast<std::int32_t>(y),
+             static_cast<std::int32_t>(size),static_cast<std::int32_t>(size)};
+      const Rect clip=intersect_rect(r,viewport_rect);
+      icons.push_back({i,kind,side,make_icon_id(kind,i),r,clip,clip.width>0 && clip.height>0});
+    }
+  };
   if (!maximized) {
-    icons.reserve(static_cast<std::size_t>(file_icon_count) + system_icon_count);
-  }
-
-  if (maximized) {
-    // No media icons and no system icons in maximized mode.
-  } else if (is_landscape) {
-    // Left = file (media) icons, Right = system icons; stacked top-to-bottom.
-    bool column_overflow = false;
-    const auto compute_hband = [&](MacIconBandKind kind, MacIconBandSide side,
-                                   std::uint32_t band, std::uint32_t count,
-                                   MacIconBandMetrics* out_band) -> Status {
-      const U64 denom = (emu_w + 2u * static_cast<U64>(band)) * 100u;
-      U64 size_u = 0, pitch_u = 0;
-      if (!mul_div_u64(static_cast<U64>(band) * 95u, real_w, denom, &size_u) ||
-          !mul_div_u64(static_cast<U64>(band) * 115u, real_h, denom, &pitch_u) ||
-          !fits_u32_and_i32(size_u) || !fits_u32_and_i32(pitch_u)) {
-        return status(Status::InvalidArgument, "landscape icon band arithmetic overflow");
-      }
-      out_band->kind = kind;
-      out_band->side = side;
-      out_band->band_px = band;
-      out_band->icon_size_px = static_cast<std::int32_t>(size_u);
-      out_band->icon_pitch_px = static_cast<std::int32_t>(pitch_u);
-      out_band->icon_count = count;
-      // TEM-0284: the vertical extent the column needs: the icon sizes plus
-      // the margins between them (pitch * (count - 1) + size).  It is
-      // compared with the height of the emulator screen (real_h).
-      U64 required_u = 0;
-      if (count > 0) {
-        required_u = pitch_u * static_cast<U64>(count - 1u) + size_u;
-      }
-      if (!fits_u32_and_i32(required_u)) {
-        return status(Status::InvalidArgument, "landscape icon column extent overflow");
-      }
-      out_band->required_extent_px = static_cast<std::uint32_t>(required_u);
-      if (count > 0 && required_u > static_cast<U64>(real_h)) {
-        column_overflow = true;
-      }
-      if (band == 0 || count == 0) return Status{};
-      for (std::uint32_t i = 0; i < count; ++i) {
-        const I64 ix = (side == MacIconBandSide::Left)
-                           ? vp_x
-                           : (vp_x + static_cast<I64>(real_w) - static_cast<I64>(size_u));
-        const I64 iy = vp_y + static_cast<I64>(pitch_u) * static_cast<I64>(i);
-        if (!fits_i32(ix) || !fits_i32(iy)) {
-          return status(Status::InvalidArgument, "icon coordinate overflow");
-        }
-        const Rect rect{static_cast<std::int32_t>(ix), static_cast<std::int32_t>(iy),
-                        static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(size_u)};
-        const Rect clipped = intersect_rect(rect, viewport_rect);
-        MacIconPlacement p;
-        p.index = i;
-        p.kind = kind;
-        p.side = side;
-        p.id = make_icon_id(kind, i);
-        p.rect = rect;
-        p.clipped_rect = clipped;
-        p.visible_in_viewport = (clipped.width > 0 && clipped.height > 0);
-        icons.push_back(std::move(p));
-      }
-      return Status{};
-    };
-    const Status left_ok = compute_hband(MacIconBandKind::File, MacIconBandSide::Left,
-                                         bl, file_icon_count, &file_band);
-    if (!left_ok.ok()) return {left_ok, std::nullopt};
-    const Status right_ok = compute_hband(MacIconBandKind::System, MacIconBandSide::Right,
-                                          br, system_icon_count, &system_band);
-    if (!right_ok.ok()) return {right_ok, std::nullopt};
-    landscape_column_overflow = column_overflow;
-  } else {
-    // Portrait: Top = system icons (right-to-left), Bottom = file/media icons (left-to-right above progress bar).
-    {
-      const U64 top_sys_denom = emu_h + 2u * static_cast<U64>(bt);
-      const U64 size_denom = top_sys_denom * 100u;
-      U64 size_u = 0, pitch_u = 0;
-      if (!mul_div_u64(static_cast<U64>(bt) * 90u, real_h, size_denom, &size_u) ||
-          !mul_div_u64(static_cast<U64>(bt), real_w, top_sys_denom, &pitch_u) ||
-          !fits_u32_and_i32(size_u) || !fits_u32_and_i32(pitch_u)) {
-        return {status(Status::InvalidArgument, "portrait top icon band arithmetic overflow"),
-                std::nullopt};
-      }
-      system_band = {MacIconBandKind::System, MacIconBandSide::Top, bt,
-                     static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
-      system_band.icon_count = system_icon_count;
-      system_band.step_down = system_step_down;
-      // TEM-0284: the horizontal extent the row needs: the icons are placed
-      // from the right edge to the left, so the row needs pitch * count.  It
-      // is compared with the width of the emulator screen (real_w).
-      U64 required_u = 0;
-      if (system_icon_count > 0) {
-        required_u = pitch_u * static_cast<U64>(system_icon_count);
-      }
-      if (!fits_u32_and_i32(required_u)) {
-        return {status(Status::InvalidArgument, "portrait top icon row extent overflow"),
-                std::nullopt};
-      }
-      system_band.required_extent_px = static_cast<std::uint32_t>(required_u);
-      if (system_icon_count > 0 && required_u > static_cast<U64>(real_w)) {
-        portrait_row_overflow_system = true;
-      }
-      if (bt > 0) {
-        const I64 iy = vp_y;
-        for (std::uint32_t i = 0; i < system_icon_count; ++i) {
-          const I64 ix = vp_x + static_cast<I64>(real_w) -
-                         static_cast<I64>(pitch_u) * static_cast<I64>(i + 1u);
-          if (!fits_i32(ix) || !fits_i32(iy)) {
-            return {status(Status::InvalidArgument, "portrait top icon coordinate overflow"),
-                    std::nullopt};
-          }
-          const Rect rect{static_cast<std::int32_t>(ix), static_cast<std::int32_t>(iy),
-                          static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(size_u)};
-          const Rect clipped = intersect_rect(rect, viewport_rect);
-          icons.push_back(MacIconPlacement{
-              i, MacIconBandKind::System, MacIconBandSide::Top,
-              make_icon_id(MacIconBandKind::System, i), rect, clipped,
-              clipped.width > 0 && clipped.height > 0});
-        }
-      }
-    }
-    {
-      const U64 size_denom = lower_denom * 100u;
-      U64 size_u = 0, pitch_u = 0;
-      if (!mul_div_u64(static_cast<U64>(bb) * 90u, real_h, size_denom, &size_u) ||
-          !mul_div_u64(static_cast<U64>(bb), real_w, lower_denom, &pitch_u) ||
-          !fits_u32_and_i32(size_u) || !fits_u32_and_i32(pitch_u)) {
-        return {status(Status::InvalidArgument, "portrait bottom icon band arithmetic overflow"),
-                std::nullopt};
-      }
-      file_band = {MacIconBandKind::File, MacIconBandSide::Bottom, bb,
-                   static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(pitch_u)};
-      file_band.icon_count = file_icon_count;
-      file_band.step_down = file_step_down;
-      // TEM-0284: the horizontal extent the row needs: the icons are placed
-      // from the left edge to the right, so the row needs pitch * (count - 1)
-      // + size.  It is compared with the width of the emulator screen
-      // (real_w).
-      U64 required_u = 0;
-      if (file_icon_count > 0) {
-        required_u = pitch_u * static_cast<U64>(file_icon_count - 1u) + size_u;
-      }
-      if (!fits_u32_and_i32(required_u)) {
-        return {status(Status::InvalidArgument, "portrait bottom icon row extent overflow"),
-                std::nullopt};
-      }
-      file_band.required_extent_px = static_cast<std::uint32_t>(required_u);
-      if (file_icon_count > 0 && required_u > static_cast<U64>(real_w)) {
-        portrait_row_overflow_file = true;
-      }
-      if (bb > 0) {
-        const I64 iy = vp_y + static_cast<I64>(real_h) - static_cast<I64>(pb_h) -
-                       static_cast<I64>(size_u);
-        for (std::uint32_t i = 0; i < file_icon_count; ++i) {
-          const I64 ix = vp_x + static_cast<I64>(pitch_u) * static_cast<I64>(i);
-          if (!fits_i32(ix) || !fits_i32(iy)) {
-            return {status(Status::InvalidArgument, "portrait bottom icon coordinate overflow"),
-                    std::nullopt};
-          }
-          const Rect rect{static_cast<std::int32_t>(ix), static_cast<std::int32_t>(iy),
-                          static_cast<std::int32_t>(size_u), static_cast<std::int32_t>(size_u)};
-          const Rect clipped = intersect_rect(rect, viewport_rect);
-          icons.push_back(MacIconPlacement{
-              i, MacIconBandKind::File, MacIconBandSide::Bottom,
-              make_icon_id(MacIconBandKind::File, i), rect, clipped,
-              clipped.width > 0 && clipped.height > 0});
-        }
-      }
-    }
+    band(MacIconBandKind::File, is_landscape?MacIconBandSide::Left:MacIconBandSide::Bottom,
+         is_landscape?bl:bb,is_landscape?left:bottom,file_icon_count,file_step_down,file_band);
+    band(MacIconBandKind::System,is_landscape?MacIconBandSide::Right:MacIconBandSide::Top,
+         is_landscape?br:bt,is_landscape?right:top,system_icon_count,system_step_down,system_band);
   }
 
   // Assemble unified LayoutSnapshot (§8.4: single snapshot for draw & hit-test).
@@ -712,6 +471,7 @@ Result<MacLayoutState> compute_layout_core_stepped(
   state.real_screen_width = static_cast<std::uint32_t>(real_w);
   state.real_screen_height = static_cast<std::uint32_t>(real_h);
   state.viewport_rect = viewport_rect;
+  state.screen_area_rect = vm_screen_rect;
   state.vm_screen_rect = vm_screen_rect;
   state.progress_bar_rect = progress_bar_rect;
   state.file_band = file_band;
@@ -867,6 +627,63 @@ Result<MacLayoutState> compute_layout_core(
 }
 
 } // namespace
+
+Rect compute_stretched_vm_rect(const Rect& available,
+                               std::uint32_t window_w, std::uint32_t window_h,
+                               std::uint32_t aspect_w, std::uint32_t aspect_h,
+                               FullscreenStretch mode) {
+  if (available.width <= 0 || available.height <= 0) return available;
+  const std::uint32_t avail_w = static_cast<std::uint32_t>(available.width);
+  const std::uint32_t avail_h = static_cast<std::uint32_t>(available.height);
+  if (window_w == 0 || window_h == 0) return available;
+  (void)aspect_w; (void)aspect_h; // Aspect Stretch follows native VM ratio (original default 1).
+
+  std::uint64_t out_w = avail_w;
+  std::uint64_t out_h = avail_h;
+  switch (mode) {
+    case FullscreenStretch::DotByDot: {
+      const std::uint32_t pow_x = avail_w / window_w;
+      const std::uint32_t pow_y = avail_h / window_h;
+      if (pow_x >= 1 && pow_y >= 1) {
+        const std::uint32_t pow = (pow_x < pow_y) ? pow_x : pow_y;
+        out_w = window_w * pow;
+        out_h = window_h * pow;
+      } else {
+        // Available area is smaller than 1x: fall back to aspect-preserving fit.
+        out_w = (static_cast<std::uint64_t>(avail_h) * window_w) / window_h;
+        out_h = avail_h;
+        if (out_w > avail_w) {
+          out_w = avail_w;
+          out_h = (static_cast<std::uint64_t>(avail_w) * window_h) / window_w;
+        }
+      }
+      break;
+    }
+    case FullscreenStretch::Stretch:
+    case FullscreenStretch::StretchAspect: {
+      out_w = (static_cast<std::uint64_t>(avail_h) * window_w) / window_h;
+      out_h = avail_h;
+      if (out_w > avail_w) {
+        out_w = avail_w;
+        out_h = (static_cast<std::uint64_t>(avail_w) * window_h) / window_w;
+      }
+      break;
+    }
+    case FullscreenStretch::Fill: {
+      out_w = avail_w;
+      out_h = avail_h;
+      break;
+    }
+  }
+  if (out_w == 0) out_w = 1;
+  if (out_h == 0) out_h = 1;
+  const std::int32_t dx = static_cast<std::int32_t>((avail_w - out_w) / 2u);
+  const std::int32_t dy = static_cast<std::int32_t>((avail_h - out_h) / 2u);
+  return Rect{available.x + dx, available.y + dy,
+              static_cast<std::int32_t>(out_w),
+              static_cast<std::int32_t>(out_h)};
+}
+
 
 // ---------------------------------------------------------------------------
 // Table validation & LayoutPolicy (§3, §4)

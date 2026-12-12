@@ -138,3 +138,8 @@ pad.attached=Gamepad connected ({count} connected)
 pad.detached=Gamepad removed ({count} connected)
 
 [menu]
+
+Stretch Mode=Stretch Mode
+Stretch=Stretch
+Aspect Stretch=Aspect Stretch
+Dot by Dot=Dot by Dot
