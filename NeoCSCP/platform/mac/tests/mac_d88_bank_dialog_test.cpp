@@ -80,6 +80,14 @@ int main(int argc, char** argv) {
     require(draw.status.ok() && draw.value && !draw.value->commands.empty(), "bank dialog emits production DrawList");
     require(std::find(labels.begin(), labels.end(), "[Close]") != labels.end() &&
             std::find(labels.begin(), labels.end(), "[Cancel]") == labels.end(), "cancel button renders [Close]");
+    labels.clear();
+    dialog.build_draw_list(1, vp,
+        [&](const std::string& text, int, int, PackedRgba8, double, DrawList*) {
+          labels.push_back(text);
+        }, "ja");
+    require(std::find(labels.begin(), labels.end(), "[閉じる]") != labels.end() &&
+            std::find(labels.begin(), labels.end(), "[Close]") == labels.end(),
+            "Japanese bank action uses mac_strings resource");
     gui::MediaFilePicker baseline;
     gui::MediaPickerRequest req; req.initial_directory = out.string();
     require(baseline.open(req).ok(), "existing media picker opens");

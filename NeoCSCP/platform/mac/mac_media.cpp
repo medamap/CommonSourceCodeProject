@@ -999,10 +999,11 @@ Result<std::shared_ptr<const DrawList>> MacMediaController::draw_picker(
       }
     };
   }
+  text_fn = mac_picker_labels(text_fn, ui_locale_);
   auto built = create_dialog_.is_open()
                    ? create_dialog_.build_draw_list(generation, viewport, text_fn)
                    : bank_dialog_.is_open()
-                         ? bank_dialog_.build_draw_list(generation, viewport, text_fn)
+                         ? bank_dialog_.build_draw_list(generation, viewport, text_fn, ui_locale_)
                          : picker().build_draw_list(generation, viewport, text_fn);
   if (!built.status.ok() || !built.value.has_value()) {
     return {built.status, std::nullopt};

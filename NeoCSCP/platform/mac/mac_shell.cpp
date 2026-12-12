@@ -4868,6 +4868,8 @@ Status MacShell::enable_media(const media::MediaMachineProfile& profile,
                : created.status;
   }
   media_ = std::move(*created.value);
+  // New and replacement controllers must inherit the currently resolved UI locale.
+  media_->set_ui_locale(ui_locale_);
   auto created_media_cp = MacMediaControlController::create(media_.get());
   if (!created_media_cp.status.ok() || !created_media_cp.value.has_value()) {
     return created_media_cp.status.ok()

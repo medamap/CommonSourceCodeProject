@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gui/media_picker.hpp"
+#include "mac_picker_labels.hpp"
 
 #include <array>
 #include <fstream>
@@ -97,12 +98,9 @@ class MacD88BankDialog {
   }
 
   Result<DrawList> build_draw_list(Generation generation, const Rect& viewport,
-                                  const gui::MediaPickerTextFn& text_fn) const {
-    const gui::MediaPickerTextFn labels = text_fn ? gui::MediaPickerTextFn{
-        [text_fn](const std::string& text, std::int32_t x, std::int32_t y,
-                  PackedRgba8 color, double scale, DrawList* list) {
-          text_fn(text == "[Cancel]" ? "[Close]" : text, x, y, color, scale, list);
-        }} : gui::MediaPickerTextFn{};
+                                  const gui::MediaPickerTextFn& text_fn,
+                                  const std::string& locale = "en") const {
+    const auto labels = mac_picker_labels(text_fn, locale);
     return picker_.build_draw_list(generation, viewport, labels);
   }
 

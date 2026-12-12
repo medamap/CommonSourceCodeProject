@@ -79,7 +79,7 @@ wizard.done.message=The home folder is set. The machine starts from it.
 quit.title=Quit the application?
 quit.cancel=Keep Running
 quit.confirm=Quit
-quit.legend=[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel
+quit.legend=[↑] [↓] Choose  [Enter] Decide  [Esc] Close
 create.title.floppy=Create Blank Floppy Disk
 create.title.hard_disk=Create Blank Hard Disk
 create.label.name=Name:
@@ -89,8 +89,8 @@ create.error.folder_exists=A folder already uses that name
 create.overwrite.title=A file with that name already exists
 create.overwrite.message=Overwrite {name} and create a blank disk?
 create.overwrite.overwrite=Overwrite
-create.overwrite.cancel=Cancel
-create.overwrite.legend=[↑] [↓] Choose  [Enter] Confirm  [Esc] Cancel
+create.overwrite.cancel=Close
+create.overwrite.legend=[↑] [↓] Choose  [Enter] Confirm  [Esc] Close
 joyto_key.title=Joystick To Keyboard
 joyto_key.enable=Enable Joystick To Keyboard
 joyto_key.type_cursor=Cursor Key
@@ -116,11 +116,11 @@ margin.right=Right
 margin.ok=OK
 margin.cancel=Cancel
 settings.legend=[HTAB] Switch [↑] [↓] Choose [Enter] Decide [Esc] Cancel
-joyto_key.legend=[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel
+joyto_key.legend=[↑] [↓] Choose  [Enter] Decide  [Esc] Close
 joystick.title1=Joystick #1
 joystick.title2=Joystick #2
 joystick.button=Button #{n}
-joystick.legend=[↑] [↓] Choose  [Enter] Decide  [Esc] Cancel
+joystick.legend=[↑] [↓] Choose  [Enter] Decide  [Esc] Close
 
 font.title=UI Font
 font.empty=No compatible bundled font
@@ -137,6 +137,7 @@ pad.error=Could not save. Try again.
 pad.attached=Gamepad connected ({count} connected)
 pad.detached=Gamepad removed ({count} connected)
 
+media.close=[Close]
 [menu]
 
 Stretch Mode=Stretch Mode
