@@ -2177,8 +2177,11 @@ ISoundSource* MacX1Vm::sound_source() {
 
 std::vector<std::string> MacX1Vm::sound_device_names() const {
 #ifdef USE_SOUND_VOLUME
-  static_assert(sizeof(sound_device_caption) / sizeof(sound_device_caption[0]) ==
-                USE_SOUND_VOLUME, "core mixer caption count must match channel count");
+  // USE_SOUND_VOLUME bounds the persisted mixer slots. Like VolumeWndProc,
+  // use the caption prefix for those indices; a core may name additional
+  // channels that are not exposed by its config or volume dialog.
+  static_assert(sizeof(sound_device_caption) / sizeof(sound_device_caption[0]) >=
+                USE_SOUND_VOLUME, "core mixer must provide a caption for each volume slot");
   return {sound_device_caption, sound_device_caption + USE_SOUND_VOLUME};
 #else
   return {};
