@@ -4,7 +4,6 @@
 #include "platform/mac/mac_strings.hpp"
 
 #include <cstdio>
-#include <cstdarg>
 #include <cstdlib>
 
 #import <AppKit/AppKit.h>
@@ -223,19 +222,8 @@ MacAssetsCheck mac_assets_check(const std::string& home,
 
 }  // namespace neo::mac
 
-// TEM-0347: only cmu800.cpp is compiled with create_local_path renamed to
-// this resolver. Keep the imported synthesizer unchanged and its fixed WAVs
-// inside the app; do not fall back to a working directory or machine home.
-const char* neo_mac_cmu800_path(const char* format, ...) {
-  static thread_local std::string paths[8];
-  static thread_local unsigned next = 0;
-  char name[256];
-  va_list args;
-  va_start(args, format);
-  vsnprintf(name, sizeof(name), format, args);
-  va_end(args);
-  auto& path = paths[next++ & 7];
-  path = neo::mac::mac_bundle_resource_path(std::string("cmu800/") + name);
-  if (path.empty() || path.front() != '/') path.clear();
-  return path.c_str();
+// TEM-0382: the CMU-800 loader calls this only after trying the machine home.
+std::string neo_mac_cmu800_bundle_path(const char* name) {
+  auto path = neo::mac::mac_bundle_resource_path(std::string("cmu800/") + name);
+  return !path.empty() && path.front() == '/' ? path : std::string{};
 }

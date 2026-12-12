@@ -10,6 +10,61 @@
 #include "cmu800.h"
 #include "midi.h"
 
+#if defined(__MAC__)
+#include <sys/stat.h>
+
+// Implemented by the Mac bundle resource resolver, in the frontend.
+std::string neo_mac_cmu800_bundle_path(const char* name);
+
+namespace {
+
+// The legacy decoder assumes a 16-byte fmt chunk and walks chunks without
+// bounds checks or padding. Validate the bytes it will consume before use.
+bool valid_cmu800_wave(const uint8_t* bytes, size_t size)
+{
+	if(size < sizeof(wav_header_t) + sizeof(wav_chunk_t)) return false;
+	const auto* header = reinterpret_cast<const wav_header_t*>(bytes);
+	if(memcmp(header->riff_chunk.id, "RIFF", 4) || memcmp(header->wave, "WAVE", 4)
+		|| memcmp(header->fmt_chunk.id, "fmt ", 4) || header->fmt_chunk.size != 16
+		|| header->format_id != 1 || header->channels != 1
+		|| (header->sample_bits != 8 && header->sample_bits != 16)) return false;
+	if(header->riff_chunk.size > size - 8) return false;
+	const size_t end = static_cast<size_t>(header->riff_chunk.size) + 8;
+	for(size_t pos = sizeof(wav_header_t); pos + sizeof(wav_chunk_t) <= end;) {
+		const auto* chunk = reinterpret_cast<const wav_chunk_t*>(bytes + pos);
+		pos += sizeof(wav_chunk_t);
+		if(chunk->size > end - pos) return false;
+		if(!memcmp(chunk->id, "data", 4)) {
+			return chunk->size != 0
+				&& (header->sample_bits != 16 || !((pos | chunk->size) & 1));
+		}
+		if(chunk->size & 1) return false;
+		pos += chunk->size;
+	}
+	return false;
+}
+
+uint8_t* read_cmu800_wave(const std::string& path)
+{
+	struct stat info;
+	constexpr long max_bytes = 32 * 1024 * 1024;
+	if(path.empty() || stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)
+		|| info.st_size <= 0 || info.st_size > max_bytes) return nullptr;
+	FILEIO file;
+	if(!file.Fopen(path.c_str(), FILEIO_READ_BINARY)) return nullptr;
+	const long size = file.FileLength();
+	if(size <= 0 || size > max_bytes) return nullptr;
+	auto* bytes = static_cast<uint8_t*>(malloc(size));
+	if(bytes && (file.Fread(bytes, size, 1) != 1 || !valid_cmu800_wave(bytes, size))) {
+		free(bytes);
+		return nullptr;
+	}
+	return bytes;
+}
+
+} // namespace
+#endif
+
 #define EVENT_TEMPO	0
 
 const uint8_t rhythm_table[8] = {0, 42, 46, 49, 48, 41, 38, 35};
@@ -92,6 +147,30 @@ void CMU800::initialize()
 	b2OH_wave = NULL;
 	b1CH_wave = NULL;
 	b0User_wave = NULL;
+#if defined(__MAC__)
+	const std::string& home = cpp_homedir.home();
+	auto load_rhythm = [&](const char* name, uint8_t*& wave, int8_t*& data, int slot) {
+		// Use the current machine home, not the process CWD or a cached ROM path.
+		if(!home.empty()) wave = read_cmu800_wave(home + "/" + name);
+		if(!wave) wave = read_cmu800_wave(neo_mac_cmu800_bundle_path(name));
+		if(wave) {
+			uint8_t* data_ptr;
+			uint32_t data_size;
+			if(get_wave_data(wave, &data_ptr, &data_size)) {
+				data = reinterpret_cast<int8_t*>(data_ptr);
+				rhythm[slot].set_sample(data, data_size);
+			}
+		}
+	};
+	load_rhythm("CMU800BassDrum.wav", b7BD_wave, b7BD_data, 7);
+	load_rhythm("CMU800SnareDrum.wav", b6SD_wave, b6SD_data, 6);
+	load_rhythm("CMU800LowTom.wav", b5LT_wave, b5LT_data, 5);
+	load_rhythm("CMU800HighTom.wav", b4HT_wave, b4HT_data, 4);
+	load_rhythm("CMU800Cymbal.wav", b3CY_wave, b3CY_data, 3);
+	load_rhythm("CMU800OpenHiHat.wav", b2OH_wave, b2OH_data, 2);
+	load_rhythm("CMU800ClosedHiHat.wav", b1CH_wave, b1CH_data, 1);
+	load_rhythm("CMU800User.wav", b0User_wave, b0User_data, 0);
+#else
 	uint8_t* data_ptr;
 	uint32_t data_size;
 	FILEIO* fio = new FILEIO();
@@ -185,6 +264,7 @@ void CMU800::initialize()
 		}
 	}
 	delete fio;
+#endif
 	int melody_channels[] = { 0, 2, 3, 4, 5 };
 	for(int ch : melody_channels) {
 		tone[ch].initialize();

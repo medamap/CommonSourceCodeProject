@@ -68,7 +68,7 @@ X1TURBO_CORE_SOURCES: Sequence[str] = (
     "src/vm/hd46505.cpp",
     "src/vm/i8255.cpp",
     "src/vm/io.cpp",
-    "src/vm/mb8877.cpp",
+    "src/vm/mb8877_compat.cpp",
     "src/vm/mcs48.cpp",
     "src/vm/midi.cpp",
     "src/vm/mz1p17.cpp",
@@ -478,11 +478,8 @@ def compile_machine_bare(
             )
 
         for source in plan.core_sources:
-            # TEM-0347: kuran's CMU800 reads its bundled rhythm samples with
-            # create_local_path. Redirect only that translation unit; ROMs
-            # and user media keep the core's normal machine-home resolver.
-            source_flags = (["-Dcreate_local_path=neo_mac_cmu800_path"]
-                            if source == "src/vm/cmu800.cpp" else [])
+            # TEM-0382: select machine-home/bundle lookup only in CMU800.
+            source_flags = ["-D__MAC__"] if source == "src/vm/cmu800.cpp" else []
             compile_one(
                 ["clang++", *core_flags, *source_flags, "-c", source],
                 object_name("core_", source),
@@ -588,7 +585,7 @@ def install_bundle_cmu800_assets(machine: str, root: Path, resources_dir: Path) 
     """Bundle kuran/boyahina rhythm data only for machines compiling CMU800."""
     if "src/vm/cmu800.cpp" not in vcxproj_sources(root, machine):
         return {"bundled": False}
-    source = root / "NeoCSCP/assets/cmu800"
+    source = root / "persistent" / "cmu800"
     destination = resources_dir / "cmu800"
     destination.mkdir(parents=True, exist_ok=True)
     files = {}

@@ -17,11 +17,13 @@ SHA-256 cb47ce94e60a59d523d407150b068e58787e49b550d0af1a6bf5368b8ad4ed20.
 WAV contents are unmodified. The upstream readme.txt also credits ぼや.
 No claim of an additional general license is made by this permission record.
 
-Mac packaging: Contents/Resources/cmu800 holds these fixed instrument assets
-only for machines whose vcxproj compiles CMU800. The Mac compiler redirects
-create_local_path only in cmu800.cpp to neo_mac_cmu800_path; ROM and user
-media paths retain their existing behavior. Optional CMU800User.wav is not
-supplied. Missing samples keep kuran's silent-channel behavior.
+Mac packaging (TEM-0382): this directory is the source of truth.
+Builds that compile cmu800.cpp install these assets in Contents/Resources/cmu800.
+At VM initialization, Mac tries <machine home>/<filename>, then the bundle.
+Use mono PCM WAV (8-bit or 16-bit, standard 16-byte fmt chunk, authored at 48 kHz). Invalid or
+absent overrides fall back to the bundled WAV; absent samples remain silent.
+CMU800User.wav may be placed in the machine home and is not supplied.
+ROM and other media paths, and the non-Mac loader, are unchanged.
 
 Full source hashes, import ledger, permission ledger, and validation evidence:
 MewMew/Staging/TEM-0347 (handoff to TEM-0341).
