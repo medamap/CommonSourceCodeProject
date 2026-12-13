@@ -525,6 +525,95 @@ class IMacVmRawCatalog {
   }
 };
 
+enum class MacDebuggerBreakKind : std::uint8_t {
+  Execute = 0, MemoryRead, MemoryWrite, IoRead, IoWrite,
+};
+
+const char* to_string(MacDebuggerBreakKind kind);
+bool parse_mac_debugger_break_kind(const std::string& text,
+                                   MacDebuggerBreakKind* out);
+
+struct MacVmDebuggerTarget {
+  std::string key;
+  std::string name;
+  std::int32_t device_id = -1;
+  bool is_cpu = false;
+};
+
+struct MacVmDebuggerBreakpoint {
+  std::uint32_t id = 0;
+  std::uint32_t address = 0;
+  std::uint32_t mask = 0;
+  bool enabled = false;
+  bool check_point = false;
+};
+
+struct MacVmDebuggerHit {
+  std::string device_key;
+  MacDebuggerBreakKind kind = MacDebuggerBreakKind::Execute;
+  std::uint32_t address = 0;
+  std::uint32_t pc = 0;
+};
+
+struct MacVmDebuggerInstruction {
+  std::uint32_t address = 0;
+  std::uint32_t eip = 0;
+  bool mode = false;
+  std::string bytes;
+  std::string instruction;
+  std::string symbol;
+};
+
+struct MacVmDebuggerSymbol {
+  std::uint32_t address = 0;
+  std::string name;
+};
+
+struct MacVmDebuggerStatus {
+  bool paused = false;
+  bool waiting = false;
+  bool going = false;
+  std::uint32_t pc = 0;
+  std::string target_key;
+};
+
+// Optional live debugger access backed by the core's existing DEBUGGER API.
+class IMacVmDebugger {
+ public:
+  virtual ~IMacVmDebugger() = default;
+  virtual void set_debugger_wait_service(std::function<void()> service) = 0;
+  virtual std::vector<MacVmDebuggerTarget> debugger_targets() const = 0;
+  virtual Status debugger_set_target(const std::string& key) = 0;
+  virtual Status debugger_status(MacVmDebuggerStatus* out) const = 0;
+  virtual Status debugger_break_set(MacDebuggerBreakKind kind,
+      std::uint32_t address, bool has_mask, std::uint32_t mask,
+      bool check_point, std::uint32_t* out_id) = 0;
+  virtual Status debugger_break_clear(MacDebuggerBreakKind kind,
+      std::uint32_t id, bool all) = 0;
+  virtual Status debugger_break_enable(MacDebuggerBreakKind kind,
+      std::uint32_t id, bool all, bool enabled) = 0;
+  virtual Status debugger_break_list(MacDebuggerBreakKind kind,
+      std::vector<MacVmDebuggerBreakpoint>* out) const = 0;
+  virtual Status debugger_halt() = 0;
+  virtual Status debugger_resume() = 0;
+  virtual Status debugger_step(std::uint32_t count) = 0;
+  virtual Status debugger_step_over() = 0;
+  virtual Status debugger_registers(std::string* out) const = 0;
+  virtual Status debugger_register_read(const std::string& name,
+                                         std::string* out) const = 0;
+  virtual Status debugger_register_write(const std::string& name,
+                                          std::uint32_t value) = 0;
+  virtual Status debugger_disassemble(std::uint32_t start, std::uint32_t end,
+      std::vector<MacVmDebuggerInstruction>* out) const = 0;
+  virtual Status debugger_trace(std::uint32_t count,
+      std::vector<MacVmDebuggerInstruction>* out) const = 0;
+  virtual Status debugger_symbols_load(const std::string& contents,
+      std::size_t* out_count) = 0;
+  virtual Status debugger_symbols_list(std::vector<MacVmDebuggerSymbol>* out) const = 0;
+  virtual Status debugger_symbols_clear() = 0;
+  virtual bool debugger_take_break_hit(MacVmDebuggerHit* out) = 0;
+};
+
 // ---------------------------------------------------------------------------
 // VBlank acquisition seam (TEM-0229)
 // ---------------------------------------------------------------------------

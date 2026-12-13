@@ -1,4 +1,5 @@
 #include "mac_cp_base.hpp"
+#include "mac_debugger_reference.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -7,6 +8,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <filesystem>
+#include <limits>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -167,7 +169,8 @@ std::map<std::string, std::string> parse_kv_payload(const std::string& payload) 
   if (trimmed.empty()) return kv;
   if (trimmed.front() == '{') {
     for (const char* k : {"request_id", "offset", "length", "stem", "address", "id", "frames",
-                          "expected_generation"}) {
+                          "expected_generation", "kind", "mask", "count", "start", "end",
+                          "device_key", "check_point", "all", "name", "value", "contents"}) {
       std::string s;
       if (extract_json_string(trimmed, k, &s)) {
         kv[k] = s;
@@ -175,6 +178,9 @@ std::map<std::string, std::string> parse_kv_payload(const std::string& payload) 
         std::uint64_t u = 0;
         if (extract_json_u64(trimmed, k, &u)) {
           kv[k] = std::to_string(u);
+        } else {
+          bool b = false;
+          if (extract_json_bool(trimmed, k, &b)) kv[k] = b ? "true" : "false";
         }
       }
     }
@@ -872,8 +878,18 @@ Result<std::unique_ptr<MacControlPlane>> MacControlPlane::create(
 
 MacControlPlane::MacControlPlane(IMacVmMemory* vm_memory,
                                  const MacControlPlaneOptions& options)
-    : vm_memory_(vm_memory), options_(options), transport_(options.transport) {
+    : vm_memory_(vm_memory),
+      vm_debugger_(dynamic_cast<IMacVmDebugger*>(vm_memory)),
+      options_(options),
+      transport_(options.transport) {
+  if (vm_debugger_ != nullptr) {
+    vm_debugger_->set_debugger_wait_service([this]() { process_debugger_wait(); });
+  }
   register_builtin_handlers();
+}
+
+MacControlPlane::~MacControlPlane() {
+  if (vm_debugger_ != nullptr) vm_debugger_->set_debugger_wait_service({});
 }
 
 void MacControlPlane::register_builtin_handlers() {
@@ -1058,6 +1074,363 @@ void MacControlPlane::register_builtin_handlers() {
     reply.payload = debugger_.breakpoints_json();
     return reply;
   };
+
+  auto make_debugger_reply = [this](const MacControlContext& ctx,
+                                    const Status& status,
+                                    const std::string& payload) {
+    MacControlEnvelope reply;
+    reply.request_id = ctx.request.request_id;
+    reply.command = ctx.request.command;
+    reply.sequence = ctx.request.sequence;
+    reply.frame_index = ctx.frame.index;
+    reply.generation = vm_memory_ != nullptr ? vm_memory_->memory_generation() : 0;
+    reply.is_reply = true;
+    reply.status_code = status.code;
+    reply.status_detail = status.detail;
+    reply.payload = payload;
+    return reply;
+  };
+  auto error_payload = [](const Status& status) {
+    return std::string("{\"error\":\"") + status_code_name(status.code) +
+        "\",\"detail\":\"" + json_escape(status.detail) + "\"}";
+  };
+  auto parse_u32_field = [](const std::map<std::string, std::string>& kv,
+                            const std::string& key, bool required,
+                            std::uint32_t* out) -> Status {
+    const auto it = kv.find(key);
+    if (it == kv.end()) {
+      return required ? Status{Status::InvalidArgument, "missing required field: " + key}
+                      : Status{};
+    }
+    if (out == nullptr || it->second.empty() || it->second[0] == '-') {
+      return {Status::InvalidArgument, "invalid unsigned 32-bit field: " + key};
+    }
+    char* end = nullptr;
+    const unsigned long long value = std::strtoull(it->second.c_str(), &end, 0);
+    if (end == it->second.c_str() || *end != '\0' ||
+        value > std::numeric_limits<std::uint32_t>::max()) {
+      return {Status::InvalidArgument, "invalid unsigned 32-bit field: " + key};
+    }
+    *out = static_cast<std::uint32_t>(value);
+    return {};
+  };
+  auto parse_bool_field = [](const std::map<std::string, std::string>& kv,
+                             const std::string& key, bool fallback,
+                             bool* out) -> Status {
+    const auto it = kv.find(key);
+    if (it == kv.end()) {
+      if (out != nullptr) *out = fallback;
+      return {};
+    }
+    const std::string value = lower_copy(it->second);
+    if (value == "true" || value == "1") {
+      if (out != nullptr) *out = true;
+      return {};
+    }
+    if (value == "false" || value == "0") {
+      if (out != nullptr) *out = false;
+      return {};
+    }
+    return {Status::InvalidArgument, "invalid boolean field: " + key};
+  };
+  auto select_debugger_target = [this](const std::map<std::string, std::string>& kv) {
+    if (vm_debugger_ == nullptr) {
+      return Status{Status::Unavailable, "live VM debugger is unavailable"};
+    }
+    const auto it = kv.find("device_key");
+    if (it == kv.end()) return Status{};
+    if (it->second.empty()) {
+      return Status{Status::InvalidArgument, "device_key must not be empty"};
+    }
+    return vm_debugger_->debugger_set_target(it->second);
+  };
+  auto parse_kind = [](const std::map<std::string, std::string>& kv,
+                       MacDebuggerBreakKind* out) -> Status {
+    const auto it = kv.find("kind");
+    if (it == kv.end() || !parse_mac_debugger_break_kind(it->second, out)) {
+      return {Status::InvalidArgument, "kind must be one of bp, rbp, wbp, ibp, obp"};
+    }
+    return {};
+  };
+
+  handlers_["debugger.status"] = [this, make_debugger_reply, error_payload](
+      const MacControlContext& ctx) {
+    if (vm_debugger_ == nullptr) {
+      const Status st{Status::Unavailable, "live VM debugger is unavailable"};
+      return make_debugger_reply(ctx, st, error_payload(st));
+    }
+    MacVmDebuggerStatus state;
+    const Status st = vm_debugger_->debugger_status(&state);
+    if (!st.ok()) return make_debugger_reply(ctx, st, error_payload(st));
+    std::ostringstream out;
+    out << "{\"paused\":" << (state.paused ? "true" : "false")
+        << ",\"waiting\":" << (state.waiting ? "true" : "false")
+        << ",\"going\":" << (state.going ? "true" : "false")
+        << ",\"pc\":" << state.pc << ",\"target_key\":\""
+        << json_escape(state.target_key) << "\"}";
+    return make_debugger_reply(ctx, st, out.str());
+  };
+
+  handlers_["debugger.break.set"] = [this, make_debugger_reply, error_payload,
+      parse_u32_field, parse_bool_field, select_debugger_target, parse_kind](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    MacDebuggerBreakKind kind{};
+    if (st.ok()) st = parse_kind(kv, &kind);
+    std::uint32_t address = 0, mask = 0;
+    const bool has_mask = kv.find("mask") != kv.end();
+    if (st.ok()) st = parse_u32_field(kv, "address", true, &address);
+    if (st.ok() && has_mask) st = parse_u32_field(kv, "mask", true, &mask);
+    bool check_point = false;
+    if (st.ok()) st = parse_bool_field(kv, "check_point", false, &check_point);
+    std::uint32_t id = 0;
+    if (st.ok()) st = vm_debugger_->debugger_break_set(kind, address, has_mask, mask,
+                                                       check_point, &id);
+    const std::string payload = st.ok()
+        ? std::string("{\"id\":") + std::to_string(id) + ",\"kind\":\"" +
+              to_string(kind) + "\",\"address\":" + std::to_string(address) + "}"
+        : error_payload(st);
+    return make_debugger_reply(ctx, st, payload);
+  };
+
+  auto register_break_mutation = [this, make_debugger_reply, error_payload,
+      parse_u32_field, parse_bool_field, select_debugger_target, parse_kind](
+          const std::string& command, const std::string& action) {
+    handlers_[command] = [this, make_debugger_reply, error_payload, parse_u32_field,
+        parse_bool_field, select_debugger_target, parse_kind, action](const MacControlContext& ctx) {
+      const auto kv = parse_kv_payload(ctx.request.payload);
+      Status st = select_debugger_target(kv);
+      MacDebuggerBreakKind kind{};
+      if (st.ok()) st = parse_kind(kv, &kind);
+      bool all = false;
+      if (st.ok()) st = parse_bool_field(kv, "all", false, &all);
+      const bool has_id = kv.find("id") != kv.end();
+      if (st.ok() && all && has_id) {
+        st = {Status::InvalidArgument, "provide either id or all=true, not both"};
+      }
+      if (st.ok() && !all && !has_id) {
+        st = {Status::InvalidArgument, "id is required unless all=true"};
+      }
+      std::uint32_t id = 0;
+      if (st.ok() && has_id) st = parse_u32_field(kv, "id", true, &id);
+      if (st.ok()) {
+        if (action == "clear") st = vm_debugger_->debugger_break_clear(kind, id, all);
+        else st = vm_debugger_->debugger_break_enable(kind, id, all, action == "enable");
+      }
+      std::ostringstream payload;
+      payload << "{\"kind\":\"" << to_string(kind) << "\",\"all\":"
+              << (all ? "true" : "false") << ",\"id\":" << id << "}";
+      return make_debugger_reply(ctx, st, st.ok() ? payload.str() : error_payload(st));
+    };
+  };
+  register_break_mutation("debugger.break.clear", "clear");
+  register_break_mutation("debugger.break.enable", "enable");
+  register_break_mutation("debugger.break.disable", "disable");
+
+  handlers_["debugger.break.list"] = [this, make_debugger_reply, error_payload,
+      select_debugger_target, parse_kind](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    MacDebuggerBreakKind kind{};
+    if (st.ok()) st = parse_kind(kv, &kind);
+    std::vector<MacVmDebuggerBreakpoint> items;
+    if (st.ok()) st = vm_debugger_->debugger_break_list(kind, &items);
+    std::ostringstream out;
+    out << "{\"kind\":\"" << to_string(kind) << "\",\"breakpoints\":[";
+    for (std::size_t i = 0; i < items.size(); ++i) {
+      if (i != 0) out << ",";
+      const auto& bp = items[i];
+      out << "{\"id\":" << bp.id << ",\"address\":" << bp.address
+          << ",\"mask\":" << bp.mask << ",\"enabled\":"
+          << (bp.enabled ? "true" : "false") << ",\"check_point\":"
+          << (bp.check_point ? "true" : "false") << "}";
+    }
+    out << "]}";
+    return make_debugger_reply(ctx, st, st.ok() ? out.str() : error_payload(st));
+  };
+
+  auto register_simple_debugger_command = [this, make_debugger_reply, error_payload](
+      const std::string& command, const std::string& action) {
+    handlers_[command] = [this, make_debugger_reply, error_payload,
+        action](const MacControlContext& ctx) {
+      Status st{Status::Unavailable, "live VM debugger is unavailable"};
+      if (vm_debugger_ != nullptr) {
+        if (action == "halt") st = vm_debugger_->debugger_halt();
+        else if (action == "resume") st = vm_debugger_->debugger_resume();
+        else st = vm_debugger_->debugger_step_over();
+      }
+      MacVmDebuggerStatus state;
+      if (st.ok()) st = vm_debugger_->debugger_status(&state);
+      std::ostringstream out;
+      out << "{\"action\":\"" << action << "\",\"paused\":"
+          << (state.paused ? "true" : "false") << ",\"waiting\":"
+          << (state.waiting ? "true" : "false") << ",\"pc\":" << state.pc << "}";
+      return make_debugger_reply(ctx, st, st.ok() ? out.str() : error_payload(st));
+    };
+  };
+  register_simple_debugger_command("debugger.halt", "halt");
+  register_simple_debugger_command("debugger.resume", "resume");
+  register_simple_debugger_command("debugger.step_over", "step_over");
+
+  handlers_["debugger.step"] = [this, make_debugger_reply, error_payload,
+      parse_u32_field](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = vm_debugger_ != nullptr
+                    ? Status{}
+                    : Status{Status::Unavailable, "live VM debugger is unavailable"};
+    std::uint32_t count = 1;
+    if (st.ok()) st = parse_u32_field(kv, "count", false, &count);
+    if (st.ok() && count == 0) st = {Status::InvalidArgument, "count must be greater than zero"};
+    if (st.ok()) st = vm_debugger_->debugger_step(count);
+    const std::string payload = st.ok()
+        ? std::string("{\"count\":") + std::to_string(count) + "}"
+        : error_payload(st);
+    return make_debugger_reply(ctx, st, payload);
+  };
+
+  handlers_["debugger.registers"] = [this, make_debugger_reply, error_payload,
+      select_debugger_target](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    std::string registers;
+    if (st.ok()) st = vm_debugger_->debugger_registers(&registers);
+    const std::string payload = st.ok()
+        ? std::string("{\"registers\":\"") + json_escape(registers) + "\"}"
+        : error_payload(st);
+    return make_debugger_reply(ctx, st, payload);
+  };
+  handlers_["debugger.register.read"] = [this, make_debugger_reply, error_payload,
+      select_debugger_target](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    const auto name = kv.find("name");
+    if (st.ok() && (name == kv.end() || name->second.empty()))
+      st = {Status::InvalidArgument, "name is required"};
+    std::string value;
+    if (st.ok()) st = vm_debugger_->debugger_register_read(name->second, &value);
+    const std::string payload = st.ok()
+        ? std::string("{\"name\":\"") + json_escape(name->second) +
+              "\",\"value\":\"" + json_escape(value) + "\"}"
+        : error_payload(st);
+    return make_debugger_reply(ctx, st, payload);
+  };
+  handlers_["debugger.register.write"] = [this, make_debugger_reply, error_payload,
+      parse_u32_field, select_debugger_target](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    const auto name = kv.find("name");
+    if (st.ok() && (name == kv.end() || name->second.empty()))
+      st = {Status::InvalidArgument, "name is required"};
+    std::uint32_t value = 0;
+    if (st.ok()) st = parse_u32_field(kv, "value", true, &value);
+    if (st.ok()) st = vm_debugger_->debugger_register_write(name->second, value);
+    const std::string payload = st.ok()
+        ? std::string("{\"name\":\"") + json_escape(name->second) +
+              "\",\"value\":" + std::to_string(value) + "}"
+        : error_payload(st);
+    return make_debugger_reply(ctx, st, payload);
+  };
+
+  auto instructions_json = [](const std::vector<MacVmDebuggerInstruction>& instructions) {
+    std::ostringstream out;
+    out << "{\"instructions\":[";
+    for (std::size_t i = 0; i < instructions.size(); ++i) {
+      if (i != 0) out << ",";
+      const auto& ins = instructions[i];
+      out << "{\"address\":" << ins.address << ",\"eip\":" << ins.eip
+          << ",\"mode\":" << (ins.mode ? "true" : "false")
+          << ",\"bytes\":\"" << json_escape(ins.bytes)
+          << "\",\"instruction\":\"" << json_escape(ins.instruction)
+          << "\",\"symbol\":\"" << json_escape(ins.symbol) << "\"}";
+    }
+    out << "]}";
+    return out.str();
+  };
+  handlers_["debugger.disasm"] = [this, make_debugger_reply, error_payload,
+      parse_u32_field, select_debugger_target, instructions_json](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    std::uint32_t start = 0, end = 0;
+    if (st.ok()) st = parse_u32_field(kv, "start", true, &start);
+    if (st.ok()) st = parse_u32_field(kv, "end", true, &end);
+    if (st.ok() && end < start) st = {Status::InvalidArgument, "end must be >= start"};
+    std::vector<MacVmDebuggerInstruction> instructions;
+    if (st.ok()) st = vm_debugger_->debugger_disassemble(start, end, &instructions);
+    return make_debugger_reply(ctx, st,
+        st.ok() ? instructions_json(instructions) : error_payload(st));
+  };
+  handlers_["debugger.trace"] = [this, make_debugger_reply, error_payload,
+      parse_u32_field, select_debugger_target, instructions_json](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    std::uint32_t count = 64;
+    if (st.ok()) st = parse_u32_field(kv, "count", false, &count);
+    if (st.ok() && count == 0) st = {Status::InvalidArgument, "count must be greater than zero"};
+    std::vector<MacVmDebuggerInstruction> instructions;
+    if (st.ok()) st = vm_debugger_->debugger_trace(count, &instructions);
+    return make_debugger_reply(ctx, st,
+        st.ok() ? instructions_json(instructions) : error_payload(st));
+  };
+
+  handlers_["debugger.symbols.load"] = [this, make_debugger_reply, error_payload,
+      select_debugger_target](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    const auto contents = kv.find("contents");
+    if (st.ok() && contents == kv.end()) st = {Status::InvalidArgument, "contents is required"};
+    std::size_t count = 0;
+    if (st.ok()) st = vm_debugger_->debugger_symbols_load(contents->second, &count);
+    const std::string payload = st.ok()
+        ? std::string("{\"loaded\":") + std::to_string(count) + "}"
+        : error_payload(st);
+    return make_debugger_reply(ctx, st, payload);
+  };
+  handlers_["debugger.symbols.list"] = [this, make_debugger_reply, error_payload,
+      select_debugger_target](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    std::vector<MacVmDebuggerSymbol> symbols;
+    if (st.ok()) st = vm_debugger_->debugger_symbols_list(&symbols);
+    std::ostringstream out;
+    out << "{\"symbols\":[";
+    for (std::size_t i = 0; i < symbols.size(); ++i) {
+      if (i != 0) out << ",";
+      out << "{\"address\":" << symbols[i].address << ",\"name\":\""
+          << json_escape(symbols[i].name) << "\"}";
+    }
+    out << "]}";
+    return make_debugger_reply(ctx, st, st.ok() ? out.str() : error_payload(st));
+  };
+  handlers_["debugger.symbols.clear"] = [this, make_debugger_reply, error_payload,
+      select_debugger_target](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    if (st.ok()) st = vm_debugger_->debugger_symbols_clear();
+    return make_debugger_reply(ctx, st, st.ok() ? "{\"cleared\":true}" : error_payload(st));
+  };
+
+  handlers_["debugger.target"] = [this, make_debugger_reply, error_payload,
+      select_debugger_target](const MacControlContext& ctx) {
+    const auto kv = parse_kv_payload(ctx.request.payload);
+    Status st = select_debugger_target(kv);
+    std::vector<MacVmDebuggerTarget> targets;
+    MacVmDebuggerStatus state;
+    if (st.ok()) {
+      targets = vm_debugger_->debugger_targets();
+      st = vm_debugger_->debugger_status(&state);
+    }
+    std::ostringstream out;
+    out << "{\"selected\":\"" << json_escape(state.target_key) << "\",\"targets\":[";
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+      if (i != 0) out << ",";
+      out << "{\"device_key\":\"" << json_escape(targets[i].key)
+          << "\",\"name\":\"" << json_escape(targets[i].name)
+          << "\",\"device_id\":" << targets[i].device_id
+          << ",\"is_cpu\":" << (targets[i].is_cpu ? "true" : "false") << "}";
+    }
+    out << "]}";
+    return make_debugger_reply(ctx, st, st.ok() ? out.str() : error_payload(st));
+  };
 }
 
 Status MacControlPlane::register_handler(const std::string& command,
@@ -1239,6 +1612,7 @@ MacControlEnvelope MacControlPlane::dispatch(const MacControlEnvelope& request,
 }
 
 void MacControlPlane::on_frame_begin(const MacStepFrame& frame, MacMessageQueue* inbox) {
+  active_frame_ = frame;
   debugger_.on_frame_boundary(frame.index);
 
   // 1. Drain inbound commands from the swappable transport (non-blocking).
@@ -1280,6 +1654,49 @@ void MacControlPlane::on_frame_begin(const MacStepFrame& frame, MacMessageQueue*
       inbox->push(std::move(keep));
     }
   }
+}
+
+void MacControlPlane::process_debugger_wait() {
+  if (transport_ == nullptr) return;
+  while (!pending_replies_.empty()) {
+    MacControlEnvelope reply = std::move(pending_replies_.front());
+    pending_replies_.pop_front();
+    reply.frame_index = active_frame_.index;
+    reply.virtual_time_us = active_frame_.virtual_us;
+    ++reply_count_;
+    (void)transport_->send_outbox(reply);
+  }
+
+  if (vm_debugger_ != nullptr) {
+    MacVmDebuggerHit hit;
+    if (vm_debugger_->debugger_take_break_hit(&hit)) {
+      MacControlEnvelope event;
+      event.request_id = "event-" + std::to_string(next_sequence_);
+      event.command = "debugger.break_hit";
+      event.sequence = next_sequence_++;
+      event.frame_index = active_frame_.index;
+      event.virtual_time_us = active_frame_.virtual_us;
+      event.generation = vm_memory_ != nullptr ? vm_memory_->memory_generation() : 0;
+      event.payload = std::string("{\"device_key\":\"") + json_escape(hit.device_key) +
+          "\",\"kind\":\"" + to_string(hit.kind) + "\",\"address\":" +
+          std::to_string(hit.address) + ",\"pc\":" + std::to_string(hit.pc) + "}";
+      (void)transport_->send_outbox(event);
+    }
+  }
+
+  std::vector<MacControlEnvelope> requests;
+  const Status polled = transport_->poll_inbox(&requests, options_.max_commands_per_frame);
+  if (polled.ok()) {
+    for (const auto& request : requests) {
+      MacControlEnvelope reply = dispatch(request, active_frame_);
+      if (reply.is_deferred) continue;
+      reply.frame_index = active_frame_.index;
+      reply.virtual_time_us = active_frame_.virtual_us;
+      ++reply_count_;
+      (void)transport_->send_outbox(reply);
+    }
+  }
+  (void)transport_->flush();
 }
 
 void MacControlPlane::deliver_deferred_reply(MacControlEnvelope reply) {

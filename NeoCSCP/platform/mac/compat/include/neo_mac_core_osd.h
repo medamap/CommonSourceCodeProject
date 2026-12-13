@@ -38,6 +38,8 @@
 #include <stdarg.h>
 #include <wchar.h>
 #include <string>
+#include <functional>
+#include <utility>
 #include <cctype>
 #include <pthread.h>
 
@@ -312,6 +314,7 @@ private:
 	neo_mac_sound_update_fn sound_update_hook_;
 	neo_mac_sound_event_fn sound_mute_hook_;
 	neo_mac_sound_event_fn sound_stop_hook_;
+	std::function<void()> debugger_wait_service_;
 
 	// printer
 	bitmap_t printer_bitmap;
@@ -340,6 +343,9 @@ public:
 	void start_waiting_in_debugger();
 	void finish_waiting_in_debugger();
 	void process_waiting_in_debugger();
+	void set_debugger_wait_service(std::function<void()> service) {
+		debugger_wait_service_ = std::move(service);
+	}
 
 	// common console
 	void open_console(int width, int height, const _TCHAR* title);

@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
+#include <thread>
 
 // TEM-0246: the application path of the core is the machine home itself:
 // the ROM/FONT files of the machine are read from <home>/<file>, on the
@@ -115,6 +117,7 @@ void OSD::release() {
   sound_update_hook_ = nullptr;
   sound_mute_hook_ = nullptr;
   sound_stop_hook_ = nullptr;
+  debugger_wait_service_ = {};
   if (vm_screen_buffer != nullptr) {
     std::free(vm_screen_buffer);
     vm_screen_buffer = nullptr;
@@ -145,7 +148,10 @@ void OSD::start_waiting_in_debugger() {}
 
 void OSD::finish_waiting_in_debugger() {}
 
-void OSD::process_waiting_in_debugger() {}
+void OSD::process_waiting_in_debugger() {
+  if (debugger_wait_service_) debugger_wait_service_();
+  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+}
 
 void OSD::open_console(int width, int height, const _TCHAR* title) {
   (void)width;

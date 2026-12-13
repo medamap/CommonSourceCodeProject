@@ -48,6 +48,7 @@ class MacX1Vm final : public IMacVm,
                       public IMacVmConfig,
                       public IMacVmMemory,
                       public IMacVmControl,
+                      public IMacVmDebugger,
                       public IMacVmSemantic,
 		      public IMacVmRawCatalog,
                       public IMacVmMedia,
@@ -140,6 +141,38 @@ class MacX1Vm final : public IMacVm,
                             std::uint32_t buttons) override;
   Status vm_mouse_state(MacVmMouseState* out) const override;
   Status vm_psg_port_state(std::vector<MacVmPsgPortState>* out) const override;
+
+  void set_debugger_wait_service(std::function<void()> service) override;
+  std::vector<MacVmDebuggerTarget> debugger_targets() const override;
+  Status debugger_set_target(const std::string& key) override;
+  Status debugger_status(MacVmDebuggerStatus* out) const override;
+  Status debugger_break_set(MacDebuggerBreakKind kind, std::uint32_t address,
+      bool has_mask, std::uint32_t mask, bool check_point,
+      std::uint32_t* out_id) override;
+  Status debugger_break_clear(MacDebuggerBreakKind kind, std::uint32_t id,
+      bool all) override;
+  Status debugger_break_enable(MacDebuggerBreakKind kind, std::uint32_t id,
+      bool all, bool enabled) override;
+  Status debugger_break_list(MacDebuggerBreakKind kind,
+      std::vector<MacVmDebuggerBreakpoint>* out) const override;
+  Status debugger_halt() override;
+  Status debugger_resume() override;
+  Status debugger_step(std::uint32_t count) override;
+  Status debugger_step_over() override;
+  Status debugger_registers(std::string* out) const override;
+  Status debugger_register_read(const std::string& name,
+                                 std::string* out) const override;
+  Status debugger_register_write(const std::string& name,
+                                  std::uint32_t value) override;
+  Status debugger_disassemble(std::uint32_t start, std::uint32_t end,
+      std::vector<MacVmDebuggerInstruction>* out) const override;
+  Status debugger_trace(std::uint32_t count,
+      std::vector<MacVmDebuggerInstruction>* out) const override;
+  Status debugger_symbols_load(const std::string& contents,
+      std::size_t* out_count) override;
+  Status debugger_symbols_list(std::vector<MacVmDebuggerSymbol>* out) const override;
+  Status debugger_symbols_clear() override;
+  bool debugger_take_break_hit(MacVmDebuggerHit* out) override;
 
   // DEVICE semantic declaration catalog aggregated via VM_TEMPLATE
   // without modifying protected core code (TEM-0098).

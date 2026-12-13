@@ -1,5 +1,6 @@
 #include "mac_cp_device_catalog.hpp"
 #include "mac_cp_observe.hpp"
+#include "mac_debugger_reference.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -70,6 +71,14 @@ std::string json_escape(const std::string& input) {
 
 std::string json_string(const std::string& value) {
   return "\"" + json_escape(value) + "\"";
+}
+
+std::string serialize_catalog_with_debugger(const SemanticCatalog& catalog) {
+  std::string json = serialize_semantic_catalog_json(catalog);
+  if (json.empty() || json.back() != '}') return json;
+  json.pop_back();
+  json += ",\"debugger\":" + mac_debugger_reference_json() + "}";
+  return json;
 }
 
 const char* status_code_name(Status::Code code) {
@@ -934,7 +943,7 @@ MacControlMessage MacDeviceCatalogController::dispatch_message(
                            Status{Status::Unavailable, "semantic catalog unavailable"})};
     }
     return MacControlMessage{"catalog.devices.reply",
-                             serialize_semantic_catalog_json(*catalog_)};
+                             serialize_catalog_with_debugger(*catalog_)};
   }
 
   if (message.topic == "catalog.refresh" || message.topic == "device.catalog.refresh") {

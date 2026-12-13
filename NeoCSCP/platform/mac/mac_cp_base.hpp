@@ -310,7 +310,7 @@ class MacControlPlane final : public IMacStepHooks {
       IMacVmMemory* vm_memory,
       const MacControlPlaneOptions& options = {});
 
-  ~MacControlPlane() override = default;
+  ~MacControlPlane() override;
   MacControlPlane(const MacControlPlane&) = delete;
   MacControlPlane& operator=(const MacControlPlane&) = delete;
 
@@ -357,14 +357,17 @@ class MacControlPlane final : public IMacStepHooks {
  private:
   MacControlPlane(IMacVmMemory* vm_memory, const MacControlPlaneOptions& options);
   void register_builtin_handlers();
+  void process_debugger_wait();
   MacDumpArtifactResult execute_dump_command(const std::string& command,
                                              const std::string& target_key,
                                              const MacControlEnvelope& request,
                                              const MacStepFrame& frame);
 
   IMacVmMemory* vm_memory_ = nullptr;
+  IMacVmDebugger* vm_debugger_ = nullptr;
   MacControlPlaneOptions options_;
   IMacControlTransport* transport_ = nullptr;
+  MacStepFrame active_frame_{};
   MacDebuggerCore debugger_;
   std::map<std::string, MacControlCommandHandler> handlers_;
   std::deque<MacControlEnvelope> pending_replies_;

@@ -12,7 +12,11 @@
 #pragma clang diagnostic ignored "-Wunused-variable"
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wsign-compare"
+#pragma clang diagnostic ignored "-Woverloaded-virtual"
 #include "vm/device.h"
+#ifdef USE_DEBUGGER
+#include "vm/debugger.h"
+#endif
 #include "vm/disk.h"
 #include "vm/i8255.h"
 #include "fileio.h"
@@ -39,6 +43,7 @@
 #include <cstring>
 #include <map>
 #include <limits>
+#include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -1016,6 +1021,11 @@ struct MacX1Vm::Impl {
   Generation memory_generation = 1;
   std::string device{};
   std::string config_path{};
+  std::string debugger_target_key = "main";
+  std::function<void()> debugger_wait_service;
+  std::uint32_t debugger_steps_remaining = 0;
+  bool debugger_step_over_active = false;
+  bool debugger_last_wait_had_hit = false;
   std::uint64_t reset_count = 0;
   VmTemplateDeviceCatalog device_catalog{};
   std::unique_ptr<MacX1MediaPort> media_port;
@@ -1085,6 +1095,7 @@ MacX1Vm::MacX1Vm() : impl_(new Impl()) {}
 MacX1Vm::~MacX1Vm() {
   if (impl_ && impl_->osd != nullptr) {
     impl_->osd->set_sound_hooks(nullptr, nullptr, nullptr, nullptr);
+    impl_->osd->set_debugger_wait_service({});
   }
   // Keep detached signal receivers alive through destruction of the core.
   if (impl_) impl_->emu.reset();
@@ -3347,6 +3358,667 @@ std::uint32_t MacX1Vm::frame_rate() const {
   if (impl_->emu == nullptr) return 0;
   const double rate = impl_->emu->get_frame_rate();
   return rate > 0.0 ? static_cast<std::uint32_t>(rate) : 0;
+}
+
+namespace {
+
+#ifdef USE_DEBUGGER
+struct CoreDebuggerTarget {
+  DEVICE* cpu = nullptr;
+  DEVICE* device = nullptr;
+  DEBUGGER* cpu_debugger = nullptr;
+  DEBUGGER* device_debugger = nullptr;
+};
+
+bool resolve_core_debugger_target(EMU* emu, const std::string& key,
+                                  CoreDebuggerTarget* out) {
+  if (emu == nullptr || emu->get_vm() == nullptr || out == nullptr) return false;
+  VM_TEMPLATE* vm = emu->get_vm();
+  DEVICE* primary_cpu = vm->get_cpu(0);
+  if (primary_cpu == nullptr) return false;
+  const std::string requested = to_lower_ascii(key.empty() ? "main" : key);
+  for (DEVICE* device = vm->first_device; device != nullptr;
+       device = device->next_device) {
+    if (device->get_debugger() == nullptr) continue;
+    const bool is_primary_cpu = device == primary_cpu;
+    const std::string canonical = canonical_device_key(device, is_primary_cpu);
+    if (requested != canonical && !(is_primary_cpu &&
+        (requested == "cpu" || requested == "main"))) continue;
+    DEVICE* cpu = device->is_cpu() ? device : primary_cpu;
+    if (cpu == nullptr || cpu->get_debugger() == nullptr) return false;
+    out->cpu = cpu;
+    out->device = device;
+    out->cpu_debugger = static_cast<DEBUGGER*>(cpu->get_debugger());
+    out->device_debugger = static_cast<DEBUGGER*>(device->get_debugger());
+    return out->cpu_debugger != nullptr && out->device_debugger != nullptr;
+  }
+  return false;
+}
+
+break_point_t* debugger_break_table(DEBUGGER* debugger,
+                                    MacDebuggerBreakKind kind) {
+  if (debugger == nullptr) return nullptr;
+  switch (kind) {
+    case MacDebuggerBreakKind::Execute: return &debugger->bp;
+    case MacDebuggerBreakKind::MemoryRead: return &debugger->rbp;
+    case MacDebuggerBreakKind::MemoryWrite: return &debugger->wbp;
+    case MacDebuggerBreakKind::IoRead: return &debugger->ibp;
+    case MacDebuggerBreakKind::IoWrite: return &debugger->obp;
+  }
+  return nullptr;
+}
+
+std::string nearest_debugger_symbol(DEBUGGER* debugger, std::uint32_t address) {
+  if (debugger == nullptr) return {};
+  symbol_t* best = nullptr;
+  for (symbol_t* symbol = debugger->first_symbol; symbol != nullptr;
+       symbol = symbol->next_symbol) {
+    if (symbol->addr <= address && (best == nullptr || symbol->addr > best->addr)) {
+      best = symbol;
+    }
+  }
+  return best != nullptr && best->name != nullptr ? std::string(best->name) : std::string();
+}
+
+bool parse_hex_token(const std::string& text, std::uint32_t* out) {
+  if (out == nullptr || text.empty()) return false;
+  const char* start = text.c_str();
+  if (text.size() > 2 && text[0] == '0' &&
+      (text[1] == 'x' || text[1] == 'X')) start += 2;
+  char* end = nullptr;
+  const unsigned long value = std::strtoul(start, &end, 16);
+  if (end == start || *end != '\0' || value > 0xfffffffful) return false;
+  *out = static_cast<std::uint32_t>(value);
+  return true;
+}
+
+std::string trim_debugger_text(const std::string& text) {
+  const std::size_t first = text.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return {};
+  const std::size_t last = text.find_last_not_of(" \t\r\n");
+  return text.substr(first, last - first + 1);
+}
+
+bool parse_register_value(const std::string& info, const std::string& name,
+                          std::uint32_t* out) {
+  std::string wanted = to_lower_ascii(name);
+  std::istringstream lines(info);
+  std::string line;
+  while (std::getline(lines, line)) {
+    std::size_t equals = line.find('=');
+    while (equals != std::string::npos) {
+      std::size_t label_end = equals;
+      while (label_end > 0 &&
+             std::isspace(static_cast<unsigned char>(line[label_end - 1]))) {
+        --label_end;
+      }
+      std::size_t label_start = label_end;
+      while (label_start > 0 &&
+             !std::isspace(static_cast<unsigned char>(line[label_start - 1]))) {
+        --label_start;
+      }
+      const std::string label = line.substr(label_start, label_end - label_start);
+      const std::size_t value_start = equals + 1;
+      equals = line.find('=', value_start);
+      if (to_lower_ascii(label) != wanted) continue;
+      std::string value = trim_debugger_text(line.substr(value_start));
+      const std::size_t end = value.find_first_of(" ,;[]\t");
+      if (end != std::string::npos) value.resize(end);
+      return parse_hex_token(value, out);
+    }
+  }
+  return false;
+}
+#endif
+
+} // namespace
+
+const char* to_string(MacDebuggerBreakKind kind) {
+  switch (kind) {
+    case MacDebuggerBreakKind::Execute: return "bp";
+    case MacDebuggerBreakKind::MemoryRead: return "rbp";
+    case MacDebuggerBreakKind::MemoryWrite: return "wbp";
+    case MacDebuggerBreakKind::IoRead: return "ibp";
+    case MacDebuggerBreakKind::IoWrite: return "obp";
+  }
+  return "unknown";
+}
+
+bool parse_mac_debugger_break_kind(const std::string& text,
+                                   MacDebuggerBreakKind* out) {
+  if (out == nullptr) return false;
+  const std::string value = to_lower_ascii(text);
+  if (value == "bp" || value == "execute") *out = MacDebuggerBreakKind::Execute;
+  else if (value == "rbp" || value == "memory_read") *out = MacDebuggerBreakKind::MemoryRead;
+  else if (value == "wbp" || value == "memory_write") *out = MacDebuggerBreakKind::MemoryWrite;
+  else if (value == "ibp" || value == "io_read") *out = MacDebuggerBreakKind::IoRead;
+  else if (value == "obp" || value == "io_write") *out = MacDebuggerBreakKind::IoWrite;
+  else return false;
+  return true;
+}
+
+void MacX1Vm::set_debugger_wait_service(std::function<void()> service) {
+  impl_->debugger_wait_service = std::move(service);
+  if (impl_->osd == nullptr) return;
+  impl_->osd->set_debugger_wait_service([this]() {
+    impl_->debugger_last_wait_had_hit = false;
+    if (impl_->debugger_wait_service) impl_->debugger_wait_service();
+#ifdef USE_DEBUGGER
+    if (impl_->debugger_steps_remaining != 0) {
+      CoreDebuggerTarget target;
+      if (resolve_core_debugger_target(impl_->emu.get(),
+              impl_->debugger_target_key, &target) &&
+          target.cpu_debugger->now_suspended && target.cpu_debugger->now_waiting) {
+        if (impl_->debugger_last_wait_had_hit) {
+          impl_->debugger_steps_remaining = 0;
+        } else if (--impl_->debugger_steps_remaining != 0) {
+          target.cpu_debugger->now_suspended = false;
+        }
+      }
+    }
+#endif
+  });
+}
+
+std::vector<MacVmDebuggerTarget> MacX1Vm::debugger_targets() const {
+  std::vector<MacVmDebuggerTarget> out;
+#ifdef USE_DEBUGGER
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return out;
+  VM_TEMPLATE* vm = impl_->emu->get_vm();
+  DEVICE* primary_cpu = vm->get_cpu(0);
+  for (DEVICE* device = vm->first_device; device != nullptr;
+       device = device->next_device) {
+    if (device->get_debugger() == nullptr) continue;
+    MacVmDebuggerTarget target;
+    target.key = canonical_device_key(device, device == primary_cpu);
+    target.name = device->get_device_name() != nullptr
+                      ? std::string(device->get_device_name()) : target.key;
+    target.device_id = device->this_device_id;
+    target.is_cpu = device->is_cpu();
+    out.push_back(std::move(target));
+  }
+#endif
+  return out;
+}
+
+Status MacX1Vm::debugger_set_target(const std::string& key) {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget next;
+  const std::string requested = key.empty() ? "main" : key;
+  if (!resolve_core_debugger_target(impl_->emu.get(), requested, &next)) {
+    return Status{Status::InvalidArgument, "unknown debugger target: " + requested};
+  }
+  CoreDebuggerTarget previous;
+  if (resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                   &previous)) {
+    if (previous.device != previous.cpu && previous.device_debugger != nullptr) {
+      previous.device_debugger->now_device_debugging = false;
+    }
+    if (previous.cpu_debugger != next.cpu_debugger) {
+      previous.cpu_debugger->set_context_child(nullptr);
+      previous.cpu_debugger->now_debugging = false;
+      previous.cpu_debugger->now_going = false;
+      previous.cpu_debugger->now_suspended = false;
+    }
+  }
+  next.cpu_debugger->set_context_child(
+      next.device == next.cpu ? nullptr : next.device_debugger);
+  next.cpu_debugger->now_debugging = true;
+  if (next.device != next.cpu) next.device_debugger->now_device_debugging = true;
+  DEVICE* primary_cpu = impl_->emu != nullptr && impl_->emu->get_vm() != nullptr
+                            ? impl_->emu->get_vm()->get_cpu(0) : nullptr;
+  impl_->debugger_target_key = canonical_device_key(next.device,
+                                                      next.device == primary_cpu);
+  return Status{};
+#else
+  (void)key;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_status(MacVmDebuggerStatus* out) const {
+  if (out == nullptr) return invalid("debugger status destination is missing");
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) {
+    return Status{Status::Unsupported, "no debugger is attached to the VM"};
+  }
+  out->paused = target.cpu_debugger->now_suspended;
+  out->waiting = target.cpu_debugger->now_waiting;
+  out->going = target.cpu_debugger->now_going;
+  out->pc = target.cpu->get_next_pc();
+  out->target_key = impl_->debugger_target_key;
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_break_set(MacDebuggerBreakKind kind,
+    std::uint32_t address, bool has_mask, std::uint32_t mask,
+    bool check_point, std::uint32_t* out_id) {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  break_point_t* table = debugger_break_table(target.device_debugger, kind);
+  if (table == nullptr) return invalid("unknown breakpoint kind");
+  for (int i = 0; i < MAX_BREAK_POINTS; ++i) {
+    if (table->table[i].status != 0) continue;
+    std::uint32_t address_mask = kind == MacDebuggerBreakKind::Execute
+        ? target.device->get_debug_prog_addr_mask()
+        : target.device->get_debug_data_addr_mask();
+    if (address_mask == 0) address_mask = 0xffffffffu;
+    table->table[i].addr = address & (has_mask ? mask : address_mask);
+    table->table[i].mask = has_mask ? mask : address_mask;
+    table->table[i].status = 1;
+    table->table[i].check_point = check_point;
+    if (out_id != nullptr) *out_id = static_cast<std::uint32_t>(i + 1);
+    target.cpu_debugger->now_debugging = true;
+    target.cpu_debugger->now_going = true;
+    return Status{};
+  }
+  return Status{Status::Backpressure, "all breakpoint slots are occupied"};
+#else
+  (void)kind; (void)address; (void)has_mask; (void)mask; (void)check_point; (void)out_id;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_break_clear(MacDebuggerBreakKind kind,
+    std::uint32_t id, bool all) {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  break_point_t* table = debugger_break_table(target.device_debugger, kind);
+  if (table == nullptr) return invalid("unknown breakpoint kind");
+  if (!all && (id == 0 || id > MAX_BREAK_POINTS)) return invalid("breakpoint id is out of range");
+  const int first = all ? 0 : static_cast<int>(id - 1);
+  const int last = all ? MAX_BREAK_POINTS : first + 1;
+  for (int i = first; i < last; ++i) {
+    std::memset(&table->table[i], 0, sizeof(table->table[i]));
+  }
+  return Status{};
+#else
+  (void)kind; (void)id; (void)all;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_break_enable(MacDebuggerBreakKind kind,
+    std::uint32_t id, bool all, bool enabled) {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  break_point_t* table = debugger_break_table(target.device_debugger, kind);
+  if (table == nullptr) return invalid("unknown breakpoint kind");
+  if (!all && (id == 0 || id > MAX_BREAK_POINTS)) return invalid("breakpoint id is out of range");
+  const int first = all ? 0 : static_cast<int>(id - 1);
+  const int last = all ? MAX_BREAK_POINTS : first + 1;
+  for (int i = first; i < last; ++i) {
+    if (table->table[i].status != 0) table->table[i].status = enabled ? 1 : 2;
+  }
+  return Status{};
+#else
+  (void)kind; (void)id; (void)all; (void)enabled;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_break_list(MacDebuggerBreakKind kind,
+    std::vector<MacVmDebuggerBreakpoint>* out) const {
+  if (out == nullptr) return invalid("breakpoint list destination is missing");
+  out->clear();
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  const break_point_t* table = debugger_break_table(target.device_debugger, kind);
+  if (table == nullptr) return invalid("unknown breakpoint kind");
+  for (int i = 0; i < MAX_BREAK_POINTS; ++i) {
+    if (table->table[i].status == 0) continue;
+    MacVmDebuggerBreakpoint item;
+    item.id = static_cast<std::uint32_t>(i + 1);
+    item.address = table->table[i].addr;
+    item.mask = table->table[i].mask;
+    item.enabled = table->table[i].status == 1;
+    item.check_point = table->table[i].check_point;
+    out->push_back(item);
+  }
+  return Status{};
+#else
+  (void)kind;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_halt() {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  if (target.cpu_debugger->now_suspended && target.cpu_debugger->now_waiting) {
+    return Status{};
+  }
+  impl_->debugger_steps_remaining = 0;
+  target.cpu_debugger->now_debugging = true;
+  target.cpu_debugger->now_going = false;
+  target.cpu_debugger->now_suspended = false;
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_resume() {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  if (impl_->debugger_step_over_active) {
+    target.cpu_debugger->restore_break_points();
+    impl_->debugger_step_over_active = false;
+  }
+  impl_->debugger_steps_remaining = 0;
+  target.cpu_debugger->clear_hit();
+  target.cpu_debugger->now_debugging = true;
+  target.cpu_debugger->now_going = true;
+  target.cpu_debugger->now_suspended = false;
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_step(std::uint32_t count) {
+#ifdef USE_DEBUGGER
+  if (count == 0 || count > 10000) return invalid("step count must be in 1..10000");
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  if (!target.cpu_debugger->now_suspended || !target.cpu_debugger->now_waiting) {
+    return Status{Status::Unavailable, "step requires a suspended CPU"};
+  }
+  if (impl_->debugger_step_over_active) {
+    target.cpu_debugger->restore_break_points();
+    impl_->debugger_step_over_active = false;
+  }
+  target.cpu_debugger->clear_hit();
+  impl_->debugger_steps_remaining = count;
+  target.cpu_debugger->now_debugging = true;
+  target.cpu_debugger->now_going = false;
+  target.cpu_debugger->now_suspended = false;
+  return Status{};
+#else
+  (void)count;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_step_over() {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  if (!target.cpu_debugger->now_suspended || !target.cpu_debugger->now_waiting) {
+    return Status{Status::Unavailable, "step_over requires a suspended CPU"};
+  }
+  _TCHAR instruction[256]{};
+  const std::uint32_t pc = target.cpu->get_next_pc();
+  const int length = target.cpu->debug_dasm(pc, target.cpu->get_next_eip(), false,
+                                            instruction, 256);
+  if (length <= 0) return Status{Status::Unavailable, "cannot decode the next instruction"};
+  target.cpu_debugger->store_break_points();
+  const std::uint32_t address_mask = target.cpu->get_debug_prog_addr_mask();
+  target.cpu_debugger->bp.table[0].addr = (pc + static_cast<std::uint32_t>(length)) & address_mask;
+  target.cpu_debugger->bp.table[0].mask = address_mask;
+  target.cpu_debugger->bp.table[0].status = 1;
+  target.cpu_debugger->bp.table[0].check_point = false;
+  target.cpu_debugger->clear_hit();
+  impl_->debugger_step_over_active = true;
+  impl_->debugger_steps_remaining = 0;
+  target.cpu_debugger->now_debugging = true;
+  target.cpu_debugger->now_going = true;
+  target.cpu_debugger->now_suspended = false;
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_registers(std::string* out) const {
+  if (out == nullptr) return invalid("register output is missing");
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  _TCHAR buffer[8192]{};
+  if (!target.device->get_debug_regs_info(buffer, 8192)) {
+    return Status{Status::Unavailable, "device does not expose register information"};
+  }
+  *out = buffer;
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_register_read(const std::string& name,
+                                       std::string* out) const {
+  if (out == nullptr || name.empty()) return invalid("register name or output is missing");
+#ifdef USE_DEBUGGER
+  std::string info;
+  Status status = debugger_registers(&info);
+  if (!status.ok()) return status;
+  std::uint32_t value = 0;
+  if (!parse_register_value(info, name, &value)) {
+    return Status{Status::Unavailable, "register name is not present in the register snapshot"};
+  }
+  char text[16];
+  std::snprintf(text, sizeof(text), "0x%X", value);
+  *out = text;
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_register_write(const std::string& name,
+                                         std::uint32_t value) {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  if (!target.device->write_debug_reg(name.c_str(), value)) {
+    return Status{Status::Unavailable, "device rejected register write"};
+  }
+  return Status{};
+#else
+  (void)name; (void)value;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_disassemble(std::uint32_t start, std::uint32_t end,
+    std::vector<MacVmDebuggerInstruction>* out) const {
+  if (out == nullptr) return invalid("disassembly output is missing");
+  out->clear();
+  if (end < start) return invalid("disassembly end precedes start");
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  std::uint64_t address = start;
+  for (std::size_t count = 0; address <= end && count < 4096; ++count) {
+    _TCHAR buffer[256]{};
+    const int length = target.device->debug_dasm(static_cast<std::uint32_t>(address),
+                                                  buffer, 256);
+    if (length <= 0) return Status{Status::Unavailable, "device disassembler failed"};
+    MacVmDebuggerInstruction item;
+    item.address = static_cast<std::uint32_t>(address);
+    item.instruction = buffer;
+    item.symbol = nearest_debugger_symbol(target.device_debugger, item.address);
+    out->push_back(std::move(item));
+    address += static_cast<std::uint32_t>(length);
+  }
+  if (address <= end) return Status{Status::Backpressure, "disassembly range exceeds 4096 instructions"};
+  return Status{};
+#else
+  (void)start; (void)end;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_trace(std::uint32_t count,
+    std::vector<MacVmDebuggerInstruction>* out) const {
+  if (out == nullptr) return invalid("trace output is missing");
+  out->clear();
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  const std::uint32_t limit = std::min<std::uint32_t>(count, MAX_CPU_TRACE);
+  const int available = MAX_CPU_TRACE;
+  const int first = (target.cpu_debugger->cpu_trace_ptr - static_cast<int>(limit) + available) & (available - 1);
+  for (std::uint32_t i = 0; i < limit; ++i) {
+    const cpu_trace_t& trace = target.cpu_debugger->cpu_trace[(first + static_cast<int>(i)) & (available - 1)];
+    if (trace.pc == 0xffffffffu) continue;
+    _TCHAR buffer[256]{};
+    (void)target.cpu->debug_dasm(trace.pc, trace.eip, trace.mode, buffer, 256);
+    MacVmDebuggerInstruction item;
+    item.address = trace.pc;
+    item.eip = trace.eip;
+    item.mode = trace.mode;
+    item.instruction = buffer;
+    item.symbol = nearest_debugger_symbol(target.cpu_debugger, trace.pc);
+    out->push_back(std::move(item));
+  }
+  return Status{};
+#else
+  (void)count;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_symbols_load(const std::string& contents,
+                                      std::size_t* out_count) {
+  if (out_count == nullptr) return invalid("symbol count destination is missing");
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  std::vector<std::pair<std::uint32_t, std::string>> symbols;
+  std::istringstream lines(contents);
+  std::string line;
+  while (std::getline(lines, line)) {
+    for (char& ch : line) {
+      if (std::isspace(static_cast<unsigned char>(ch)) || ch == '#' || ch == '$' ||
+          ch == '*' || ch == ',' || ch == ';') ch = ' ';
+    }
+    std::istringstream fields(line);
+    std::string address_text, name;
+    if (!(fields >> address_text >> name)) continue;
+    std::uint32_t address = 0;
+    if (parse_hex_token(address_text, &address)) symbols.emplace_back(address, name);
+  }
+  if (symbols.empty()) return invalid(".sym contents contain no address/name entries");
+  target.device_debugger->release_symbols();
+  for (const auto& symbol : symbols) {
+    target.device_debugger->add_symbol(symbol.first, symbol.second.c_str());
+  }
+  *out_count = symbols.size();
+  return Status{};
+#else
+  (void)contents; (void)out_count;
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_symbols_list(
+    std::vector<MacVmDebuggerSymbol>* out) const {
+  if (out == nullptr) return invalid("symbol list output is missing");
+  out->clear();
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  for (symbol_t* symbol = target.device_debugger->first_symbol;
+       symbol != nullptr; symbol = symbol->next_symbol) {
+    MacVmDebuggerSymbol item;
+    item.address = symbol->addr;
+    if (symbol->name != nullptr) item.name = symbol->name;
+    out->push_back(std::move(item));
+  }
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+Status MacX1Vm::debugger_symbols_clear() {
+#ifdef USE_DEBUGGER
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return Status{Status::Unsupported, "debugger target unavailable"};
+  target.device_debugger->release_symbols();
+  return Status{};
+#else
+  return Status{Status::Unsupported, "core built without USE_DEBUGGER"};
+#endif
+}
+
+bool MacX1Vm::debugger_take_break_hit(MacVmDebuggerHit* out) {
+#ifdef USE_DEBUGGER
+  if (out == nullptr) return false;
+  CoreDebuggerTarget target;
+  if (!resolve_core_debugger_target(impl_->emu.get(), impl_->debugger_target_key,
+                                    &target)) return false;
+  DEBUGGER* hit_debugger = target.device_debugger;
+  MacDebuggerBreakKind hit_kind = MacDebuggerBreakKind::Execute;
+  std::uint32_t hit_address = 0;
+  bool found = false;
+  for (MacDebuggerBreakKind kind : {MacDebuggerBreakKind::Execute,
+       MacDebuggerBreakKind::MemoryRead, MacDebuggerBreakKind::MemoryWrite,
+       MacDebuggerBreakKind::IoRead, MacDebuggerBreakKind::IoWrite}) {
+    break_point_t* table = debugger_break_table(hit_debugger, kind);
+    if (table == nullptr || !table->hit) continue;
+    hit_kind = kind;
+    hit_address = table->hit_addr;
+    found = true;
+    break;
+  }
+  if (!found && hit_debugger != target.cpu_debugger) {
+    hit_debugger = target.cpu_debugger;
+    for (MacDebuggerBreakKind kind : {MacDebuggerBreakKind::Execute,
+         MacDebuggerBreakKind::MemoryRead, MacDebuggerBreakKind::MemoryWrite,
+         MacDebuggerBreakKind::IoRead, MacDebuggerBreakKind::IoWrite}) {
+      break_point_t* table = debugger_break_table(hit_debugger, kind);
+      if (table == nullptr || !table->hit) continue;
+      hit_kind = kind;
+      hit_address = table->hit_addr;
+      found = true;
+      break;
+    }
+  }
+  if (!found) return false;
+  out->device_key = impl_->debugger_target_key;
+  out->kind = hit_kind;
+  out->address = hit_address;
+  out->pc = target.cpu->get_next_pc();
+  if (impl_->debugger_step_over_active) {
+    target.cpu_debugger->restore_break_points();
+    impl_->debugger_step_over_active = false;
+  }
+  target.cpu_debugger->clear_hit();
+  impl_->debugger_last_wait_had_hit = true;
+  return true;
+#else
+  (void)out;
+  return false;
+#endif
 }
 
 std::uint64_t MacX1Vm::step_count() const { return impl_->steps; }
