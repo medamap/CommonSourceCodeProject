@@ -548,11 +548,12 @@ std::string format_memory_reply_json(const MacMemoryReadReply& r,
 
 std::string format_screenshot_reply_json(const MacScreenshotReply& r,
                                          bool include_inline_base64,
-                                         const std::string& rel_png_name) {
+                                         const std::string& rel_png_name,
+                                         const char* command_name = "observe.screenshot") {
   std::ostringstream os;
   os << "{";
   os << "\"protocol_version\":1,";
-  os << "\"command\":\"observe.screenshot\",";
+  os << "\"command\":" << json_string(command_name) << ",";
   os << "\"request_id\":" << json_string(r.request_id) << ",";
   os << "\"status\":" << json_string(r.status.ok() ? "ok" : "error") << ",";
   os << "\"scale\":" << json_string(to_string(r.scale)) << ",";
@@ -1445,10 +1446,13 @@ MacScreenshotReply MacObserveController::capture_screenshot(
 
   auto finalize = [&](const std::string& rel_png) {
     reply.json_payload =
-        format_screenshot_reply_json(reply, request.include_inline_base64, rel_png);
+        format_screenshot_reply_json(
+            reply, request.include_inline_base64, rel_png,
+            request.force_presented_frame ? "observe.shell.screenshot" : "observe.screenshot");
   };
 
-  const bool use_presented = presented_frame_enabled_ && presented_frame_enabled_();
+  const bool use_presented = request.force_presented_frame ||
+      (presented_frame_enabled_ && presented_frame_enabled_());
   Result<FramePacket> packet{Status{}, std::nullopt};
   if (frame_provider_ != nullptr) packet = frame_provider_->frame();
   const FrameLease* vm_lease = nullptr;
@@ -1679,6 +1683,7 @@ std::string MacObserveController::build_targets_json() {
 bool MacObserveController::is_observe_topic(const std::string& topic) {
   return topic == "observe.memory" || topic == "memory.read" ||
          topic == "observe.screenshot" || topic == "screenshot" ||
+         topic == "observe.shell.screenshot" ||
          topic == "observe.targets" || topic == "observe.list";
 }
 
@@ -1701,16 +1706,24 @@ MacControlMessage MacObserveController::dispatch_message(const MacControlMessage
     return MacControlMessage{"observe.targets.reply", build_targets_json()};
   }
 
-  if (message.topic == "observe.screenshot" || message.topic == "screenshot") {
+  if (message.topic == "observe.screenshot" || message.topic == "screenshot" ||
+      message.topic == "observe.shell.screenshot") {
+    const bool shell_view = message.topic == "observe.shell.screenshot";
+    const char* screenshot_command =
+        shell_view ? "observe.shell.screenshot" : "observe.screenshot";
+    const char* screenshot_reply_topic =
+        shell_view ? "observe.shell.screenshot.reply" : "observe.screenshot.reply";
     MacScreenshotRequest req;
     req.request_id = get_param("request_id", "id");
+    req.force_presented_frame = shell_view;
     if (!parsed.ok()) {
       MacScreenshotReply err;
       err.request_id = req.request_id;
       err.frame_index = frame_index;
       err.status = parsed;
-      err.json_payload = format_screenshot_reply_json(err, false, std::string());
-      return MacControlMessage{"observe.screenshot.reply", err.json_payload};
+      err.json_payload = format_screenshot_reply_json(
+          err, false, std::string(), screenshot_command);
+      return MacControlMessage{screenshot_reply_topic, err.json_payload};
     }
     const std::string scale_str = get_param("scale");
     const auto parsed_scale = parse_screenshot_scale(scale_str);
@@ -1719,8 +1732,9 @@ MacControlMessage MacObserveController::dispatch_message(const MacControlMessage
       err.request_id = req.request_id;
       err.frame_index = frame_index;
       err.status = invalid("unsupported screenshot scale (expected 0.25, 0.5, or 1.0): " + scale_str);
-      err.json_payload = format_screenshot_reply_json(err, false, std::string());
-      return MacControlMessage{"observe.screenshot.reply", err.json_payload};
+      err.json_payload = format_screenshot_reply_json(
+          err, false, std::string(), screenshot_command);
+      return MacControlMessage{screenshot_reply_topic, err.json_payload};
     }
     req.scale = *parsed_scale;
     req.artifact_stem = get_param("artifact", "artifact_stem");
@@ -1736,6 +1750,7 @@ MacControlMessage MacObserveController::dispatch_message(const MacControlMessage
       MacVBlankController::ScreenshotRequest vblank_request;
       vblank_request.request_id = message.request_id;
       vblank_request.sequence = message.sequence;
+      vblank_request.command = screenshot_command;
       vblank_request.screenshot = req;
       const std::string timeout_str = get_param("timeout_ms");
       if (!timeout_str.empty()) {
@@ -1750,17 +1765,18 @@ MacControlMessage MacObserveController::dispatch_message(const MacControlMessage
         err.request_id = req.request_id;
         err.frame_index = frame_index;
         err.status = Status{Status::Unavailable, "the VBlank edge could not be armed"};
-        err.json_payload = format_screenshot_reply_json(err, false, std::string());
-        return MacControlMessage{"observe.screenshot.reply", err.json_payload};
+        err.json_payload = format_screenshot_reply_json(
+            err, false, std::string(), screenshot_command);
+        return MacControlMessage{screenshot_reply_topic, err.json_payload};
       }
       // The reply of the screenshot is deferred: it is delivered when the
       // awaited edge arrives, or when the wait times out.
-      return MacControlMessage{"observe.screenshot.reply", "", message.request_id,
+      return MacControlMessage{screenshot_reply_topic, "", message.request_id,
                                message.sequence, true};
     }
 
     const MacScreenshotReply reply = capture_screenshot(req, frame_index);
-    return MacControlMessage{"observe.screenshot.reply", reply.json_payload};
+    return MacControlMessage{screenshot_reply_topic, reply.json_payload};
   }
 
   if (message.topic == "observe.memory" || message.topic == "memory.read") {

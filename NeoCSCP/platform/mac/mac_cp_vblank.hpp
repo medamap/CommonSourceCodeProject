@@ -11,9 +11,9 @@
 //   2. `machine-catalog.read` with `at_vblank=true`: the copy of the
 //      requested catalog region is taken at the VBlank edge, under the
 //      existing catalog lock of the core.
-//   3. `observe.screenshot` with `at_vblank=true`: the screenshot is taken at
-//      the VBlank edge, so the picture is the picture of the frame of that
-//      edge.
+//   3. `observe.screenshot` or `observe.shell.screenshot` with `at_vblank=true`:
+//      the screenshot is taken at the VBlank edge, so the picture is the
+//      picture of the frame of that edge.
 //
 // The acquisition model distinguishes the two access styles of the addendum
 // of the instruction (frame quantized display state vs. ad hoc sampled CPU
@@ -141,6 +141,7 @@ class MacVBlankController final : public IMacStepHooks {
   struct ScreenshotRequest {
     std::string request_id;
     std::uint64_t sequence = 0;
+    std::string command = "observe.screenshot";
     MacScreenshotRequest screenshot;
     std::uint32_t timeout_ms = kMacVBlankDefaultTimeoutMs;
   };

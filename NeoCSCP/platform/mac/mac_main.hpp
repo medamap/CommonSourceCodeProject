@@ -60,8 +60,9 @@ class MacMainHost {
   // Runs the AppKit event pump until the quit is requested.
   Status run_until_quit();
 
-  // Mailbox-only execution loop.  Unlike GUI display synchronization it does
-  // not open a window; FreeRun/no-wait therefore progresses as fast as the VM.
+  // Explicit headless-mailbox execution loop. Unlike GUI display
+  // synchronization it does not open a window; FreeRun/no-wait therefore
+  // progresses as fast as the VM. Mailbox use alone still opens the window.
   Status run_mailbox_until_quit();
 
   // Asks the host to stop.

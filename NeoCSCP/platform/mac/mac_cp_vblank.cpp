@@ -388,12 +388,15 @@ bool MacVBlankController::arm_catalog_read(const CatalogReadRequest& request) {
 
 bool MacVBlankController::arm_screenshot(const ScreenshotRequest& request) {
   if (!available() || observe_ == nullptr) return false;
+  const std::string command = request.command.empty()
+      ? (request.screenshot.force_presented_frame ? "observe.shell.screenshot" : "observe.screenshot")
+      : request.command;
   const std::uint64_t started_ms = now_ms();
   const std::uint64_t armed_sequence = service_.sequence();
   MacVBlankService::Pending pending;
   pending.timeout_ms = request.timeout_ms;
   pending.remaining_edges = 1u;
-  pending.on_edge = [this, request, armed_sequence](const MacVBlankEdge& edge) {
+  pending.on_edge = [this, request, command, armed_sequence](const MacVBlankEdge& edge) {
     // The picture of the core is recomposed at the edge, so the screenshot
     // is the picture of the frame of the edge.
     if (vblank_ != nullptr) vblank_->refresh_frame_snapshot();
@@ -401,17 +404,17 @@ bool MacVBlankController::arm_screenshot(const ScreenshotRequest& request) {
                                                                   edge.frame_index);
     std::string payload = with_vblank_fields(reply.json_payload, edge, "vblank",
                                               "frame_sampled", armed_sequence);
-    this->deliver("observe.screenshot", request.request_id, request.sequence, payload);
+    this->deliver(command, request.request_id, request.sequence, payload);
   };
-  pending.on_timeout = [this, request, started_ms]() {
+  pending.on_timeout = [this, request, command, started_ms]() {
     std::ostringstream payload;
     payload << "{\"status\":\"timeout\""
-            << ",\"command\":\"observe.screenshot\""
+            << ",\"command\":" << json_string(command)
             << ",\"detail\":\"no VBlank edge within the timeout\""
             << ",\"timeout_ms\":" << request.timeout_ms
             << ",\"waited_ms\":" << (now_ms() - started_ms)
             << ",\"vblank_sequence\":" << this->sequence() << "}";
-    this->deliver("observe.screenshot", request.request_id, request.sequence,
+    this->deliver(command, request.request_id, request.sequence,
                   payload.str());
   };
   return service_.arm(std::move(pending));

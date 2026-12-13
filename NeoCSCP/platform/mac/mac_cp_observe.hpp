@@ -147,6 +147,10 @@ struct MacScreenshotRequest {
   MacScreenshotScale scale = MacScreenshotScale::Quarter;  // 0.25x default
   bool write_artifact = true;
   bool include_inline_base64 = false;
+  // The shell-view command reads the final presented render target even when
+  // no transient shell overlay currently requests it. Legacy screenshots keep
+  // this false and retain their guest-frame behavior.
+  bool force_presented_frame = false;
   std::string artifact_stem;
 };
 
@@ -241,7 +245,7 @@ class MacObserveController final : public IMacStepHooks {
 
   // Returns true if `topic` belongs to the observation command family:
   //   "observe.memory", "memory.read",
-  //   "observe.screenshot", "screenshot",
+  //   "observe.screenshot", "screenshot", "observe.shell.screenshot",
   //   "observe.targets", "observe.list"
   static bool is_observe_topic(const std::string& topic);
 

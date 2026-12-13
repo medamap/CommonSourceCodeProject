@@ -1596,8 +1596,9 @@ Status MacMainHost::initialize() {
     // paths without changing any controller's command semantics.
     register_mailbox_topics(
         control_plane, impl_->state.shell->observe(),
-        std::array<const char*, 6>{"observe.memory", "memory.read", "observe.screenshot",
-                                   "screenshot", "observe.targets", "observe.list"});
+        std::array<const char*, 7>{"observe.memory", "memory.read", "observe.screenshot",
+                                   "screenshot", "observe.shell.screenshot",
+                                   "observe.targets", "observe.list"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->device_catalog(),
         std::array<const char*, 10>{"catalog.devices", "catalog.list", "device.catalog",
@@ -2849,10 +2850,15 @@ int main(int argc, char** argv) {
   neo::mac::MacShellOptions options;
   std::string error;
   std::vector<const char*> shell_argv;
+  bool headless_mailbox = false;
   shell_argv.reserve(static_cast<std::size_t>(argc));
   shell_argv.push_back(argv[0]);
   for (int i = 1; i < argc; ++i) {
     const std::string arg(argv[i]);
+    if (arg == "--headless") {
+      headless_mailbox = true;
+      continue;
+    }
     if (arg == "--mailbox-dir") {
       if (++i >= argc || argv[i][0] == '\0') {
         std::fprintf(stderr, "mac_main: --mailbox-dir requires a path\n");
@@ -2897,6 +2903,9 @@ int main(int argc, char** argv) {
   }
   if (options.dialog_threshold_headless_overridden && options.mailbox_dir.empty()) {
     std::fprintf(stderr, "mac_main: --dialog-threshold requires --mailbox-dir\n"); return 2;
+  }
+  if (headless_mailbox && options.mailbox_dir.empty()) {
+    std::fprintf(stderr, "mac_main: --headless requires --mailbox-dir\n"); return 2;
   }
   // Home folder resolution (TEM-0155, TEM-0241). The launcher passes
   // --home-ini; when the ini records a home that still exists it
@@ -3030,6 +3039,8 @@ int main(int argc, char** argv) {
                                                                         : neo::mac::MacSpeedMode::FullSpeed);
     (*host.value)->shell()->set_drive_mode(options.drive_mode == "frame-step" ? neo::mac::MacDriveMode::FrameStep
                                                                                  : neo::mac::MacDriveMode::FreeRun);
+  }
+  if (headless_mailbox) {
     const neo::Status ran = (*host.value)->run_mailbox_until_quit();
     if (!ran.ok()) std::fprintf(stderr, "mac_main: mailbox run failed: %s\n", ran.detail.c_str());
     return ran.ok() ? 0 : 1;
