@@ -105,8 +105,8 @@ AI デバッガ向けの読み取り専用経路については [AI-assisted deb
 | `observe.targets` | 観測対象（デバイス／領域）の解決 |
 | `observe.memory` | メモリ読み取り（payload に `target` / `length` 等） |
 | `observe.screenshot` | 現在の画面を artifacts に保存 |
-| `observe.error` | 直近の観測エラー情報 |
 
+`observe.error` は未対応の観測topicに対するエラー応答topicであり、送信するコマンドではない。
 このほか、タップ操作の音フィードバック等の観測イベントが返信に含まれることがある。
 
 ### control（操作）
@@ -119,7 +119,8 @@ AI デバッガ向けの読み取り専用経路については [AI-assisted deb
 | `control.joystick` | ジョイスティック入力 |
 | `control.reset` | リセット |
 | `control.wait_vblank` | VBlank 同期待ち（遅延返信） |
-| `control.error` | 直近の操作エラー情報 |
+
+`control.error` は未対応の操作topicに対するエラー応答topicであり、送信するコマンドではない。
 
 ### media（メディア）
 

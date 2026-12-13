@@ -403,7 +403,15 @@ void mac_update_window_title(MacHostState* state) {
   }
 }
 
-Status mailbox_reply_status(const std::string& payload) {
+Status mailbox_reply_status(const std::string& command, const std::string& payload) {
+  const bool catalog_list_command =
+      command == "catalog.devices" || command == "catalog.list" ||
+      command == "device.catalog";
+  if (catalog_list_command &&
+      payload.find("\"device_count\":") != std::string::npos &&
+      payload.find("\"devices\":[") != std::string::npos) {
+    return Status{};
+  }
   if (payload.find("\"status\":\"ok\"") != std::string::npos) return Status{};
   if (payload.find("\"status\":\"timeout\"") != std::string::npos) {
     return {Status::Unavailable, "the VBlank edge did not arrive within the timeout"};
@@ -435,8 +443,9 @@ void register_mailbox_topics(MacControlPlane* control_plane, Controller* control
               ctx.frame.index);
           MacControlEnvelope reply;
           reply.command = ctx.request.command;
-          reply.status_code = mailbox_reply_status(message.payload).code;
-          reply.status_detail = mailbox_reply_status(message.payload).detail;
+          const Status status = mailbox_reply_status(command, message.payload);
+          reply.status_code = status.code;
+          reply.status_detail = status.detail;
           reply.payload = message.payload;
           // TEM-0229: a deferred acquisition (a VBlank wait) produces its
           // reply later; the producer of the reply delivers it through the
@@ -1587,8 +1596,14 @@ Status MacMainHost::initialize() {
     // paths without changing any controller's command semantics.
     register_mailbox_topics(
         control_plane, impl_->state.shell->observe(),
-        std::array<const char*, 5>{"observe.memory", "memory.read", "observe.screenshot",
-                                   "screenshot", "observe.targets"});
+        std::array<const char*, 6>{"observe.memory", "memory.read", "observe.screenshot",
+                                   "screenshot", "observe.targets", "observe.list"});
+    register_mailbox_topics(
+        control_plane, impl_->state.shell->device_catalog(),
+        std::array<const char*, 10>{"catalog.devices", "catalog.list", "device.catalog",
+                                    "catalog.describe", "device.describe",
+                                    "catalog.dump", "device.dump", "catalog.decode",
+                                    "catalog.refresh", "device.catalog.refresh"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->raw_catalog(),
         std::array<const char*, 6>{"machine-catalog.list", "machine-catalog.read",
@@ -1616,12 +1631,13 @@ Status MacMainHost::initialize() {
                                     "control.psg.port", "psg.port.state"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->common_ops(),
-        std::array<const char*, 26>{
+        std::array<const char*, 31>{
             "menu.invoke", "menu.click", "menu.command", "menu.execute", "menu.query",
             "menu.state", "menu.status", "param.get", "config.get", "control.param.get",
             "param.set", "config.set", "control.param.set", "param.list", "config.list",
             "control.param.list", "media.mount", "media.open", "media.insert",
             "media.eject", "media.close", "media.status", "media.list",
+            "media.state", "media.query", "media.slots", "media.unmount", "media.recent",
             // TEM-0254: the icon tap of the mailbox: the menu of a media
             // opens, exactly as the tap of the icon on the screen opens it.
             "media.menu", "media.open_menu", "icon.tap"});
