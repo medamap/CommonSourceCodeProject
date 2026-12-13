@@ -20,7 +20,7 @@
 #include "../i8253.h"
 #include "../i8255.h"
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../noise.h"
 #include "../pcm1bit.h"
 #include "../z80.h"

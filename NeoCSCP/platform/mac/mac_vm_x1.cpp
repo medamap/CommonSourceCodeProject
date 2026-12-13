@@ -21,7 +21,7 @@
 #include "vm/hd46505.h"
 #endif
 #if defined(NEO_MACHINE_DEVICE_MB8877)
-#include "vm/mb8877.h"
+#include "vm/mb8877_compat.h"
 #endif
 #if defined(NEO_MACHINE_DEVICE_Z80SIO)
 #include "vm/z80sio.h"

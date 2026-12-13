@@ -28,7 +28,7 @@ set(HEADER
         ../../../../../src/vm/i8259.h
         ../../../../../src/vm/i86.h
         ../../../../../src/vm/io.h
-        ../../../../../src/vm/mb8877.h
+        ../../../../../src/vm/mb8877_compat.h
         ../../../../../src/vm/memory.h
         ../../../../../src/vm/noise.h
         ../../../../../src/vm/scsi_dev.h
@@ -73,7 +73,7 @@ add_library(native-activity SHARED
         ../../../../../src/vm/i8259.cpp
         ../../../../../src/vm/i86.cpp
         ../../../../../src/vm/io.cpp
-        ../../../../../src/vm/mb8877.cpp
+        ../../../../../src/vm/mb8877_compat.cpp
         ../../../../../src/vm/memory.cpp
         ../../../../../src/vm/noise.cpp
         ../../../../../src/vm/scsi_dev.cpp

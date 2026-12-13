@@ -14,13 +14,13 @@ TEM-0238 corrects two rules of that plan:
 """
 
 import unittest
-from unittest.mock import patch
 from pathlib import Path
 
 from tools.neocscp.machine_plan import (
     PlanError,
     _generated_config,
     build_machine_plan,
+    device_keys_of_sources,
     readme_machines,
     resolve_canonical_machines,
     vcxproj_definitions,
@@ -56,14 +56,13 @@ class CanonicalMachineListTest(unittest.TestCase):
 
 
 class MachinePlanTest(unittest.TestCase):
-    @patch.dict("os.environ", {"NEOCSCP_MB8877_COMPAT": "0"})
-    def test_x1turbo_optout_reproduces_the_fixed_procedure(self):
+    def test_x1turbo_compat_is_the_only_mb8877_source(self):
         plan = mac_machine_plan(ROOT, "x1turbo")
         self.assertEqual(set(plan.core_sources), set(X1TURBO_CORE_SOURCES))
         self.assertEqual(plan.defines,
-                         ["-D_X1TURBO=1", "-D_ftprintf=fprintf", "-DNEO_MAC_GENERATED_CONFIG=1"])
+                         ["-D_X1TURBO=1", "-D_MB8877_COMPAT=1", "-D_ftprintf=fprintf", "-DNEO_MAC_GENERATED_CONFIG=1"])
         self.assertEqual(plan.bridge_defines,
-                         ["-D_X1TURBO=1", "-DNEO_MAC_GENERATED_CONFIG=1"])
+                         ["-D_X1TURBO=1", "-D_MB8877_COMPAT=1", "-DNEO_MAC_GENERATED_CONFIG=1"])
         self.assertEqual(plan.config.mode, "generated")
         self.assertEqual(plan.config.source, "NeoCSCP/src/wasm/x1turbo/src/config.cpp")
         self.assertEqual(plan.config.include_dir, "NeoCSCP/src/wasm/x1turbo/src")
@@ -71,8 +70,7 @@ class MachinePlanTest(unittest.TestCase):
 
     def test_the_core_source_list_of_a_machine_comes_from_its_vcxproj(self):
         for machine in ("msx1", "mz700", "pc9801", "x1twin"):
-            plan = build_machine_plan(ROOT, machine, MAC_NEO_SOURCES, MAC_MM_SOURCES,
-                                      mb8877_compat=False)
+            plan = build_machine_plan(ROOT, machine, MAC_NEO_SOURCES, MAC_MM_SOURCES)
             vcxproj = set(vcxproj_sources(ROOT, machine))
             for source in plan.core_sources:
                 self.assertIn(source, vcxproj)
@@ -84,13 +82,14 @@ class MachinePlanTest(unittest.TestCase):
             self.assertTrue(definitions)
             self.assertIn(f"-D{definitions[0]}=1", plan.defines)
 
-    @patch.dict("os.environ", {}, clear=True)
-    def test_default_selects_compat_and_its_header_for_core_and_bridge(self):
+    def test_project_selects_compat_and_its_header_for_core_and_bridge(self):
         plan = mac_machine_plan(ROOT, "x1turbo")
         self.assertIn("src/vm/mb8877_compat.cpp", plan.core_sources)
-        self.assertNotIn("src/vm/mb8877.cpp", plan.core_sources)
         self.assertIn("-D_MB8877_COMPAT=1", plan.defines)
         self.assertIn("-D_MB8877_COMPAT=1", plan.bridge_defines)
+        self.assertIn("mb8877", plan.config.device_keys)
+        self.assertNotIn("mb8877_compat", plan.config.device_keys)
+        self.assertEqual(device_keys_of_sources(["src/vm/mb8877_compat.cpp"]), ["mb8877"])
         # A machine without MB8877 needs no compat macro or source.
         other = mac_machine_plan(ROOT, "colecovision")
         self.assertNotIn("-D_MB8877_COMPAT=1", other.defines)

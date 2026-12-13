@@ -11,7 +11,7 @@
 #include "floppy.h"
 #include "../disk.h"
 #include "../i8259.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 
 void FLOPPY::initialize()
 {

@@ -10,7 +10,7 @@
 */
 
 #include "floppy.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 
 #ifdef _MZ2500
 void FLOPPY::initialize()

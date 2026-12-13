@@ -30,7 +30,7 @@ set(HEADER
         ../../../../../src/vm/fmgen/opna.h
         ../../../../../src/vm/fmgen/psg.h
         ../../../../../src/vm/i8251.h
-        ../../../../../src/vm/mb8877.h
+        ../../../../../src/vm/mb8877_compat.h
         ../../../../../src/vm/mc6809.h
         ../../../../../src/vm/memory.h
         ../../../../../src/vm/noise.h
@@ -81,7 +81,7 @@ add_library(native-activity SHARED
         ../../../../../src/vm/fmgen/opna.cpp
         ../../../../../src/vm/fmgen/psg.cpp
         ../../../../../src/vm/i8251.cpp
-        ../../../../../src/vm/mb8877.cpp
+        ../../../../../src/vm/mb8877_compat.cpp
         ../../../../../src/vm/mc6809.cpp
         ../../../../../src/vm/mc6809_base.cpp
         ../../../../../src/vm/memory.cpp

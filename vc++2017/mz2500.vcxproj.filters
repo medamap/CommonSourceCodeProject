@@ -120,7 +120,7 @@
     <ClCompile Include="..\src\vm\io.cpp">
       <Filter>Source Files\VM Common Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\src\vm\mb8877.cpp">
+    <ClCompile Include="..\src\vm\mb8877_compat.cpp">
       <Filter>Source Files\VM Common Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\src\vm\midi.cpp">
@@ -293,7 +293,7 @@
     <ClInclude Include="..\src\vm\io.h">
       <Filter>Header Files\VM Common Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\src\vm\mb8877.h">
+    <ClInclude Include="..\src\vm\mb8877_compat.h">
       <Filter>Header Files\VM Common Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\src\vm\midi.h">

@@ -23,7 +23,7 @@ set(HEADER
         ../../../../../src/vm/hd46505.h
         ../../../../../src/vm/i8255.h
         ../../../../../src/vm/io.h
-        ../../../../../src/vm/mb8877.h
+        ../../../../../src/vm/mb8877_compat.h
         ../../../../../src/vm/mcs48.h
         ../../../../../src/vm/midi.h
         ../../../../../src/vm/noise.h
@@ -80,7 +80,7 @@ add_library(native-activity SHARED
         ../../../../../src/vm/hd46505.cpp
         ../../../../../src/vm/i8255.cpp
         ../../../../../src/vm/io.cpp
-        ../../../../../src/vm/mb8877.cpp
+        ../../../../../src/vm/mb8877_compat.cpp
         ../../../../../src/vm/mcs48.cpp
         ../../../../../src/vm/midi.cpp
         ../../../../../src/vm/noise.cpp

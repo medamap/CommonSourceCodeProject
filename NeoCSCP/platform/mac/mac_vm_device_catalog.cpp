@@ -19,7 +19,7 @@
 #include "vm/hd46505.h"
 #endif
 #if defined(NEO_MACHINE_DEVICE_MB8877)
-#include "vm/mb8877.h"
+#include "vm/mb8877_compat.h"
 #endif
 #if defined(NEO_MACHINE_DEVICE_X1_IOBUS)
 #include "vm/x1/iobus.h"

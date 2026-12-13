@@ -11,7 +11,7 @@
 #include "../../fifo.h"
 #include "../i8255.h"
 #include "../i8259.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../msm58321.h"
 #include "../pcm1bit.h"
 

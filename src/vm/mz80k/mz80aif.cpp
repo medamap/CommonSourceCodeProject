@@ -11,7 +11,7 @@
 */
 
 #include "mz80aif.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 
 void MZ80AIF::write_io8(uint32_t addr, uint32_t data)
 {

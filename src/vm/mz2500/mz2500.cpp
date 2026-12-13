@@ -19,7 +19,7 @@
 #include "../i8253.h"
 #include "../i8255.h"
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../midi.h"
 #include "../mz1p17.h"
 #include "../noise.h"

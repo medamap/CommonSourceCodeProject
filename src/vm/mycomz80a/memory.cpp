@@ -9,7 +9,7 @@
 
 #include "memory.h"
 #include "../i8255.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 
 #define SET_BANK_W(s, e, w) { \
 	int sb = (s) >> 12, eb = (e) >> 12; \

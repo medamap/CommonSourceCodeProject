@@ -43,7 +43,7 @@
 
 #if defined(SUPPORT_MZ80AFI)
 #include "../disk.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "mz80aif.h"
 #elif defined(SUPPORT_MZ80FIO)
 #include "../disk.h"

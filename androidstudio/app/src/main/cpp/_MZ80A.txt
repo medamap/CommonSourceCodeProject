@@ -15,7 +15,7 @@ set(HEADER
         ../../../../../src/vm/i8255.h
         ../../../../../src/vm/io.h
         ../../../../../src/vm/ls393.h
-        ../../../../../src/vm/mb8877.h
+        ../../../../../src/vm/mb8877_compat.h
         ../../../../../src/vm/mz80k/keyboard.h
         ../../../../../src/vm/mz80k/memory.h
         ../../../../../src/vm/mz80k/mz80aif.h
@@ -49,7 +49,7 @@ add_library(native-activity SHARED
         ../../../../../src/vm/i8255.cpp
         ../../../../../src/vm/io.cpp
         ../../../../../src/vm/ls393.cpp
-        ../../../../../src/vm/mb8877.cpp
+        ../../../../../src/vm/mb8877_compat.cpp
         ../../../../../src/vm/mz80k/keyboard.cpp
         ../../../../../src/vm/mz80k/memory.cpp
         ../../../../../src/vm/mz80k/mz80aif.cpp
