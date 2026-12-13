@@ -83,7 +83,10 @@ OSD::OSD()
       now_record_video(false),
       now_record_sound(false),
       now_auto_key(false) {
-  std::memset(keycode_conv, 0, sizeof(keycode_conv));
+  const neo::legacy_vk::LegacyKeyRemapTable default_remap;
+  for (int i = 0; i < 256; ++i) {
+    keycode_conv[i] = default_remap.entries[static_cast<std::size_t>(i)];
+  }
   std::memset(key_status, 0, sizeof(key_status));
   std::memset(joy_status, 0, sizeof(joy_status));
   std::memset(mouse_status, 0, sizeof(mouse_status));
@@ -200,7 +203,13 @@ bool OSD::is_console_closed() { return console_count == 0; }
 
 void OSD::close_debugger_console() { close_console(); }
 
-void OSD::update_input() {}
+void OSD::update_input() {
+  for (int i = 0; i < 256; ++i) {
+    if (key_status[i] & 0x7f) {
+      key_status[i] = static_cast<uint8_t>((key_status[i] & 0x80) | ((key_status[i] & 0x7f) - 1));
+    }
+  }
+}
 
 void OSD::key_down(int code, bool extended, bool repeat) {
   (void)extended;
@@ -214,11 +223,21 @@ void OSD::key_up(int code, bool extended) {
 
 void OSD::key_down_native(int code, bool repeat) {
   (void)repeat;
-  if (code >= 0 && code < 256) key_status[code] = 1;
+  if (code < 0 || code >= 256) return;
+  if (!(code == VK_LSHIFT || code == VK_RSHIFT || code == VK_LCONTROL ||
+        code == VK_RCONTROL || code == VK_LMENU || code == VK_RMENU)) {
+    code = keycode_conv[code];
+  }
+  key_status[code] = 0x80;
 }
 
 void OSD::key_up_native(int code) {
-  if (code >= 0 && code < 256) key_status[code] = 0;
+  if (code < 0 || code >= 256) return;
+  if (!(code == VK_LSHIFT || code == VK_RSHIFT || code == VK_LCONTROL ||
+        code == VK_RCONTROL || code == VK_LMENU || code == VK_RMENU)) {
+    code = keycode_conv[code];
+  }
+  key_status[code] &= 0x7f;
 }
 
 void OSD::key_lost_focus() { lost_focus = true; }
@@ -489,12 +508,117 @@ void OSD::write_bitmap_to_file(bitmap_t* bitmap, const _TCHAR* file_path) {
   (void)file_path;
 }
 
+void OSD::reload_bitmap() {}
+
+void OSD::get_video_buffer() {}
+
+void OSD::mute_video_dev(bool l, bool r) {
+  (void)l;
+  (void)r;
+}
+
+bool OSD::open_movie_file(const _TCHAR* file_path) {
+  (void)file_path;
+  return false;
+}
+
+void OSD::close_movie_file() {}
+
+void OSD::play_movie() {}
+
+void OSD::stop_movie() {}
+
+void OSD::pause_movie() {}
+
+double OSD::get_movie_frame_rate() { return 0.0; }
+
+int OSD::get_movie_sound_rate() { return 0; }
+
+void OSD::set_cur_movie_frame(int frame, bool relative) {
+  (void)frame;
+  (void)relative;
+}
+
+uint32_t OSD::get_cur_movie_frame() { return 0; }
+
+int OSD::get_cur_capture_dev_index() { return -1; }
+
+int OSD::get_num_capture_devs() { return 0; }
+
+_TCHAR* OSD::get_capture_dev_name(int index) {
+  (void)index;
+  static _TCHAR empty[] = _T("");
+  return empty;
+}
+
+void OSD::open_capture_dev(int index, bool pin) {
+  (void)index;
+  (void)pin;
+}
+
+void OSD::close_capture_dev() {}
+
+void OSD::show_capture_dev_filter() {}
+
+void OSD::show_capture_dev_pin() {}
+
+void OSD::show_capture_dev_source() {}
+
+void OSD::set_capture_dev_channel(int ch) { (void)ch; }
+
 void OSD::send_to_midi(uint8_t data) { (void)data; }
 
 bool OSD::recv_from_midi(uint8_t* data) {
   if (data != nullptr) *data = 0;
   return false;
 }
+
+void OSD::update_socket() {}
+
+int OSD::get_socket(int ch) {
+  (void)ch;
+  return -1;
+}
+
+void OSD::notify_socket_connected(int ch) { (void)ch; }
+
+void OSD::notify_socket_disconnected(int ch) { (void)ch; }
+
+bool OSD::initialize_socket_tcp(int ch) {
+  (void)ch;
+  return false;
+}
+
+bool OSD::initialize_socket_udp(int ch) {
+  (void)ch;
+  return false;
+}
+
+bool OSD::connect_socket(int ch, uint32_t ipaddr, int port) {
+  (void)ch;
+  (void)ipaddr;
+  (void)port;
+  return false;
+}
+
+void OSD::disconnect_socket(int ch) { (void)ch; }
+
+bool OSD::listen_socket(int ch) {
+  (void)ch;
+  return false;
+}
+
+void OSD::send_socket_data_tcp(int ch) { (void)ch; }
+
+void OSD::send_socket_data_udp(int ch, uint32_t ipaddr, int port) {
+  (void)ch;
+  (void)ipaddr;
+  (void)port;
+}
+
+void OSD::send_socket_data(int ch) { (void)ch; }
+
+void OSD::recv_socket_data(int ch) { (void)ch; }
 
 int neo_mac_vswprintf(wchar_t* buffer, const wchar_t* format, va_list ap) {
   if (buffer == nullptr || format == nullptr) return -1;

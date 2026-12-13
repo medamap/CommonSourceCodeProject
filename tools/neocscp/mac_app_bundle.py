@@ -38,7 +38,7 @@ if __package__ in (None, ""):
         sha256_file,
     )
     from neocscp.machine_ini import write_unified_machine_ini
-    from neocscp.machine_plan import GENERATED_CONFIG_HEADER
+    from neocscp.machine_plan import GENERATED_CONFIG_HEADER, vcxproj_sources
 else:
     from .mac_app_icon import (
         convert_machine_icon,
@@ -46,7 +46,7 @@ else:
         sha256_file,
     )
     from .machine_ini import write_unified_machine_ini
-    from .machine_plan import GENERATED_CONFIG_HEADER
+    from .machine_plan import GENERATED_CONFIG_HEADER, vcxproj_sources
 
 
 X1TURBO_CORE_SOURCES: Sequence[str] = (
@@ -68,7 +68,7 @@ X1TURBO_CORE_SOURCES: Sequence[str] = (
     "src/vm/hd46505.cpp",
     "src/vm/i8255.cpp",
     "src/vm/io.cpp",
-    "src/vm/mb8877.cpp",
+    "src/vm/mb8877_compat.cpp",
     "src/vm/mcs48.cpp",
     "src/vm/midi.cpp",
     "src/vm/mz1p17.cpp",
@@ -122,6 +122,7 @@ MAC_NEO_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/osd_input.cpp",
     "NeoCSCP/platform/mac/osd_sound.cpp",
     "NeoCSCP/platform/mac/mac_layout.cpp",
+    "NeoCSCP/platform/mac/mac_board_view.cpp",
     "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
     "NeoCSCP/platform/mac/osd_screen.cpp",
     "NeoCSCP/platform/mac/software_surface.cpp",
@@ -170,6 +171,7 @@ MAC_MM_SOURCES: Sequence[str] = (
     "NeoCSCP/platform/mac/mac_events_appkit.mm",
     "NeoCSCP/platform/mac/mac_menu_font.mm",
     "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+    "NeoCSCP/platform/mac/mac_host_pads.mm",
     "NeoCSCP/platform/mac/mac_main.mm",
 )
 
@@ -182,6 +184,7 @@ MAC_FRAMEWORKS: Sequence[str] = (
     "-framework", "CoreText",
     "-framework", "CoreGraphics",
     "-framework", "AudioToolbox",
+    "-framework", "IOKit",
 )
 
 # Universal 2 slices of the x1turbo app (TEM-0169, boss decision 2026-12-01:
@@ -370,7 +373,7 @@ def frontend_compile_flags(plan) -> List[str]:
     generated config header of the machine (the path comes from the plan).
     """
     config = plan.config
-    flags: List[str] = []
+    flags: List[str] = ["-fno-operator-names"]
     if config is not None:
         header = (Path(__file__).resolve().parents[2] / config.header).resolve()
         flags += [
@@ -424,6 +427,7 @@ def compile_machine_bare(
     core_common = [
         "-std=c++17",
         "-Wno-register",
+        "-fno-operator-names",
         *target_flags,
         *plan.defines,
         *plan.undefines,
@@ -441,7 +445,14 @@ def compile_machine_bare(
     frontend_flags: List[str] = frontend_compile_flags(plan)
 
 
-    log_lines: List[str] = []
+    from .mac_joypad_ports import derive_mac_joypad_ports
+    ports, port_evidence, unknown_ports = derive_mac_joypad_ports(
+        Path(__file__).resolve().parents[2], plan.core_sources, core_flags,
+    )
+    frontend_flags += [f"-DNEO_MAC_GUEST_JOYPAD_PORTS={min(ports, 4)}"]
+    log_lines: List[str] = [f"# TEM-0257 guest joypads={ports} Mac OSD capacity=4"]
+    log_lines.extend("# joypad source " + item for item in port_evidence)
+    log_lines.extend(f"# unresolved joypad source {source}: {index}" for source, index in unknown_ports)
     link_objs: List[str] = []
     used_names: Dict[str, int] = {}
 
@@ -467,8 +478,10 @@ def compile_machine_bare(
             )
 
         for source in plan.core_sources:
+            # TEM-0382: select machine-home/bundle lookup only in CMU800.
+            source_flags = ["-D__MAC__"] if source == "src/vm/cmu800.cpp" else []
             compile_one(
-                ["clang++", *core_flags, "-c", source],
+                ["clang++", *core_flags, *source_flags, "-c", source],
                 object_name("core_", source),
             )
 
@@ -568,6 +581,22 @@ def compile_x1turbo_bare(
     )
 
 
+def install_bundle_cmu800_assets(machine: str, root: Path, resources_dir: Path) -> Dict[str, object]:
+    """Bundle kuran/boyahina rhythm data only for machines compiling CMU800."""
+    if "src/vm/cmu800.cpp" not in vcxproj_sources(root, machine):
+        return {"bundled": False}
+    source = root / "persistent" / "cmu800"
+    destination = resources_dir / "cmu800"
+    destination.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for name in ("CMU800BassDrum.wav", "CMU800SnareDrum.wav",
+                 "CMU800LowTom.wav", "CMU800HighTom.wav", "CMU800Cymbal.wav",
+                 "CMU800OpenHiHat.wav", "CMU800ClosedHiHat.wav", "PROVENANCE.md"):
+        shutil.copy2(source / name, destination / name)
+        files[name] = sha256_file(destination / name)
+    return {"bundled": True, "directory": "cmu800", "sha256": files}
+
+
 def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
     """Copy the build-time assets of the app into the bundle (TEM-0242).
 
@@ -605,7 +634,140 @@ def install_bundle_assets(root: Path, resources_dir: Path) -> Dict[str, object]:
             shutil.copy2(source, target)
             record["font"][name] = {"path": target.as_posix(),
                                     "sha256": sha256_file(target)}
+    candidates_source = root / "persistent" / "font" / "candidates"
+    candidates_catalog = candidates_source / "catalog.json"
+    if candidates_catalog.is_file():
+        catalog = json.loads(candidates_catalog.read_text(encoding="utf-8"))
+        if catalog["schema"] != "neocscp-mac-font-catalog/1":
+            raise ValueError("unsupported Mac font catalog")
+        candidates_target = font_target / "candidates"
+        candidates_target.mkdir(parents=True, exist_ok=True)
+        seen = set()
+        record["font_candidates"] = {}
+        for candidate in catalog["candidates"]:
+            slug = candidate["id"]
+            if (not slug or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in slug)
+                    or slug in seen):
+                raise ValueError(f"invalid or duplicate font candidate id: {slug}")
+            seen.add(slug)
+            is_default = candidate["default"]
+            relative = Path("font") if is_default else Path("font") / "candidates" / slug
+            files = {}
+            for key, digest_key in (("font_path", "sha256"), ("license_path", "license_sha256")):
+                bundle_path = Path(candidate[key])
+                if (bundle_path.parent != relative or
+                        (key == "license_path" and bundle_path.name != "OFL.txt") or
+                        (key == "font_path" and bundle_path.suffix.lower() not in (".ttf", ".otf"))):
+                    raise ValueError(f"invalid catalog file for {slug}: {bundle_path}")
+                target = resources_dir / bundle_path
+                if not is_default:
+                    source = candidates_source / slug / bundle_path.name
+                    if sha256_file(source) != candidate[digest_key]:
+                        raise ValueError(f"font asset digest mismatch: {source}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
+                digest = sha256_file(target)
+                if digest != candidate[digest_key]:
+                    raise ValueError(f"bundled font asset digest mismatch: {target}")
+                files[key] = {"path": target.as_posix(), "sha256": digest}
+            record["font_candidates"][slug] = files
+        eligibility = json.loads((root / "NeoCSCP/platform/mac/font_eligibility.json")
+                                 .read_text(encoding="utf-8"))
+        if (eligibility["schema"] != "neocscp-mac-font-eligibility/1" or
+                eligibility["google_fonts_commit"] != catalog["google_fonts_commit"] or
+                set(eligibility["fonts"]) != seen):
+            raise ValueError("font eligibility does not match the bundled catalog")
+        lines = ["neocscp-mac-font-choices/1"]
+        for candidate in catalog["candidates"]:
+            sid = candidate["id"]
+            measured = eligibility["fonts"][sid]
+            locales = measured["locales"]
+            columns = (sid, candidate["family"], candidate["font_path"])
+            if (measured["sha256"] != candidate["sha256"] or
+                    len(set(locales)) != len(locales) or
+                    not set(locales) <= {"en", "ja", "zh", "ko", "fr", "es"} or
+                    any(not field or any(c in field for c in "\t\r\n") for field in columns)):
+                raise ValueError(f"invalid font eligibility for {sid}")
+            if locales:
+                lines.append("\t".join((*columns, " ".join(locales))))
+        choices = candidates_target / "choices.tsv"
+        choices.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        record["font_choices"] = {"path": choices.as_posix(), "sha256": sha256_file(choices)}
+        target_catalog = candidates_target / "catalog.json"
+        shutil.copy2(candidates_catalog, target_catalog)
+        record["font_catalog"] = {"path": target_catalog.as_posix(),
+                                  "sha256": sha256_file(target_catalog)}
+
+    i18n_source = root / "NeoCSCP" / "platform" / "mac" / "i18n"
+    i18n_target = resources_dir / "i18n"
+    i18n_target.mkdir(parents=True, exist_ok=True)
+    record["i18n"] = {}
+    for locale in ("en", "ja", "zh", "ko", "fr", "es"):
+        name = locale + ".txt"
+        target = i18n_target / name
+        shutil.copy2(i18n_source / name, target)
+        record["i18n"][name] = {"path": target.as_posix(), "sha256": sha256_file(target)}
     return record
+
+
+def install_bundle_board_assets(
+    machine: str, root: Path, resources_dir: Path
+) -> Dict[str, object]:
+    """Copy a one-board machine's BoardDocument and PNG assets into the bundle (TEM-0308).
+
+    When ``persistent_datas/neo/boards/{machine}.json`` exists, the document and
+    every PNG declared in its ``assets`` list are copied into
+    ``Contents/Resources`` preserving the repository-relative paths declared in
+    the JSON (``persistent_datas/neo/boards/{machine}.json`` and
+    ``src/res/{machine}/*.png``).  Each copied PNG is SHA-256 checked against
+    the document so the bundle is self-contained and verifiable at runtime by
+    ``neo::gui::build_board_view()``.
+    """
+    root = Path(root)
+    resources_dir = Path(resources_dir)
+    doc_rel = Path("persistent_datas") / "neo" / "boards" / f"{machine}.json"
+    doc_src = root / doc_rel
+    if not doc_src.is_file():
+        return {"bundled": False}
+
+    doc_data = json.loads(doc_src.read_text(encoding="utf-8"))
+    doc_dst = resources_dir / doc_rel
+    doc_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(doc_src, doc_dst)
+
+    copied_assets: List[Dict[str, str]] = []
+    for asset in doc_data.get("assets", []):
+        rel_path = str(asset.get("path", "")).strip()
+        if not rel_path:
+            continue
+        asset_src = root / rel_path
+        if not asset_src.is_file():
+            raise FileNotFoundError(
+                f"{machine}: missing board asset declared in {doc_rel}: {asset_src}"
+            )
+        asset_dst = resources_dir / rel_path
+        asset_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(asset_src, asset_dst)
+        actual_sha = sha256_file(asset_dst)
+        declared_sha = str(asset.get("sha256", "")).lower()
+        if declared_sha and actual_sha != declared_sha:
+            raise RuntimeError(
+                f"{machine}: board asset SHA-256 mismatch for {rel_path}: "
+                f"actual={actual_sha} declared={declared_sha}"
+            )
+        copied_assets.append({
+            "key": str(asset.get("key", "")),
+            "path": asset_dst.as_posix(),
+            "sha256": actual_sha,
+        })
+
+    return {
+        "bundled": True,
+        "document_path": doc_dst.as_posix(),
+        "document_sha256": sha256_file(doc_dst),
+        "asset_count": len(copied_assets),
+        "assets": copied_assets,
+    }
 
 
 def install_bundle_ini(machine: str, root: Path, resources_dir: Path) -> Dict[str, object]:
@@ -628,6 +790,12 @@ def install_bundle_ini(machine: str, root: Path, resources_dir: Path) -> Dict[st
     }
 
 
+def _default_internal_version(now: Optional[datetime] = None) -> str:
+    """Return the build-time internal app version in ``Vyyyymmdd_hhmmss`` local time."""
+    stamp = now if now is not None else datetime.now()
+    return stamp.strftime("V%Y%m%d_%H%M%S")
+
+
 def package_mac_app(
     machine: str,
     binary: Path,
@@ -638,8 +806,8 @@ def package_mac_app(
     bundle_id: Optional[str] = None,
     display_name: Optional[str] = None,
     icns_file: Optional[Path] = None,
-    version: str = "1.0",
-    build_version: str = "1",
+    version: Optional[str] = None,
+    build_version: Optional[str] = None,
     png_out: Optional[Path] = None,
     manifest_out: Optional[Path] = None,
     launcher_binary: Optional[Path] = None,
@@ -654,6 +822,16 @@ def package_mac_app(
     """
     if not binary.is_file():
         raise FileNotFoundError(f"bare executable not found: {binary}")
+
+    default_version = (
+        _default_internal_version()
+        if (version is None or build_version is None)
+        else None
+    )
+    resolved_version = version if version is not None else default_version
+    resolved_build_version = (
+        build_version if build_version is not None else default_version
+    )
 
     app_base = app_name or machine
     exec_name = executable_name or machine
@@ -737,6 +915,8 @@ def package_mac_app(
     # file that may live outside the bundle is the {machine}.ini next to it
     # (the deployment writes it there) and the media files of the home.
     asset_record = install_bundle_assets(root, resources_dir)
+    cmu800_record = install_bundle_cmu800_assets(machine, root, resources_dir)
+    board_asset_record = install_bundle_board_assets(machine, root, resources_dir)
     ini_record = install_bundle_ini(machine, root, resources_dir)
 
     # 5. Write Contents/Info.plist with CFBundleIconFile pointing to {icon_stem}.
@@ -749,8 +929,8 @@ def package_mac_app(
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": device_name,
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": version,
-        "CFBundleVersion": build_version,
+        "CFBundleShortVersionString": resolved_version,
+        "CFBundleVersion": resolved_build_version,
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "© Takeda.Toshiya and contributors — Common Source Code Project",
         "NSPrincipalClass": "NSApplication",
@@ -812,6 +992,8 @@ def package_mac_app(
         },
         "icon": icon_record,
         "assets": asset_record,
+        "cmu800_assets": cmu800_record,
+        "board_assets": board_asset_record,
         "ini": ini_record,
     }
 
@@ -948,11 +1130,43 @@ def _version_key(version: str) -> tuple:
     return tuple(parts)
 
 
+class CodesignError(RuntimeError):
+    """A signing failure whose diagnostics must never be summarized."""
+
+    def __init__(self, description: str, proc: subprocess.CompletedProcess):
+        self.stderr = proc.stderr
+        self.stdout = proc.stdout
+        super().__init__(
+            description + "\n" + proc.stdout.decode("utf-8", errors="surrogateescape")
+            + proc.stderr.decode("utf-8", errors="surrogateescape")
+        )
+
+
+def _check_codesign(proc: subprocess.CompletedProcess, description: str,
+                    log_path: Optional[Path]) -> None:
+    if proc.returncode == 0:
+        return
+    # Keep bytes intact, including blank lines, CRLF and trailing whitespace.
+    if log_path is not None:
+        log_path = Path(log_path)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("ab") as fp:
+            fp.write(proc.stderr)
+    if hasattr(sys.stderr, "buffer"):
+        sys.stderr.buffer.write(proc.stderr)
+        sys.stderr.buffer.flush()
+    else:
+        sys.stderr.write(proc.stderr.decode("utf-8", errors="surrogateescape"))
+        sys.stderr.flush()
+    raise CodesignError(description, proc)
+
+
 def codesign_app_bundle(
     bundle_dir: Path,
     identity: Optional[str] = None,
     entitlements: Optional[Path] = None,
     fallback_to_adhoc: bool = False,
+    log_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     """Sign a .app bundle (ad-hoc by default) and report the resulting signature.
 
@@ -966,16 +1180,22 @@ def codesign_app_bundle(
     the certificate fails (a locked keychain, a refused key); the record
     says so.  The fallback is used for the DEFAULT certificate only: an
     identity the caller asked for explicitly must not be silently replaced.
+
+    Failed codesign stderr is appended verbatim to ``log_path`` (default:
+    the bundle parent's ``logs/codesign.log``) and emitted to stderr.
+    Successful signing keeps the existing result and produces no failure log.
     """
     if not bundle_dir.is_dir():
         raise FileNotFoundError(f"bundle not found: {bundle_dir}")
+    if log_path is None:
+        log_path = bundle_dir.parent / "logs" / "codesign.log"
     sign_id = identity or "-"
     if sign_id != "-":
         from .signing_identity import unlock_signing_keychain
 
         unlock = unlock_signing_keychain()
         if unlock.get("attempted") and not unlock.get("unlocked"):
-            record = _codesign_app_bundle(bundle_dir, "-", entitlements)
+            record = _codesign_app_bundle(bundle_dir, "-", entitlements, log_path)
             record["identity_fallback"] = {
                 "requested_identity": sign_id,
                 "note": (
@@ -985,16 +1205,16 @@ def codesign_app_bundle(
             }
             return record
     try:
-        return _codesign_app_bundle(bundle_dir, sign_id, entitlements)
-    except RuntimeError:
+        return _codesign_app_bundle(bundle_dir, sign_id, entitlements, log_path)
+    except RuntimeError as exc:
         if not fallback_to_adhoc or sign_id == "-":
             raise
-        record = _codesign_app_bundle(bundle_dir, "-", entitlements)
+        record = _codesign_app_bundle(bundle_dir, "-", entitlements, log_path)
         record["identity_fallback"] = {
             "requested_identity": sign_id,
             "note": (
                 f"the signing with {sign_id} failed; the bundle is signed "
-                f"ad-hoc instead"
+                f"ad-hoc instead\n{exc}"
             ),
         }
         return record
@@ -1004,6 +1224,7 @@ def _codesign_app_bundle(
     bundle_dir: Path,
     sign_id: str,
     entitlements: Optional[Path] = None,
+    log_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     """Sign the bundle with ``sign_id`` (``-`` is the ad-hoc signature)."""
     bundle_dir = Path(bundle_dir)
@@ -1028,33 +1249,20 @@ def _codesign_app_bundle(
             nested = subprocess.run(
                 ["codesign", "--force", "--sign", sign_id, "--timestamp=none", str(candidate)],
                 capture_output=True,
-                text=True,
             )
-            if nested.returncode != 0:
-                raise RuntimeError(
-                    f"codesign failed for {candidate}: "
-                    f"{nested.stdout.strip()} {nested.stderr.strip()}"
-                )
+            _check_codesign(nested, f"codesign failed for {candidate}:", log_path)
             nested_signed.append(candidate.name)
     sign_args = ["codesign", "--force", "--sign", sign_id]
     if entitlements is not None:
         sign_args += ["--entitlements", str(entitlements)]
     sign_args += ["--timestamp=none", str(bundle_dir)]
-    proc = subprocess.run(sign_args, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"codesign failed for {bundle_dir}: {proc.stdout.strip()} {proc.stderr.strip()}"
-        )
+    proc = subprocess.run(sign_args, capture_output=True)
+    _check_codesign(proc, f"codesign failed for {bundle_dir}:", log_path)
     verify = subprocess.run(
         ["codesign", "--verify", "--deep", "--strict", str(bundle_dir)],
         capture_output=True,
-        text=True,
     )
-    if verify.returncode != 0:
-        raise RuntimeError(
-            f"codesign --verify failed for {bundle_dir}: "
-            f"{verify.stdout.strip()} {verify.stderr.strip()}"
-        )
+    _check_codesign(verify, f"codesign --verify failed for {bundle_dir}:", log_path)
     detail = subprocess.run(
         ["codesign", "-dv", "--verbose=2", str(bundle_dir)],
         capture_output=True,
@@ -1201,7 +1409,8 @@ def build_machine_app(
     sign_record: Optional[Dict[str, object]] = None
     if sign:
         sign_record = codesign_app_bundle(bundle_dir, identity=identity,
-                                          fallback_to_adhoc=fallback_to_adhoc)
+                                          fallback_to_adhoc=fallback_to_adhoc,
+                                          log_path=log_dir / "codesign.log")
 
     bundle_exec = bundle_dir / "Contents" / "MacOS" / exec_name
     app_exec = bundle_dir / "Contents" / "MacOS" / f"{exec_name}-real"

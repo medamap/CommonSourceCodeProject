@@ -49,7 +49,7 @@
 			<Tool
 				Name="VCCLCompilerTool"
 				Optimization="0"
-				PreprocessorDefinitions="WIN32;_DEBUG;_WINDOWS;_FM77AV40EX"
+				PreprocessorDefinitions="WIN32;_DEBUG;_WINDOWS;_FM77AV40EX;_MB8877_COMPAT"
 				MinimalRebuild="true"
 				BasicRuntimeChecks="3"
 				RuntimeLibrary="1"
@@ -146,7 +146,7 @@
 				Name="VCCLCompilerTool"
 				Optimization="2"
 				InlineFunctionExpansion="2"
-				PreprocessorDefinitions="WIN32;NDEBUG;_WINDOWS;_FM77AV40EX"
+				PreprocessorDefinitions="WIN32;NDEBUG;_WINDOWS;_FM77AV40EX;_MB8877_COMPAT"
 				StringPooling="true"
 				RuntimeLibrary="0"
 				EnableFunctionLevelLinking="true"
@@ -610,7 +610,7 @@
 					</FileConfiguration>
 				</File>
 				<File
-					RelativePath="..\src\vm\mb8877.cpp"
+					RelativePath="..\src\vm\mb8877_compat.cpp"
 					>
 					<FileConfiguration
 						Name="Debug|Win32"
@@ -1340,7 +1340,7 @@
 					>
 				</File>
 				<File
-					RelativePath="..\src\vm\mb8877.h"
+					RelativePath="..\src\vm\mb8877_compat.h"
 					>
 				</File>
 				<File

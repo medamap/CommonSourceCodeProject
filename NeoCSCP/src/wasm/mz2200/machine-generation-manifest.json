@@ -2,6 +2,9 @@
   "build_options": {
     "device_macros": {
       "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "cmu800envelope": "NEO_MACHINE_DEVICE_CMU800ENVELOPE",
+      "cmu800rhythm": "NEO_MACHINE_DEVICE_CMU800RHYTHM",
+      "cmu800tone": "NEO_MACHINE_DEVICE_CMU800TONE",
       "datarec": "NEO_MACHINE_DEVICE_DATAREC",
       "disk": "NEO_MACHINE_DEVICE_DISK",
       "event": "NEO_MACHINE_DEVICE_EVENT",
@@ -35,6 +38,9 @@
     },
     "device_set": [
       "cmu800",
+      "cmu800envelope",
+      "cmu800rhythm",
+      "cmu800tone",
       "datarec",
       "disk",
       "event",
@@ -75,7 +81,7 @@
     ]
   },
   "build_targets": {
-    "core_source_count": 44,
+    "core_source_count": 47,
     "defines": [
       "-D_MZ2200=1"
     ],
@@ -84,6 +90,9 @@
     ],
     "vm_sources": [
       "src/vm/cmu800.cpp",
+      "src/vm/cmu800envelope.cpp",
+      "src/vm/cmu800rhythm.cpp",
+      "src/vm/cmu800tone.cpp",
       "src/vm/datarec.cpp",
       "src/vm/disk.cpp",
       "src/vm/event.cpp",
@@ -118,12 +127,12 @@
   },
   "config_name": "\"mz2200\"",
   "device_name": "\"SHARP MZ-2200\"",
-  "generated_at": "2026-12-04T23:31:12",
+  "generated_at": "2026-12-11T11:55:23",
   "machine": "mz2200",
   "output_sha256": {
     "src/config.cpp": "642156e226dc58711ebf414832f106b62c79a9446260826d9e43b9d4460beeb0",
     "src/config.h": "1696be599d8a3eafc42730a8947acbbc3e7af6f59c05daa1dc07da615192131e",
-    "src/machine_devices.h": "d734e03d9a016d5f5ca236e0b92f4a3300f25e5e40263f30df9bd76b87aa166e"
+    "src/machine_devices.h": "73f28834a9527ef60946f0be567fa84975ea2a305a8aecb708b784c5e541ce55"
   },
   "projection": {
     "config_header": {
@@ -134,7 +143,7 @@
       "dropped_lines": 242,
       "kept_lines": 266
     },
-    "macro_count": 4858
+    "macro_count": 4871
   },
   "schema": "neocscp-machine-generation/1",
   "sources_of_truth": {

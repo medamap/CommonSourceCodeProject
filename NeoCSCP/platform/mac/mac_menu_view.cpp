@@ -1,3 +1,8 @@
+#include "mac_screen_margin_menu.hpp"
+#include "mac_mouse_settings_menu.hpp"
+#include "mac_volume_menu.hpp"
+#include "mac_font_dialog.hpp"
+#include "mac_host_pads.hpp"
 // The menu of the Mac version.
 //
 // The model of the menu is built by the builder of the GUI
@@ -148,7 +153,8 @@ MacMenuController::~MacMenuController() = default;
 Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
     const std::string& font_path, const std::string& locale, std::int32_t pixel_size,
     const std::string& machine) {
-  auto atlas = MacFontAtlas::build(font_path, mac_menu_locale_charset(locale), pixel_size);
+  auto atlas = MacFontAtlas::build(font_path,
+      locale.empty() ? mac_shared_menu_charset() : mac_menu_locale_charset(locale), pixel_size);
   if (!atlas.status.ok()) return Result<std::unique_ptr<MacMenuController>>{atlas.status, std::nullopt};
   if (!atlas.value.has_value()) {
     return Result<std::unique_ptr<MacMenuController>>{
@@ -164,50 +170,54 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
   std::vector<MacMenuNodeData> nodes = mac_menu_nodes_per_machine(machine);
   const auto& roots = mac_menu_root_indices_per_machine(machine);
 
-  // TEM-0256: attach Mac-local Host > Screen items (Maximize Screen toggle,
-  // Screen Left Margin, Screen Right Margin) without modifying generated menu
-  // data (fixed policy 2).
-  int screen_popup_index = -1;
-  for (const auto& node : nodes) {
-    if (node.label == "Screen Top Margin" && node.parent >= 0) {
-      screen_popup_index = node.parent;
-      break;
-    }
+  // TEM-0352: project the generated four-mode data to the three product modes.
+  // Detach the obsolete row to preserve generated parent indices.
+  for (auto& node:nodes) {
+    if (node.command=="stretch_mode_fill") node.parent=-2;
+    if (node.command=="stretch_mode_stretch_aspect") node.label="Aspect Stretch";
   }
-  if (screen_popup_index >= 0) {
-    nodes.push_back(MacMenuNodeData{
-        "mac-menu-node:screen-maximize", "Maximize Screen",
-        MacMenuNodeKind::Command, "screen_maximize_toggle",
-        screen_popup_index, 10, true});
-
-    const int left_popup_index = static_cast<int>(nodes.size());
-    nodes.push_back(MacMenuNodeData{
-        "mac-menu-node:screen-left-margin", "Screen Left Margin",
-        MacMenuNodeKind::Popup, "", screen_popup_index, 11, true});
-    for (int i = 0; i <= 9; ++i) {
-      const int px = i * 30;
-      const std::string px_str = std::to_string(px);
-      nodes.push_back(MacMenuNodeData{
-          "mac-menu-node:screen-left-margin-" + px_str, px_str,
-          MacMenuNodeKind::Command, "screen_left_margin_" + px_str,
-          left_popup_index, i, true});
-    }
-
-    const int right_popup_index = static_cast<int>(nodes.size());
-    nodes.push_back(MacMenuNodeData{
-        "mac-menu-node:screen-right-margin", "Screen Right Margin",
-        MacMenuNodeKind::Popup, "", screen_popup_index, 12, true});
-    for (int i = 0; i <= 9; ++i) {
-      const int px = i * 30;
-      const std::string px_str = std::to_string(px);
-      nodes.push_back(MacMenuNodeData{
-          "mac-menu-node:screen-right-margin-" + px_str, px_str,
-          MacMenuNodeKind::Command, "screen_right_margin_" + px_str,
-          right_popup_index, i, true});
-    }
+  mac_project_screen_margin_menu(nodes);
+  mac_project_mouse_settings_menu(nodes);
+  mac_project_volume_menu(nodes);
+  const auto input = std::find_if(nodes.begin(),nodes.end(),[&](const auto& n) {
+    return n.label=="Input" && n.kind==MacMenuNodeKind::Popup && n.parent>=0 &&
+           static_cast<std::size_t>(n.parent)<nodes.size() && nodes[n.parent].label=="Host";
+  });
+  if (input!=nodes.end()) {
+    const int parent=static_cast<int>(input-nodes.begin());
+    nodes.push_back({"mac-menu-node:host-pad-assignment","Host Gamepads",
+                     MacMenuNodeKind::Command,kMacHostPadCommand,parent,99,true});
   }
+  // Keep the generated tree and the existing English/Japanese nodes intact.
+  const auto language = std::find_if(nodes.begin(), nodes.end(), [](const auto& node) {
+    return node.id == "mac-menu-node:platform-language";
+  });
+  if (language != nodes.end()) {
+    const int parent = static_cast<int>(language - nodes.begin());
+    nodes.push_back({"mac-menu-node:ui-locale-zh", "Chinese", MacMenuNodeKind::Command,
+                     "ui_locale_zh", parent, 3, true});
+    nodes.push_back({"mac-menu-node:ui-locale-ko", "Korean", MacMenuNodeKind::Command,
+                     "ui_locale_ko", parent, 4, true});
+    nodes.push_back({"mac-menu-node:ui-locale-fr", "French", MacMenuNodeKind::Command,
+                     "ui_locale_fr", parent, 5, true});
+    nodes.push_back({"mac-menu-node:ui-locale-es", "Spanish", MacMenuNodeKind::Command,
+                     "ui_locale_es", parent, 6, true});
+    nodes.push_back({"mac-menu-node:font-dialog", "UI Font", MacMenuNodeKind::Command,
+                     kMacFontDialogCommand, parent, 7, true});
+  }
+  // Detached generated margin subtrees must also be absent from the state
+  // snapshot: the GUI builder rejects states for nodes outside its tree.
+  std::vector<bool> reachable(nodes.size(), false);
+  std::function<void(int)> visit = [&](int parent) {
+    reachable[static_cast<std::size_t>(parent)] = true;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+      if (nodes[i].parent == parent) visit(static_cast<int>(i));
+    }
+  };
+  for (const int root : roots) visit(root);
   std::vector<neo::gui::MenuNode> built(nodes.size());
   for (std::size_t index = 0; index < nodes.size(); ++index) {
+    if (!reachable[index]) continue;
     const MacMenuNodeData& node = nodes[index];
     built[index].id = node.id;
     built[index].label = node.label;
@@ -226,6 +236,7 @@ Result<std::unique_ptr<MacMenuController>> MacMenuController::create(
     controller->impl_->commands[node.id] = node.command;
   }
   for (std::size_t index = 0; index < nodes.size(); ++index) {
+    if (!reachable[index]) continue;
     const MacMenuNodeData& node = nodes[index];
     if (node.parent < 0) continue;
     controller->impl_->children[nodes[static_cast<std::size_t>(node.parent)].id].push_back(node.id);
@@ -468,12 +479,10 @@ bool MacMenuController::activate_item(const std::string& id) {
   if (open_popup(id)) return true;
   if (!is_row_enabled(id)) return false;
   activate(id);
-  // An item that carries a state changes the state of the configuration and
-  // the menu stays open, so that the new state is seen in place.  A command
-  // is performed and the menu is closed, as before.
-  if (item_is_stateful(id)) return true;
-  cancel();
-  return false;
+  // Commands, checks, radios and selects preserve the current navigation so
+  // RESET/NMI can be invoked repeatedly. The host may explicitly hide/close
+  // the menu when opening a picker or another UI; never reopen it here.
+  return visible_;
 }
 
 bool MacMenuController::activate_selected() {

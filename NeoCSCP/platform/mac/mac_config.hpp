@@ -46,10 +46,9 @@ struct MacShellConfig {
   // sampling falls back to nearest on a backend without the bilinear
   // capability; the request itself is what is persisted here.
   std::string display_filter = "bilinear";
-  // The rendering stretch mode of the platform menu (TEM-0195, Mac > Display
-  // > Stretch Mode): "dot_by_dot", "stretch" (default), "stretch_aspect", or
-  // "fill".  Matches FullscreenStretch enum values.
-  std::string stretch_mode = "stretch";
+  // TEM-0352: three platform menu modes: "dot_by_dot", "aspect_stretch"
+  // (default), "stretch_full". Old stretch/stretch_aspect/fill migrate on read.
+  std::string stretch_mode = "aspect_stretch";
   bool has_stretch_mode = false;
   // The UI locale setting of the shell (TEM-0156): "system" follows
   // the system language, "ja" / "en" pin the UI language.
@@ -61,6 +60,7 @@ struct MacShellConfig {
   // is inside the bundle, so the default is relative to the resources of the
   // bundle (the app resolves a relative path there).
   std::string menu_font_path = "font/DotGothic16-Regular.ttf";
+  std::string host_pad_assignments;
   // The locale of the menu.  The locale names the character set of the font
   // atlas of the menu.
   std::string menu_locale = "en";

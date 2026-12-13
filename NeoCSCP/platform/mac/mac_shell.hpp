@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mac_board_view.hpp"
 #include "mac_config.hpp"
 #include "mac_cp_base.hpp"
 #include "mac_cp_common_ops.hpp"
@@ -15,6 +16,11 @@
 #include "mac_menu_view.hpp"
 #include "mac_home_wizard.hpp"
 #include "mac_input_dialogs.hpp"
+#include "mac_screen_margin_dialog.hpp"
+#include "mac_mouse_settings_dialog.hpp"
+#include "mac_volume_dialog.hpp"
+#include "mac_font_dialog.hpp"
+#include "mac_pad_assignment_dialog.hpp"
 #include "mac_joystick.hpp"
 #include "mac_quit_confirmation.hpp"
 #include "mac_state.hpp"
@@ -362,14 +368,13 @@ class MacShell {
   Status apply_menu_layout_config();
   Status set_surface_policy(const MacSurfacePolicy& policy);
   Status set_filter_settings(const FilterSettings& settings);
-  // The display filter of the platform menu (Mac > Display > Filter,
-  // TEM-0161): the requested sampling, its effective form after the
-  // negotiation with the backend capabilities, and whether the active
-  // backend can sample bilinear at all.  The request is persisted in
-  // the shell configuration; the menu and the mailbox share these.
+  // Host DOT overrides the legacy mailbox sampling preference.
+  bool dot_mode() const {
+    return menu_actions_ && menu_actions_->config().shader_dot > 0;
+  }
   Sampling display_filter() const {
-    return config_.display_filter == "nearest" ? Sampling::Nearest
-                                               : Sampling::Bilinear;
+    return dot_mode() || config_.display_filter == "nearest"
+               ? Sampling::Nearest : Sampling::Bilinear;
   }
   Sampling effective_display_filter() const {
     return effective_filters().effective.sampling;
@@ -455,6 +460,7 @@ class MacShell {
                                bool* checked, bool* radio,
                                std::optional<std::string>* dynamic_label) const;
   Status set_color_vision_mode(MacColorVisionMode mode, bool apply_to_ui = false);
+  void update_media_progress();
   void set_progress(bool visible, std::uint32_t percent);
   // Shows a short message over the canvas for a few seconds (TEM-0153),
   // for operations that have no other visible reaction.  Draw-only:
@@ -494,9 +500,19 @@ class MacShell {
   // The counter indicator of the tap gestures (the GUI of the app draws it).
   const MacTapIndicator& tap_indicator() const { return tap_indicator_; }
   const MacTapGestureRecognizer& tap_gestures() const { return tap_gestures_; }
+  // TEM-0296: Host-side tap audio feedback (tick per counted tap, distinct
+  // confirm sounds for 3/5/10+ commits), decoupled from rendering and
+  // emulated sound devices.
+  void set_tap_sound_sink(MacTapAudioFeedback::Sink sink) {
+    tap_audio_.set_sink(std::move(sink));
+  }
+  const MacTapAudioFeedback& tap_audio() const { return tap_audio_; }
   // Captures the current VM frame as a PNG in the snapshot folder
   // beside the state files and returns the saved path (TEM-0154).
   Result<std::string> take_screenshot();
+  // Captures the exact last presented window surface (Metal / CoreGraphics /
+  // Direct readback) as a PNG at `output_path` for real-window verification.
+  Status capture_presented_window_png(const std::string& output_path);
   // Runs the user-facing screenshot operation: capture the PNG and show the
   // same saved/failed toast used by every screenshot trigger (TEM-0189).
   Status capture_screenshot_with_toast();
@@ -512,6 +528,12 @@ class MacShell {
   MacIconsWallpaperLayer* icons_wallpaper() { return icons_wallpaper_.get(); }
   const MacIconsWallpaperLayer* icons_wallpaper() const { return icons_wallpaper_.get(); }
 
+  // TEM-0308: one-board microcomputer board_view wiring (non-null when the VM
+  // is compiled with ONE_BOARD_MICRO_COMPUTER).
+  MacBoardViewLayer* board_view() { return board_view_.get(); }
+  const MacBoardViewLayer* board_view() const { return board_view_.get(); }
+  const std::string& board_view_error() const { return board_view_error_; }
+
   // TEM-0255: the state of the joystick system icon.
   //
   // The icon carries a mode (not permitted / permitted / JoyKey) and the
@@ -521,6 +543,16 @@ class MacShell {
   // is plugged in without touching the icon logic.
   MacJoystickMode joystick_mode() const { return joystick_mode_; }
   bool joystick_connected() const { return joystick_connected_; }
+  std::size_t host_pad_ports() const;
+  const std::vector<MacHostPad>& host_pads() const;
+  std::string host_pad_assignments() const;
+  std::string host_pad_resolved() const;
+  std::string host_pad_words(bool guest_core = false) const;
+  const std::string& host_pad_toast() const { return host_pad_toast_; }
+  Status set_host_pad_assignments(const std::string& value);
+  Status set_host_pad_fixture(const std::string& value);
+  const MacPadAssignmentDialog& pad_assignment_dialog() const { return pad_assignment_dialog_; }
+  Status finish_pad_assignment_dialog(MacPadAssignmentDialog::Result result);
   // Rotates the mode of the joystick icon and reports the new mode with a
   // toast.  The mode is applied to the VM (the JoyKey mode turns the
   // keyboard input into joypad input there).
@@ -555,6 +587,10 @@ class MacShell {
   Status toggle_mouse_capture();
   Status route_mouse_input(std::int32_t dx, std::int32_t dy,
                            std::uint32_t buttons, std::uint64_t source_id = 0);
+  // TEM-0309: routes physical keyboard events and focus-loss releases through
+  // MacControlController / MacInput (M4 key abstraction layer).
+  Status route_host_key(const MacHostKeyEvent& event);
+  Status release_host_keys();
   void set_mouse_capture_callback(std::function<void(bool captured)> cb) {
     mouse_capture_callback_ = std::move(cb);
   }
@@ -786,6 +822,17 @@ class MacShell {
   // "Joystick To Keyboard" opens the dialog of the conversion of the
   // joypad into key input, "Joystick #1" and "Joystick #2" open the dialog
   // of the assignment of the buttons of the pads of the machine.
+  const MacScreenMarginDialog& screen_margin_dialog() const { return screen_margin_dialog_; }
+  const MacMouseSettingsDialog& mouse_settings_dialog() const { return mouse_settings_dialog_; }
+  const MacFontDialog& font_dialog() const { return font_dialog_; }
+  Status finish_font_dialog(MacFontDialog::Result result);
+  std::uint64_t font_atlas_switches() const { return font_atlas_switches_; }
+  bool volume_dialog_open() const { return volume_dialog_.is_open(); }
+  const MacVolumeDialog& volume_dialog() const { return volume_dialog_; }
+  const IMacVmSound* volume_dialog_sound() const { return vm_sound_; }
+  Status finish_volume_dialog(MacVolumeDialog::Result result);
+  Status finish_mouse_settings_dialog(MacMouseSettingsDialog::Result result);
+  Status finish_screen_margin_dialog(MacScreenMarginDialog::Result result);
   bool joy_to_key_dialog_open() const { return joy_to_key_dialog_.is_open(); }
   bool joystick_dialog_open() const { return joystick_dialog_.is_open(); }
   const MacJoyToKeyDialog& joy_to_key_dialog() const { return joy_to_key_dialog_; }
@@ -821,6 +868,7 @@ class MacShell {
   MacShell();
   // TEM-0231: the live apply of the draw method (without a write of the
   // file of the machine).
+  Status apply_host_filters();
   Status apply_draw_method(const std::string& name);
   void refresh_menu_hooks();
   void bind_presented_screenshot_reader();
@@ -847,6 +895,7 @@ class MacShell {
   void refresh_joystick_icon();
   // Reads the connection state of the host joypad and reports a change.
   void poll_joystick_connection();
+  void refresh_host_pad_input();
 
   MacShellOptions options_;
   MacShellConfig config_{};
@@ -885,6 +934,8 @@ class MacShell {
   std::unique_ptr<MacMenuActionTarget> default_menu_target_;
   std::unique_ptr<IMacIconActionTarget> default_icon_target_;
   std::unique_ptr<MacIconsWallpaperLayer> icons_wallpaper_;
+  std::unique_ptr<MacBoardViewLayer> board_view_;
+  std::string board_view_error_;
   std::string home_folder_;
   OpenFolderHandler open_folder_handler_;
   std::unique_ptr<MacMediaController> media_;
@@ -899,6 +950,8 @@ class MacShell {
   // their counter indicator.
   MacTapGestureRecognizer tap_gestures_;
   MacTapIndicator tap_indicator_;
+  // TEM-0296: host-side tap audio feedback emitter/observer.
+  MacTapAudioFeedback tap_audio_;
   // TEM-0241: the home folder wizard of the app's own GUI.
   MacHomeWizard home_wizard_;
   HomeWizardContext home_context_;
@@ -906,6 +959,11 @@ class MacShell {
   HomeOpenFolderHandler home_open_folder_handler_;
   std::string home_before_wizard_;
   // TEM-0291: the in-app dialogs of the Host > Input items.
+  MacScreenMarginDialog screen_margin_dialog_;
+  MacMouseSettingsDialog mouse_settings_dialog_;
+  MacVolumeDialog volume_dialog_;
+  MacFontDialog font_dialog_;
+  std::uint64_t font_atlas_switches_ = 0;
   MacJoyToKeyDialog joy_to_key_dialog_;
   MacJoystickDialog joystick_dialog_;
   SleepInhibitHandler sleep_inhibit_handler_;
@@ -942,7 +1000,12 @@ class MacShell {
   bool joystick_connected_ = false;
   // The boundary of the connection state.  Until the detection layer of the
   // follow-up ticket exists, the shell owns the "no connection" boundary.
-  std::unique_ptr<MacJoystickConnectionNone> owned_joystick_connection_;
+  std::unique_ptr<IMacJoystickConnection> owned_joystick_connection_;
+  MacHostPads* physical_pads_ = nullptr;
+  MacPadAssignmentDialog pad_assignment_dialog_;
+  std::vector<std::string> pad_assignments_;
+  std::vector<std::string> observed_pad_ids_;
+  std::string host_pad_toast_;
   IMacJoystickConnection* joystick_connection_ = nullptr;
 };
 

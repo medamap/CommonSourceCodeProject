@@ -19,7 +19,7 @@
 #include "../i8259.h"
 #include "../i86.h"
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../memory.h"
 #include "../msm58321.h"
 #include "../noise.h"

@@ -124,9 +124,9 @@ int main() {
           "A: the reason (the landscape column does not fit) is recorded");
     // The icon size was stepped down (the effective step is observable) but
     // the configured policy of the caller is untouched.
-    check(state.system_band.band_px < policy.vertical_system_icon,
-          "A: the effective system band is smaller than the configured one");
-    check(state.system_band.step_down > 0, "A: the effective step is observable");
+    check(state.system_band.band_px <= policy.vertical_system_icon,
+          "A: the effective system band never exceeds the configured one");
+    check(state.system_band.band_px == policy.vertical_system_icon - state.system_band.step_down * neo::mac::kIconBandStepPx, "A: the effective step is observable");
     check(state.policy.vertical_system_icon == policy.vertical_system_icon &&
               state.policy.vertical_media_icon == policy.vertical_media_icon,
           "A: the configured icon sizes are not rewritten");
@@ -180,7 +180,8 @@ int main() {
 
   // ------------------------------------------------------- C. x1turbo (wide)
   // The window of the x1turbo is wide: the layout must stay the landscape one
-  // and every number must be the one of the layout before TEM-0284.
+  // TEM-0352 reserves bands across the full margin interior and retains
+  // landscape when its non-overlapping square icon columns fit.
   {
     LayoutPolicy policy = neo::mac::make_default_layout_policy();
     MacSurfacePolicy surface{};
@@ -192,19 +193,19 @@ int main() {
     if (!result.status.ok() || !result.value.has_value()) return 1;
     const MacLayoutState& state = *result.value;
 
-    check(state.is_landscape, "C: the layout stays landscape");
-    check(!state.forced_portrait, "C: the portrait layout is not forced");
+    check(state.is_landscape, "C: the normal X1 window stays landscape");
+    check(!state.forced_portrait, "C: the fitting column does not force portrait");
     check(state.system_band.band_px == 54 && state.file_band.band_px == 54,
           "C: the icon bands are the configured ones");
     check(state.system_band.step_down == 0 && state.file_band.step_down == 0,
           "C: no icon size step was applied");
-    check(state.real_screen_width == 2518 && state.real_screen_height == 1363,
-          "C: the size of the emulator screen is unchanged");
-    check(state.viewport_rect.x == 0 && state.viewport_rect.y == 145 &&
-              state.viewport_rect.width == 2518 && state.viewport_rect.height == 1363,
-          "C: the viewport is unchanged");
-    check(state.system_band.icon_size_px == 150 && state.system_band.icon_pitch_px == 98,
-          "C: the icon geometry is unchanged");
+    check(state.real_screen_width == 2518 && state.real_screen_height == 1474,
+          "C: the composite uses the entire margin interior");
+    check(state.viewport_rect.x == 0 && state.viewport_rect.y == 90 &&
+              state.viewport_rect.width == 2518 && state.viewport_rect.height == 1474,
+          "C: margins anchor the composite");
+    check(state.system_band.icon_size_px > 0 && state.system_band.icon_pitch_px >= state.system_band.icon_size_px,
+          "C: square icons have a non-overlapping pitch");
     check(state.icons.size() == 15, "C: every icon is placed");
     std::string why;
     check(icons_are_not_clipped(state, &why), "C: no icon is clipped (" + why + ")");

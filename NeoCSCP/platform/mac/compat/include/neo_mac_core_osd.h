@@ -33,6 +33,7 @@
 #define _NEO_CSCP_MAC_CORE_OSD_H_
 
 #include "common.h"
+#include "../../../../include/neo/legacy_vk.hpp"
 
 #include <stdarg.h>
 #include <wchar.h>
@@ -85,7 +86,8 @@ typedef struct pen_s {
 #define VK_MENU		0x12
 #define VK_PAUSE	0x13
 #define VK_CAPITAL	0x14
-#define VK_KANA	0x15
+#define VK_KANA	neo::legacy_vk::kKana
+#define VK_KANJI	neo::legacy_vk::kKanji
 #define VK_CONVERT	0x1C
 #define VK_NONCONVERT	0x1D
 #define VK_ACCEPT	0x1E
@@ -138,6 +140,8 @@ typedef struct pen_s {
 #define VK_X		0x58
 #define VK_Y		0x59
 #define VK_Z		0x5A
+#define VK_LWIN	neo::legacy_vk::kLWin
+#define VK_RWIN	neo::legacy_vk::kRWin
 #define VK_NUMPAD0	0x60
 #define VK_NUMPAD1	0x61
 #define VK_NUMPAD2	0x62
@@ -382,6 +386,7 @@ public:
 	int get_vm_window_height_aspect();
 	scrntype_t* get_vm_screen_buffer(int y);
 	int draw_screen();
+	void reload_bitmap();
 	void capture_screen();
 	bool start_record_video(int fps);
 	void stop_record_video();
@@ -425,9 +430,46 @@ public:
 	                    int source_y, int source_width, int source_height);
 	void write_bitmap_to_file(bitmap_t* bitmap, const _TCHAR* file_path);
 
+	// common video
+	void get_video_buffer();
+	void mute_video_dev(bool l, bool r);
+	bool open_movie_file(const _TCHAR* file_path);
+	void close_movie_file();
+	void play_movie();
+	void stop_movie();
+	void pause_movie();
+	double get_movie_frame_rate();
+	int get_movie_sound_rate();
+	void set_cur_movie_frame(int frame, bool relative);
+	uint32_t get_cur_movie_frame();
+	int get_cur_capture_dev_index();
+	int get_num_capture_devs();
+	_TCHAR* get_capture_dev_name(int index);
+	void open_capture_dev(int index, bool pin);
+	void close_capture_dev();
+	void show_capture_dev_filter();
+	void show_capture_dev_pin();
+	void show_capture_dev_source();
+	void set_capture_dev_channel(int ch);
+
 	// common midi
 	void send_to_midi(uint8_t data);
 	bool recv_from_midi(uint8_t* data);
+
+	// common socket
+	void update_socket();
+	int get_socket(int ch);
+	void notify_socket_connected(int ch);
+	void notify_socket_disconnected(int ch);
+	bool initialize_socket_tcp(int ch);
+	bool initialize_socket_udp(int ch);
+	bool connect_socket(int ch, uint32_t ipaddr, int port);
+	void disconnect_socket(int ch);
+	bool listen_socket(int ch);
+	void send_socket_data_tcp(int ch);
+	void send_socket_data_udp(int ch, uint32_t ipaddr, int port);
+	void send_socket_data(int ch);
+	void recv_socket_data(int ch);
 
 	// The screen buffer of the core, in the native encoding of the core.
 	scrntype_t* screen_buffer() const { return vm_screen_buffer; }

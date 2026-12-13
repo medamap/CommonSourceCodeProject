@@ -17,7 +17,7 @@
 #include "../hd46505.h"
 #include "../i8255.h"
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../msm58321.h"
 #include "../noise.h"
 #include "../sn76489an.h"

@@ -47,7 +47,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
     __package__ = "tools.neocscp.menu"
 
-from .product_local import PRODUCT_LOCAL_NODES
+from .product_local import PRODUCT_LOCAL_NODES, mac_platform_nodes
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
 PROPOSAL = pathlib.Path("persistent/menu/draft-v7/wasm-gui-x1turbo-proposal.json")
@@ -146,7 +146,7 @@ def build_rows(proposal: dict, draft: dict) -> tuple[list[dict], list[int]]:
         else:
             raise ValueError(f"Mac product override refers to unknown command: {command}")
 
-    for node in product.get("nodes", []):
+    for node in mac_platform_nodes(product):
         parent_id = node.get("parent_id", "external-root")
         parent = -1
         if parent_id != "external-root":

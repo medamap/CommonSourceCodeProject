@@ -198,18 +198,16 @@ void MC6809_BASE::initialize()
 	cycles_tmp_count = 0;
 	insns_count = 0;
 
-#ifdef _MSC_VER
+#if defined(__ANDROID__)
+	__USE_DEBUGGER = false;
+#elif defined(_MSC_VER) || !defined(_USE_QT)
 	#ifdef USE_DEBUGGER
 		__USE_DEBUGGER = true;
 	#else
 		__USE_DEBUGGER = false;
 	#endif
 #else
-#if defined(__ANDROID__)
-	__USE_DEBUGGER = false;
-#else
 	__USE_DEBUGGER = osd->check_feature(_T("USE_DEBUGGER"));
-#endif
 #endif
 
 	insns_count = 0;

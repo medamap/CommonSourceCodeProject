@@ -1,0 +1,136 @@
+{
+  "schema": "neocscp-allexecute/2",
+  "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261209",
+  "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-103512",
+  "platform": "mac",
+  "stamp": "mac_20261209",
+  "artifact_stamp": "mac_20261209",
+  "works_stamp": "mac_20261209-103512",
+  "machines": [
+    "x1turbo"
+  ],
+  "machine_count": 1,
+  "started_at": "2026-12-09T10:35:12",
+  "duration_seconds": 135.26,
+  "stages": {
+    "freshness": {
+      "menu": {
+        "machines": {
+          "x1turbo": {
+            "sources": "fresh",
+            "differences": []
+          }
+        },
+        "sources": {
+          "state": "fresh",
+          "drift": [],
+          "missing_data": []
+        },
+        "menu-code": {
+          "path": "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+          "state": "fresh",
+          "differences": []
+        },
+        "stopped": false
+      },
+      "i18n": {
+        "labels": {
+          "path": "persistent/resource-labels/labels.json",
+          "state": "fresh",
+          "sha256": "c7a6ed332effa2cc21406a00b729c4e7509bd91188efa590155a8971b0d1c3e1"
+        },
+        "actions": {
+          "path": "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+          "state": "fresh",
+          "differences": []
+        },
+        "font": {
+          "path": "persistent/font/dotgothic16/DotGothic16-Regular.ttf",
+          "state": "fresh",
+          "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1"
+        },
+        "strings": {
+          "path": "NeoCSCP/platform/mac/mac_strings.cpp",
+          "state": "fresh",
+          "sha256": "e91234b2d2c2c6d809b21be25cfc84d6eea72e6ecc8323828f16a6b7509b1dca",
+          "note": "the per-language string table is written by hand and has no generator in this checkout; the chain carries its digest instead of a generated stage"
+        }
+      },
+      "stopped": false,
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-103512"
+    },
+    "generation": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "x1turbo"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "run_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-103512/generation",
+      "out_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm",
+      "started_at": "2026-12-09T10:35:13",
+      "duration_seconds": 0.36,
+      "targets": 132
+    },
+    "precheck": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "x1turbo"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-103512/precheck",
+      "started_at": "2026-12-09T10:36:06",
+      "duration_seconds": 52.35
+    },
+    "build": {
+      "total": 1,
+      "succeeded": 0,
+      "failed": 1,
+      "succeeded_machines": [],
+      "failed_machines": [
+        {
+          "machine": "x1turbo",
+          "reason": "NeoCSCP/platform/mac/mac_main.mm:1377:9: error: unknown type name 'MacControlReply'; did you mean 'MacControlPlane'?\nNeoCSCP/platform/mac/mac_main.mm:1377:25: error: no matching constructor for initialization of 'MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1378:15: error: no member named 'request_id' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1379:15: error: no member named 'command' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1380:15: error: no member named 'sequence' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1382:17: error: no member named 'status_code' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1383:17: error: no member named 'status_detail' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1384:17: error: no member named 'payload' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1411:15: error: no member named 'payload' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1376:11: error: no viable conversion from '(lambda at NeoCSCP/platform/mac/mac_main.mm:1376:11)' to 'MacControlCommandHandler' (aka 'function<MacControlEnvelope (const MacControlContext &)>')"
+        }
+      ],
+      "reason_histogram": {
+        "NeoCSCP/platform/mac/mac_main.mm:1377:9: error: unknown type name 'MacControlReply'; did you mean 'MacControlPlane'?": 1
+      },
+      "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261209",
+      "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261209-103512",
+      "platform": "mac",
+      "started_at": "2026-12-09T10:36:06",
+      "duration_seconds": 81.96,
+      "signing": {
+        "requested": null,
+        "identity": "-",
+        "sha1": null,
+        "mode": "adhoc",
+        "found": false,
+        "note": "the local certificate is not in the keychain: NeoCSCP Local Code Signing; the bundles are signed ad-hoc"
+      },
+      "artifact_checksums": {
+        "checksum_file": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261209/SHA256SUMS",
+        "bundles": []
+      }
+    }
+  },
+  "total": 1,
+  "succeeded": 0,
+  "failed": 1,
+  "succeeded_machines": [],
+  "failed_machines": [
+    {
+      "machine": "x1turbo",
+      "reason": "NeoCSCP/platform/mac/mac_main.mm:1377:9: error: unknown type name 'MacControlReply'; did you mean 'MacControlPlane'?\nNeoCSCP/platform/mac/mac_main.mm:1377:25: error: no matching constructor for initialization of 'MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1378:15: error: no member named 'request_id' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1379:15: error: no member named 'command' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1380:15: error: no member named 'sequence' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1382:17: error: no member named 'status_code' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1383:17: error: no member named 'status_detail' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1384:17: error: no member named 'payload' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1411:15: error: no member named 'payload' in 'neo::mac::MacControlPlane'\nNeoCSCP/platform/mac/mac_main.mm:1376:11: error: no viable conversion from '(lambda at NeoCSCP/platform/mac/mac_main.mm:1376:11)' to 'MacControlCommandHandler' (aka 'function<MacControlEnvelope (const MacControlContext &)>')"
+    }
+  ],
+  "reason_histogram": {
+    "NeoCSCP/platform/mac/mac_main.mm:1377:9: error: unknown type name 'MacControlReply'; did you mean 'MacControlPlane'?": 1
+  }
+}

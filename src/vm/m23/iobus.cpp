@@ -9,7 +9,7 @@
 */
 
 #include "iobus.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 
 void IOBUS::initialize()
 {

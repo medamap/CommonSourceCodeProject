@@ -1,0 +1,9 @@
+FAIL	fm7	8.27s	src/vm/mc6809_base.cpp:211:19: error: use of undeclared identifier 'osd'
+FAIL	fm77	8.44s	src/vm/mc6809_base.cpp:211:19: error: use of undeclared identifier 'osd'
+FAIL	fm77av	8.66s	src/vm/mc6809_base.cpp:211:19: error: use of undeclared identifier 'osd'
+FAIL	fm77l4	8.84s	src/vm/mc6809_base.cpp:211:19: error: use of undeclared identifier 'osd'
+FAIL	fm8	8.49s	src/vm/mc6809_base.cpp:211:19: error: use of undeclared identifier 'osd'
+FAIL	fm16beta_i186	5.51s	src/vm/mc6809_base.cpp:211:19: error: use of undeclared identifier 'osd'
+FAIL	fm16beta_i286	5.4s	src/vm/mc6809_base.cpp:211:19: error: use of undeclared identifier 'osd'
+PASS	x1turbo	89.73s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/x1turbo.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing
+PASS	tk80bs	80.2s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/tk80bs.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing

@@ -1,0 +1,304 @@
+{
+  "schema": "neocscp-mac-universal2/1",
+  "machine": "pc6001",
+  "plan": {
+    "machine": "pc6001",
+    "device_name": "NEC PC-6001",
+    "config_name": "pc6001",
+    "defines": [
+      "-D_PC6001=1",
+      "-D_ftprintf=fprintf",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "bridge_defines": [
+      "-D_PC6001=1",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "undefines": [
+      "-U_USE_AGAR",
+      "-U_USE_QT",
+      "-UUSE_SHARED_DLL",
+      "-U__ANDROID__",
+      "-U_WIN32"
+    ],
+    "core_sources": [
+      "src/common.cpp",
+      "src/debugger.cpp",
+      "src/emu.cpp",
+      "src/fifo.cpp",
+      "src/fileio.cpp",
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mc6847.cpp",
+      "src/vm/mcs48.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pc6001/display.cpp",
+      "src/vm/pc6001/joystick.cpp",
+      "src/vm/pc6001/memory.cpp",
+      "src/vm/pc6001/pc6001.cpp",
+      "src/vm/pc6001/sub.cpp",
+      "src/vm/pc6001/timer.cpp",
+      "src/vm/pc6031.cpp",
+      "src/vm/pc80s31k.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/datarec.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mc6847.cpp",
+      "src/vm/mcs48.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pc6001/display.cpp",
+      "src/vm/pc6001/joystick.cpp",
+      "src/vm/pc6001/memory.cpp",
+      "src/vm/pc6001/pc6001.cpp",
+      "src/vm/pc6001/sub.cpp",
+      "src/vm/pc6001/timer.cpp",
+      "src/vm/pc6031.cpp",
+      "src/vm/pc80s31k.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80.cpp"
+    ],
+    "config": {
+      "mode": "generated",
+      "source": "NeoCSCP/src/wasm/pc6001/src/config.cpp",
+      "header": "NeoCSCP/src/wasm/pc6001/src/config.h",
+      "include_dir": "NeoCSCP/src/wasm/pc6001/src",
+      "prelude": null,
+      "generated_prelude": null,
+      "device_header": "NeoCSCP/src/wasm/pc6001/src/machine_devices.h",
+      "device_keys": [
+        "ay_3_891x",
+        "datarec",
+        "disk",
+        "event",
+        "fmgen/fmgen",
+        "fmgen/fmtimer",
+        "fmgen/opna",
+        "fmgen/psg",
+        "i8255",
+        "io",
+        "mc6847",
+        "mcs48",
+        "noise",
+        "pc6001/display",
+        "pc6001/joystick",
+        "pc6001/memory",
+        "pc6001/pc6001",
+        "pc6001/sub",
+        "pc6001/timer",
+        "pc6031",
+        "pc80s31k",
+        "prnfile",
+        "upd765a",
+        "z80"
+      ]
+    },
+    "frontend_sources": [
+      "NeoCSCP/render/pixel.cpp",
+      "NeoCSCP/render/backend.cpp",
+      "NeoCSCP/render/direct.cpp",
+      "NeoCSCP/render/switch.cpp",
+      "NeoCSCP/src/media/media_catalog.cpp",
+      "NeoCSCP/src/media/media_manager.cpp",
+      "NeoCSCP/src/mailbox/mailbox_ops.cpp",
+      "NeoCSCP/src/semantic/semantic_decoder.cpp",
+      "NeoCSCP/gui/menu_view.cpp",
+      "NeoCSCP/gui/paint.cpp",
+      "NeoCSCP/gui/board_view.cpp",
+      "NeoCSCP/gui/board_input.cpp",
+      "NeoCSCP/gui/input.cpp",
+      "NeoCSCP/gui/layout.cpp",
+      "NeoCSCP/gui/icons_wallpaper.cpp",
+      "NeoCSCP/gui/media_picker.cpp",
+      "NeoCSCP/src/menu/menu_actions.cpp",
+      "NeoCSCP/src/input/input_router.cpp",
+      "NeoCSCP/src/input/legacy_key_bridge.cpp",
+      "NeoCSCP/platform/mac/osd_input.cpp",
+      "NeoCSCP/platform/mac/osd_sound.cpp",
+      "NeoCSCP/platform/mac/mac_layout.cpp",
+      "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
+      "NeoCSCP/platform/mac/osd_screen.cpp",
+      "NeoCSCP/platform/mac/software_surface.cpp",
+      "NeoCSCP/platform/mac/mac_config.cpp",
+      "NeoCSCP/platform/mac/mac_home.cpp",
+      "NeoCSCP/platform/mac/mac_locale_appkit.mm",
+      "NeoCSCP/platform/mac/mac_strings.cpp",
+      "NeoCSCP/platform/mac/mac_home_appkit.mm",
+      "NeoCSCP/platform/mac/mac_home_assets.cpp",
+      "NeoCSCP/platform/mac/mac_assets_appkit.mm",
+      "NeoCSCP/platform/mac/mac_vm.cpp",
+      "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+      "NeoCSCP/platform/mac/mac_joystick.cpp",
+      "NeoCSCP/platform/mac/mac_core_osd.cpp",
+      "NeoCSCP/platform/mac/mac_step.cpp",
+      "NeoCSCP/platform/mac/mac_cp_base.cpp",
+      "NeoCSCP/platform/mac/mac_cp_common_ops.cpp",
+      "NeoCSCP/platform/mac/mac_cp_observe.cpp",
+      "NeoCSCP/platform/mac/mac_cp_control.cpp",
+      "NeoCSCP/platform/mac/mac_cp_media.cpp",
+      "NeoCSCP/platform/mac/mac_cp_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_raw_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_vblank.cpp",
+      "NeoCSCP/platform/mac/mac_events.cpp",
+      "NeoCSCP/platform/mac/mac_events_gui.cpp",
+      "NeoCSCP/platform/mac/mac_events_board.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "NeoCSCP/platform/mac/mac_menu_config.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_view.cpp",
+      "NeoCSCP/platform/mac/mac_media.cpp",
+      "NeoCSCP/platform/mac/mac_state.cpp",
+      "NeoCSCP/platform/mac/mac_shell.cpp"
+    ],
+    "frontend_excluded": {},
+    "objcxx_sources": [
+      "NeoCSCP/render/metal.mm",
+      "NeoCSCP/platform/mac/metal_present.mm",
+      "NeoCSCP/platform/mac/cg_present.mm",
+      "NeoCSCP/platform/mac/present_chain.mm",
+      "NeoCSCP/platform/mac/present_host_appkit.mm",
+      "NeoCSCP/platform/mac/mac_switch.mm",
+      "NeoCSCP/platform/mac/mac_events_appkit.mm",
+      "NeoCSCP/platform/mac/mac_menu_font.mm",
+      "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+      "NeoCSCP/platform/mac/mac_main.mm"
+    ],
+    "resource_script": "src/res/pc6001.rc"
+  },
+  "slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/slices/pc6001-x86_64",
+      "sha256": "335ed5bdf5b191de56dfa26be051281f004a4049b7cbe1fc0d766fd3c1c716cc"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/slices/pc6001-arm64",
+      "sha256": "2c6ca6aa9a4c378500aa8bb728fe6904c26674cc509fe4be76c7840212355da4"
+    }
+  ],
+  "fat_binary": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/bin/pc6001",
+    "sha256": "be734d40ca33b720c4cb01bfa05db35ee5f86556925ba9b2bffed6d706109e93",
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/bin/pc6001 are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ]
+  },
+  "bundle": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app",
+    "executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/MacOS/pc6001",
+    "executable_sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "app_executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/MacOS/pc6001-real",
+    "app_executable_sha256": "be734d40ca33b720c4cb01bfa05db35ee5f86556925ba9b2bffed6d706109e93",
+    "launcher_binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/bin/pc6001-launcher",
+    "info_plist_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/Info.plist",
+    "info_plist_sha256": "06244c2c16415639d879262913ed0a8b6bc2c7d3073b79a6fb7f6a0f6317641c",
+    "pkginfo_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/PkgInfo",
+    "icns_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/Resources/pc6001.icns",
+    "icns_sha256": "cb6de37fb1f0f469535a0d0e94f4c93f0bfa06ab3fb164b0e62cdfecb1887261",
+    "CFBundleExecutable": "pc6001",
+    "CFBundleIconFile": "pc6001",
+    "CFBundleIdentifier": "jp.neocscp.mac.pc6001",
+    "CFBundleDisplayName": "NEC PC-6001",
+    "CFBundleName": "NEC PC-6001",
+    "plutil_lint": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/Info.plist: OK"
+  },
+  "codesign": {
+    "bundle": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app",
+    "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+    "nested_signed": [
+      "pc6001-real"
+    ],
+    "verified": true,
+    "detail": "Executable=/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/MacOS/pc6001\nIdentifier=jp.neocscp.mac.pc6001\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=334 flags=0x0(none) hashes=4+3 location=embedded\nSignature size=1783\nAuthority=NeoCSCP Local Code Signing\nSigned Time=Dec 8, 2026 at 20:55:39\nInfo.plist entries=13\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=26\nInternal requirements count=1 size=100"
+  },
+  "verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/MacOS/pc6001-real",
+    "sha256": "68b09ca7d8b46ce409d7552f697c2f8b96ef504fa2affe10b3280f9e7c78cf4b",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/pc6001.app/Contents/MacOS/pc6001-real are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  },
+  "launcher_slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/slices/launcher-x86_64"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/slices/launcher-arm64"
+    }
+  ],
+  "launcher_verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/bin/pc6001-launcher",
+    "sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/pc6001/bin/pc6001-launcher are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  }
+}

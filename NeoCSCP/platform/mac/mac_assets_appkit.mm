@@ -221,3 +221,9 @@ MacAssetsCheck mac_assets_check(const std::string& home,
 }
 
 }  // namespace neo::mac
+
+// TEM-0382: the CMU-800 loader calls this only after trying the machine home.
+std::string neo_mac_cmu800_bundle_path(const char* name) {
+  auto path = neo::mac::mac_bundle_resource_path(std::string("cmu800/") + name);
+  return !path.empty() && path.front() == '/' ? path : std::string{};
+}

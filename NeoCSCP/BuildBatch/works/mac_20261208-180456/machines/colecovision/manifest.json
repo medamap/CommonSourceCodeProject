@@ -1,0 +1,256 @@
+{
+  "schema": "neocscp-mac-universal2/1",
+  "machine": "colecovision",
+  "plan": {
+    "machine": "colecovision",
+    "device_name": "COLECO ColecoVision",
+    "config_name": "colecovision",
+    "defines": [
+      "-D_COLECOVISION=1",
+      "-D_ftprintf=fprintf",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "bridge_defines": [
+      "-D_COLECOVISION=1",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "undefines": [
+      "-U_USE_AGAR",
+      "-U_USE_QT",
+      "-UUSE_SHARED_DLL",
+      "-U__ANDROID__",
+      "-U_WIN32"
+    ],
+    "core_sources": [
+      "src/common.cpp",
+      "src/debugger.cpp",
+      "src/emu.cpp",
+      "src/fifo.cpp",
+      "src/fileio.cpp",
+      "src/vm/colecovision/colecovision.cpp",
+      "src/vm/colecovision/keyboard.cpp",
+      "src/vm/colecovision/memory.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/z80.cpp"
+    ],
+    "vm_sources": [
+      "src/vm/colecovision/colecovision.cpp",
+      "src/vm/colecovision/keyboard.cpp",
+      "src/vm/colecovision/memory.cpp",
+      "src/vm/event.cpp",
+      "src/vm/io.cpp",
+      "src/vm/sn76489an.cpp",
+      "src/vm/tms9918a.cpp",
+      "src/vm/z80.cpp"
+    ],
+    "config": {
+      "mode": "generated",
+      "source": "NeoCSCP/src/wasm/colecovision/src/config.cpp",
+      "header": "NeoCSCP/src/wasm/colecovision/src/config.h",
+      "include_dir": "NeoCSCP/src/wasm/colecovision/src",
+      "prelude": null,
+      "generated_prelude": null,
+      "device_header": "NeoCSCP/src/wasm/colecovision/src/machine_devices.h",
+      "device_keys": [
+        "colecovision/colecovision",
+        "colecovision/keyboard",
+        "colecovision/memory",
+        "event",
+        "io",
+        "sn76489an",
+        "tms9918a",
+        "z80"
+      ]
+    },
+    "frontend_sources": [
+      "NeoCSCP/render/pixel.cpp",
+      "NeoCSCP/render/backend.cpp",
+      "NeoCSCP/render/direct.cpp",
+      "NeoCSCP/render/switch.cpp",
+      "NeoCSCP/src/media/media_catalog.cpp",
+      "NeoCSCP/src/media/media_manager.cpp",
+      "NeoCSCP/src/mailbox/mailbox_ops.cpp",
+      "NeoCSCP/src/semantic/semantic_decoder.cpp",
+      "NeoCSCP/gui/menu_view.cpp",
+      "NeoCSCP/gui/paint.cpp",
+      "NeoCSCP/gui/board_view.cpp",
+      "NeoCSCP/gui/board_input.cpp",
+      "NeoCSCP/gui/input.cpp",
+      "NeoCSCP/gui/layout.cpp",
+      "NeoCSCP/gui/icons_wallpaper.cpp",
+      "NeoCSCP/gui/media_picker.cpp",
+      "NeoCSCP/src/menu/menu_actions.cpp",
+      "NeoCSCP/src/input/input_router.cpp",
+      "NeoCSCP/src/input/legacy_key_bridge.cpp",
+      "NeoCSCP/platform/mac/osd_input.cpp",
+      "NeoCSCP/platform/mac/osd_sound.cpp",
+      "NeoCSCP/platform/mac/mac_layout.cpp",
+      "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
+      "NeoCSCP/platform/mac/osd_screen.cpp",
+      "NeoCSCP/platform/mac/software_surface.cpp",
+      "NeoCSCP/platform/mac/mac_config.cpp",
+      "NeoCSCP/platform/mac/mac_home.cpp",
+      "NeoCSCP/platform/mac/mac_locale_appkit.mm",
+      "NeoCSCP/platform/mac/mac_strings.cpp",
+      "NeoCSCP/platform/mac/mac_home_appkit.mm",
+      "NeoCSCP/platform/mac/mac_home_assets.cpp",
+      "NeoCSCP/platform/mac/mac_assets_appkit.mm",
+      "NeoCSCP/platform/mac/mac_vm.cpp",
+      "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+      "NeoCSCP/platform/mac/mac_joystick.cpp",
+      "NeoCSCP/platform/mac/mac_core_osd.cpp",
+      "NeoCSCP/platform/mac/mac_step.cpp",
+      "NeoCSCP/platform/mac/mac_cp_base.cpp",
+      "NeoCSCP/platform/mac/mac_cp_common_ops.cpp",
+      "NeoCSCP/platform/mac/mac_cp_observe.cpp",
+      "NeoCSCP/platform/mac/mac_cp_control.cpp",
+      "NeoCSCP/platform/mac/mac_cp_media.cpp",
+      "NeoCSCP/platform/mac/mac_cp_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_raw_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_vblank.cpp",
+      "NeoCSCP/platform/mac/mac_events.cpp",
+      "NeoCSCP/platform/mac/mac_events_gui.cpp",
+      "NeoCSCP/platform/mac/mac_events_board.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "NeoCSCP/platform/mac/mac_menu_config.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_view.cpp",
+      "NeoCSCP/platform/mac/mac_media.cpp",
+      "NeoCSCP/platform/mac/mac_state.cpp",
+      "NeoCSCP/platform/mac/mac_shell.cpp"
+    ],
+    "frontend_excluded": {},
+    "objcxx_sources": [
+      "NeoCSCP/render/metal.mm",
+      "NeoCSCP/platform/mac/metal_present.mm",
+      "NeoCSCP/platform/mac/cg_present.mm",
+      "NeoCSCP/platform/mac/present_chain.mm",
+      "NeoCSCP/platform/mac/present_host_appkit.mm",
+      "NeoCSCP/platform/mac/mac_switch.mm",
+      "NeoCSCP/platform/mac/mac_events_appkit.mm",
+      "NeoCSCP/platform/mac/mac_menu_font.mm",
+      "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+      "NeoCSCP/platform/mac/mac_main.mm"
+    ],
+    "resource_script": "src/res/colecovision.rc"
+  },
+  "slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/slices/colecovision-x86_64",
+      "sha256": "ccd1edd5fde564e99ec25e10d960d21a788f361f213bece5c44b2ece0430adc7"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/slices/colecovision-arm64",
+      "sha256": "371d4cdf0564ab79d6457cc363dc723df65dbb61befe0a7c65b806594bb76e0a"
+    }
+  ],
+  "fat_binary": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/bin/colecovision",
+    "sha256": "fe13c6928c0e1bdd47044d6e278baf66273bbcfabbe210a6280e522b911f343f",
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/bin/colecovision are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ]
+  },
+  "bundle": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app",
+    "executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/MacOS/colecovision",
+    "executable_sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "app_executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/MacOS/colecovision-real",
+    "app_executable_sha256": "fe13c6928c0e1bdd47044d6e278baf66273bbcfabbe210a6280e522b911f343f",
+    "launcher_binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/bin/colecovision-launcher",
+    "info_plist_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/Info.plist",
+    "info_plist_sha256": "69c7fa59b07ee3737a6cf18b66039ea8508fe415c94a6aace5de937f46a59a56",
+    "pkginfo_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/PkgInfo",
+    "icns_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/Resources/colecovision.icns",
+    "icns_sha256": "d571c8c50e71ba6b181c41498177655be40b9c0806cdda77e0fe5f2dc6833de3",
+    "CFBundleExecutable": "colecovision",
+    "CFBundleIconFile": "colecovision",
+    "CFBundleIdentifier": "jp.neocscp.mac.colecovision",
+    "CFBundleDisplayName": "COLECO ColecoVision",
+    "CFBundleName": "COLECO ColecoVision",
+    "plutil_lint": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/Info.plist: OK"
+  },
+  "codesign": {
+    "bundle": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app",
+    "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+    "nested_signed": [
+      "colecovision-real"
+    ],
+    "verified": true,
+    "detail": "Executable=/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/MacOS/colecovision\nIdentifier=jp.neocscp.mac.colecovision\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=340 flags=0x0(none) hashes=4+3 location=embedded\nSignature size=1783\nAuthority=NeoCSCP Local Code Signing\nSigned Time=Dec 8, 2026 at 19:38:48\nInfo.plist entries=13\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=26\nInternal requirements count=1 size=104"
+  },
+  "verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/MacOS/colecovision-real",
+    "sha256": "8cc21468d2d1393841867d868597e4c00966d35bd22bc9c1362ff0590eccae4f",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/colecovision.app/Contents/MacOS/colecovision-real are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  },
+  "launcher_slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/slices/launcher-x86_64"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/slices/launcher-arm64"
+    }
+  ],
+  "launcher_verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/bin/colecovision-launcher",
+    "sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-180456/machines/colecovision/bin/colecovision-launcher are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  }
+}

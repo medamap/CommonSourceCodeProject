@@ -97,7 +97,7 @@
   },
   "config_name": "\"mz800\"",
   "device_name": "\"SHARP MZ-800\"",
-  "generated_at": "2026-12-04T23:31:12",
+  "generated_at": "2026-12-10T12:43:17",
   "machine": "mz800",
   "output_sha256": {
     "src/config.cpp": "50dbb2f75e7cd634c6e7943aa9b24eeae03db350ed56b25ff953f3c7385528d5",
@@ -113,7 +113,7 @@
       "dropped_lines": 252,
       "kept_lines": 256
     },
-    "macro_count": 4841
+    "macro_count": 4844
   },
   "schema": "neocscp-machine-generation/1",
   "sources_of_truth": {

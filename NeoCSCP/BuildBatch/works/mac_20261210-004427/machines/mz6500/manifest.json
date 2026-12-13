@@ -1,0 +1,320 @@
+{
+  "schema": "neocscp-mac-universal2/1",
+  "machine": "mz6500",
+  "plan": {
+    "machine": "mz6500",
+    "device_name": "SHARP MZ-6500",
+    "config_name": "mz6500",
+    "defines": [
+      "-D_MZ6500=1",
+      "-D_ftprintf=fprintf",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "bridge_defines": [
+      "-D_MZ6500=1",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "undefines": [
+      "-U_USE_AGAR",
+      "-U_USE_QT",
+      "-UUSE_SHARED_DLL",
+      "-U__ANDROID__",
+      "-U_WIN32"
+    ],
+    "core_sources": [
+      "src/common.cpp",
+      "src/debugger.cpp",
+      "src/emu.cpp",
+      "src/fifo.cpp",
+      "src/fileio.cpp",
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ls393.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/mz1p17.cpp",
+      "src/vm/mz5500/display.cpp",
+      "src/vm/mz5500/keyboard.cpp",
+      "src/vm/mz5500/membus.cpp",
+      "src/vm/mz5500/mz5500.cpp",
+      "src/vm/mz5500/sysport.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/rp5c01.cpp",
+      "src/vm/upd7220.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80sio.cpp"
+    ],
+    "vm_sources": [
+      "src/vm/ay_3_891x.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmgen/fmgen.cpp",
+      "src/vm/fmgen/fmtimer.cpp",
+      "src/vm/fmgen/opna.cpp",
+      "src/vm/fmgen/psg.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8255.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/i86.cpp",
+      "src/vm/io.cpp",
+      "src/vm/ls393.cpp",
+      "src/vm/memory.cpp",
+      "src/vm/mz1p17.cpp",
+      "src/vm/mz5500/display.cpp",
+      "src/vm/mz5500/keyboard.cpp",
+      "src/vm/mz5500/membus.cpp",
+      "src/vm/mz5500/mz5500.cpp",
+      "src/vm/mz5500/sysport.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/not.cpp",
+      "src/vm/prnfile.cpp",
+      "src/vm/rp5c01.cpp",
+      "src/vm/upd7220.cpp",
+      "src/vm/upd765a.cpp",
+      "src/vm/z80ctc.cpp",
+      "src/vm/z80sio.cpp"
+    ],
+    "config": {
+      "mode": "generated",
+      "source": "NeoCSCP/src/wasm/mz6500/src/config.cpp",
+      "header": "NeoCSCP/src/wasm/mz6500/src/config.h",
+      "include_dir": "NeoCSCP/src/wasm/mz6500/src",
+      "prelude": null,
+      "generated_prelude": null,
+      "device_header": "NeoCSCP/src/wasm/mz6500/src/machine_devices.h",
+      "device_keys": [
+        "ay_3_891x",
+        "disk",
+        "event",
+        "fmgen/fmgen",
+        "fmgen/fmtimer",
+        "fmgen/opna",
+        "fmgen/psg",
+        "i386_dasm",
+        "i8237",
+        "i8255",
+        "i8259",
+        "i86",
+        "io",
+        "ls393",
+        "memory",
+        "mz1p17",
+        "mz5500/display",
+        "mz5500/keyboard",
+        "mz5500/membus",
+        "mz5500/mz5500",
+        "mz5500/sysport",
+        "noise",
+        "not",
+        "prnfile",
+        "rp5c01",
+        "upd7220",
+        "upd765a",
+        "z80ctc",
+        "z80sio"
+      ]
+    },
+    "frontend_sources": [
+      "NeoCSCP/render/pixel.cpp",
+      "NeoCSCP/render/backend.cpp",
+      "NeoCSCP/render/direct.cpp",
+      "NeoCSCP/render/switch.cpp",
+      "NeoCSCP/src/media/media_catalog.cpp",
+      "NeoCSCP/src/media/media_manager.cpp",
+      "NeoCSCP/src/mailbox/mailbox_ops.cpp",
+      "NeoCSCP/src/semantic/semantic_decoder.cpp",
+      "NeoCSCP/gui/menu_view.cpp",
+      "NeoCSCP/gui/paint.cpp",
+      "NeoCSCP/gui/board_view.cpp",
+      "NeoCSCP/gui/board_input.cpp",
+      "NeoCSCP/gui/input.cpp",
+      "NeoCSCP/gui/layout.cpp",
+      "NeoCSCP/gui/icons_wallpaper.cpp",
+      "NeoCSCP/gui/media_picker.cpp",
+      "NeoCSCP/src/menu/menu_actions.cpp",
+      "NeoCSCP/src/input/input_router.cpp",
+      "NeoCSCP/src/input/legacy_key_bridge.cpp",
+      "NeoCSCP/platform/mac/osd_input.cpp",
+      "NeoCSCP/platform/mac/osd_sound.cpp",
+      "NeoCSCP/platform/mac/mac_layout.cpp",
+      "NeoCSCP/platform/mac/mac_board_view.cpp",
+      "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
+      "NeoCSCP/platform/mac/osd_screen.cpp",
+      "NeoCSCP/platform/mac/software_surface.cpp",
+      "NeoCSCP/platform/mac/mac_config.cpp",
+      "NeoCSCP/platform/mac/mac_home.cpp",
+      "NeoCSCP/platform/mac/mac_locale_appkit.mm",
+      "NeoCSCP/platform/mac/mac_strings.cpp",
+      "NeoCSCP/platform/mac/mac_home_appkit.mm",
+      "NeoCSCP/platform/mac/mac_home_assets.cpp",
+      "NeoCSCP/platform/mac/mac_assets_appkit.mm",
+      "NeoCSCP/platform/mac/mac_vm.cpp",
+      "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+      "NeoCSCP/platform/mac/mac_joystick.cpp",
+      "NeoCSCP/platform/mac/mac_core_osd.cpp",
+      "NeoCSCP/platform/mac/mac_step.cpp",
+      "NeoCSCP/platform/mac/mac_cp_base.cpp",
+      "NeoCSCP/platform/mac/mac_cp_common_ops.cpp",
+      "NeoCSCP/platform/mac/mac_cp_observe.cpp",
+      "NeoCSCP/platform/mac/mac_cp_control.cpp",
+      "NeoCSCP/platform/mac/mac_cp_media.cpp",
+      "NeoCSCP/platform/mac/mac_cp_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_raw_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_vblank.cpp",
+      "NeoCSCP/platform/mac/mac_events.cpp",
+      "NeoCSCP/platform/mac/mac_events_gui.cpp",
+      "NeoCSCP/platform/mac/mac_events_board.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "NeoCSCP/platform/mac/mac_menu_config.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_view.cpp",
+      "NeoCSCP/platform/mac/mac_media.cpp",
+      "NeoCSCP/platform/mac/mac_state.cpp",
+      "NeoCSCP/platform/mac/mac_shell.cpp"
+    ],
+    "frontend_excluded": {},
+    "objcxx_sources": [
+      "NeoCSCP/render/metal.mm",
+      "NeoCSCP/platform/mac/metal_present.mm",
+      "NeoCSCP/platform/mac/cg_present.mm",
+      "NeoCSCP/platform/mac/present_chain.mm",
+      "NeoCSCP/platform/mac/present_host_appkit.mm",
+      "NeoCSCP/platform/mac/mac_switch.mm",
+      "NeoCSCP/platform/mac/mac_events_appkit.mm",
+      "NeoCSCP/platform/mac/mac_menu_font.mm",
+      "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+      "NeoCSCP/platform/mac/mac_main.mm"
+    ],
+    "resource_script": "src/res/mz6500.rc"
+  },
+  "slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/slices/mz6500-x86_64",
+      "sha256": "66bb54592a13e0af3ec894d4456a4f85f06e21b5d16326766b5c971fddfdfa78"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/slices/mz6500-arm64",
+      "sha256": "2ef1cbfaed23cb520da0f395d13fd51c4540564752158aca812a51167db06188"
+    }
+  ],
+  "fat_binary": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/bin/mz6500",
+    "sha256": "fbf9e40a1316f947b891bedf203ed27929f2230f262e8026750c4ea82827bc26",
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/bin/mz6500 are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ]
+  },
+  "bundle": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app",
+    "executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/MacOS/mz6500",
+    "executable_sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "app_executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/MacOS/mz6500-real",
+    "app_executable_sha256": "fbf9e40a1316f947b891bedf203ed27929f2230f262e8026750c4ea82827bc26",
+    "launcher_binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/bin/mz6500-launcher",
+    "info_plist_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/Info.plist",
+    "info_plist_sha256": "04e6a2ed297b516646745041142d322e53688401ef611d867980f90c23e57c16",
+    "pkginfo_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/PkgInfo",
+    "icns_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/Resources/mz6500.icns",
+    "icns_sha256": "e708e83ad2947360f6e014a33acfc4b62d1cc57199bfaeebcee9824a03117e5b",
+    "CFBundleExecutable": "mz6500",
+    "CFBundleIconFile": "mz6500",
+    "CFBundleIdentifier": "jp.neocscp.mac.mz6500",
+    "CFBundleDisplayName": "SHARP MZ-6500",
+    "CFBundleName": "SHARP MZ-6500",
+    "plutil_lint": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/Info.plist: OK"
+  },
+  "codesign": {
+    "bundle": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app",
+    "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+    "nested_signed": [
+      "mz6500-real"
+    ],
+    "verified": true,
+    "detail": "Executable=/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/MacOS/mz6500\nIdentifier=jp.neocscp.mac.mz6500\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=334 flags=0x0(none) hashes=4+3 location=embedded\nSignature size=1783\nAuthority=NeoCSCP Local Code Signing\nSigned Time=Dec 10, 2026 at 1:26:21\nInfo.plist entries=13\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=26\nInternal requirements count=1 size=100"
+  },
+  "verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/MacOS/mz6500-real",
+    "sha256": "d9738f26dc1bfd64ceed59bfcaa0bbc7e43c7f9210748c362999890e231b69f9",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/mz6500.app/Contents/MacOS/mz6500-real are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  },
+  "launcher_slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/slices/launcher-x86_64"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/slices/launcher-arm64"
+    }
+  ],
+  "launcher_verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/bin/mz6500-launcher",
+    "sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/mz6500/bin/mz6500-launcher are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  }
+}

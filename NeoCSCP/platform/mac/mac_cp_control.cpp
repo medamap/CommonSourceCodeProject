@@ -769,6 +769,45 @@ Status MacControlController::inject_mouse(std::int32_t dx, std::int32_t dy,
   return vm_control_->vm_set_mouse_input(dx, dy, buttons);
 }
 
+// TEM-0309: routes a physical host keyboard event through MacInput (M4
+// InputRouter / ProfileKeyMapper / LegacyKeyBridge / AggregateSink) and
+// drains the bridge into the VM.
+Status MacControlController::inject_host_key(const MacHostKeyEvent& event) {
+  if (input_ == nullptr || !input_->initialized()) {
+    return Status{Status::Unavailable, "MacInput layer is not initialized"};
+  }
+  MacKeyEvent key_event;
+  key_event.native_code = event.native_code;
+  key_event.phase = event.phase;
+  key_event.repeat = event.repeat;
+  key_event.modifiers = event.modifiers;
+  key_event.source_id = event.source_id;
+  const Status routed = input_->host_key(key_event);
+  if (!routed.ok()) return routed;
+  if (vm_sink_ != nullptr) vm_sink_->clear_error();
+  const Status drained = input_->update_input();
+  if (!drained.ok()) return drained;
+  if (vm_sink_ != nullptr && !vm_sink_->last_error().ok()) {
+    return vm_sink_->last_error();
+  }
+  return Status{};
+}
+
+Status MacControlController::release_host_keys() {
+  if (input_ == nullptr || !input_->initialized()) {
+    return Status{Status::Unavailable, "MacInput layer is not initialized"};
+  }
+  const Status lost = input_->key_lost_focus();
+  if (!lost.ok()) return lost;
+  if (vm_sink_ != nullptr) vm_sink_->clear_error();
+  const Status drained = input_->update_input();
+  if (!drained.ok()) return drained;
+  if (vm_sink_ != nullptr && !vm_sink_->last_error().ok()) {
+    return vm_sink_->last_error();
+  }
+  return Status{};
+}
+
 // TEM-0233: the mouse state of the core (the state the guest reads).
 Status MacControlController::mouse_state(MacVmMouseState* out) const {
   if (vm_control_ == nullptr) {

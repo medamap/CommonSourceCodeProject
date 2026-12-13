@@ -1,0 +1,316 @@
+{
+  "schema": "neocscp-mac-universal2/1",
+  "machine": "fmr60",
+  "plan": {
+    "machine": "fmr60",
+    "device_name": "FUJITSU FMR-60",
+    "config_name": "fmr60",
+    "defines": [
+      "-D_FMR60=1",
+      "-DHAS_I286=1",
+      "-D_ftprintf=fprintf",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "bridge_defines": [
+      "-D_FMR60=1",
+      "-DHAS_I286=1",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "undefines": [
+      "-U_USE_AGAR",
+      "-U_USE_QT",
+      "-UUSE_SHARED_DLL",
+      "-U__ANDROID__",
+      "-U_WIN32"
+    ],
+    "core_sources": [
+      "src/common.cpp",
+      "src/debugger.cpp",
+      "src/emu.cpp",
+      "src/fifo.cpp",
+      "src/fileio.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmr50/bios.cpp",
+      "src/vm/fmr50/cmos.cpp",
+      "src/vm/fmr50/floppy.cpp",
+      "src/vm/fmr50/fmr50.cpp",
+      "src/vm/fmr50/keyboard.cpp",
+      "src/vm/fmr50/memory.cpp",
+      "src/vm/fmr50/scsi.cpp",
+      "src/vm/fmr50/timer.cpp",
+      "src/vm/harddisk.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/hd63484.cpp",
+      "src/vm/i286.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/scsi_dev.cpp",
+      "src/vm/scsi_hdd.cpp",
+      "src/vm/scsi_host.cpp",
+      "src/vm/upd71071.cpp"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/fmr50/bios.cpp",
+      "src/vm/fmr50/cmos.cpp",
+      "src/vm/fmr50/floppy.cpp",
+      "src/vm/fmr50/fmr50.cpp",
+      "src/vm/fmr50/keyboard.cpp",
+      "src/vm/fmr50/memory.cpp",
+      "src/vm/fmr50/scsi.cpp",
+      "src/vm/fmr50/timer.cpp",
+      "src/vm/harddisk.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/hd63484.cpp",
+      "src/vm/i286.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8251.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/mb8877.cpp",
+      "src/vm/msm58321.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/scsi_dev.cpp",
+      "src/vm/scsi_hdd.cpp",
+      "src/vm/scsi_host.cpp",
+      "src/vm/upd71071.cpp"
+    ],
+    "config": {
+      "mode": "generated",
+      "source": "NeoCSCP/src/wasm/fmr60/src/config.cpp",
+      "header": "NeoCSCP/src/wasm/fmr60/src/config.h",
+      "include_dir": "NeoCSCP/src/wasm/fmr60/src",
+      "prelude": null,
+      "generated_prelude": null,
+      "device_header": "NeoCSCP/src/wasm/fmr60/src/machine_devices.h",
+      "device_keys": [
+        "disk",
+        "event",
+        "fmr50/bios",
+        "fmr50/cmos",
+        "fmr50/floppy",
+        "fmr50/fmr50",
+        "fmr50/keyboard",
+        "fmr50/memory",
+        "fmr50/scsi",
+        "fmr50/timer",
+        "harddisk",
+        "hd46505",
+        "hd63484",
+        "i286",
+        "i386_dasm",
+        "i8251",
+        "i8253",
+        "i8259",
+        "io",
+        "mb8877",
+        "msm58321",
+        "noise",
+        "pcm1bit",
+        "scsi_dev",
+        "scsi_hdd",
+        "scsi_host",
+        "upd71071"
+      ]
+    },
+    "frontend_sources": [
+      "NeoCSCP/render/pixel.cpp",
+      "NeoCSCP/render/backend.cpp",
+      "NeoCSCP/render/direct.cpp",
+      "NeoCSCP/render/switch.cpp",
+      "NeoCSCP/src/media/media_catalog.cpp",
+      "NeoCSCP/src/media/media_manager.cpp",
+      "NeoCSCP/src/mailbox/mailbox_ops.cpp",
+      "NeoCSCP/src/semantic/semantic_decoder.cpp",
+      "NeoCSCP/gui/menu_view.cpp",
+      "NeoCSCP/gui/paint.cpp",
+      "NeoCSCP/gui/board_view.cpp",
+      "NeoCSCP/gui/board_input.cpp",
+      "NeoCSCP/gui/input.cpp",
+      "NeoCSCP/gui/layout.cpp",
+      "NeoCSCP/gui/icons_wallpaper.cpp",
+      "NeoCSCP/gui/media_picker.cpp",
+      "NeoCSCP/src/menu/menu_actions.cpp",
+      "NeoCSCP/src/input/input_router.cpp",
+      "NeoCSCP/src/input/legacy_key_bridge.cpp",
+      "NeoCSCP/platform/mac/osd_input.cpp",
+      "NeoCSCP/platform/mac/osd_sound.cpp",
+      "NeoCSCP/platform/mac/mac_layout.cpp",
+      "NeoCSCP/platform/mac/mac_board_view.cpp",
+      "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
+      "NeoCSCP/platform/mac/osd_screen.cpp",
+      "NeoCSCP/platform/mac/software_surface.cpp",
+      "NeoCSCP/platform/mac/mac_config.cpp",
+      "NeoCSCP/platform/mac/mac_home.cpp",
+      "NeoCSCP/platform/mac/mac_locale_appkit.mm",
+      "NeoCSCP/platform/mac/mac_strings.cpp",
+      "NeoCSCP/platform/mac/mac_home_appkit.mm",
+      "NeoCSCP/platform/mac/mac_home_assets.cpp",
+      "NeoCSCP/platform/mac/mac_assets_appkit.mm",
+      "NeoCSCP/platform/mac/mac_vm.cpp",
+      "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+      "NeoCSCP/platform/mac/mac_joystick.cpp",
+      "NeoCSCP/platform/mac/mac_core_osd.cpp",
+      "NeoCSCP/platform/mac/mac_step.cpp",
+      "NeoCSCP/platform/mac/mac_cp_base.cpp",
+      "NeoCSCP/platform/mac/mac_cp_common_ops.cpp",
+      "NeoCSCP/platform/mac/mac_cp_observe.cpp",
+      "NeoCSCP/platform/mac/mac_cp_control.cpp",
+      "NeoCSCP/platform/mac/mac_cp_media.cpp",
+      "NeoCSCP/platform/mac/mac_cp_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_raw_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_vblank.cpp",
+      "NeoCSCP/platform/mac/mac_events.cpp",
+      "NeoCSCP/platform/mac/mac_events_gui.cpp",
+      "NeoCSCP/platform/mac/mac_events_board.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "NeoCSCP/platform/mac/mac_menu_config.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_view.cpp",
+      "NeoCSCP/platform/mac/mac_media.cpp",
+      "NeoCSCP/platform/mac/mac_state.cpp",
+      "NeoCSCP/platform/mac/mac_shell.cpp"
+    ],
+    "frontend_excluded": {},
+    "objcxx_sources": [
+      "NeoCSCP/render/metal.mm",
+      "NeoCSCP/platform/mac/metal_present.mm",
+      "NeoCSCP/platform/mac/cg_present.mm",
+      "NeoCSCP/platform/mac/present_chain.mm",
+      "NeoCSCP/platform/mac/present_host_appkit.mm",
+      "NeoCSCP/platform/mac/mac_switch.mm",
+      "NeoCSCP/platform/mac/mac_events_appkit.mm",
+      "NeoCSCP/platform/mac/mac_menu_font.mm",
+      "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+      "NeoCSCP/platform/mac/mac_main.mm"
+    ],
+    "resource_script": "src/res/fmr60.rc"
+  },
+  "slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/slices/fmr60-x86_64",
+      "sha256": "182c0a04f99b5f0b0d7f87331b60d2ae7b22179655a01ffe8a66ed47222b720f"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/slices/fmr60-arm64",
+      "sha256": "ab13311272c499efc08c2cc42fd43e491ed55ce2097f2e586bf9befded1de6b2"
+    }
+  ],
+  "fat_binary": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/bin/fmr60",
+    "sha256": "02154fe774eaaade0291ac0e95fb12a9de804693b4803ee5cad54faacc7eb1cc",
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/bin/fmr60 are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ]
+  },
+  "bundle": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app",
+    "executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/MacOS/fmr60",
+    "executable_sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "app_executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/MacOS/fmr60-real",
+    "app_executable_sha256": "02154fe774eaaade0291ac0e95fb12a9de804693b4803ee5cad54faacc7eb1cc",
+    "launcher_binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/bin/fmr60-launcher",
+    "info_plist_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/Info.plist",
+    "info_plist_sha256": "3020e268e83bcfd2e76da70813167cd03efb598ced5ada9c5d9eec2af394b9ba",
+    "pkginfo_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/PkgInfo",
+    "icns_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/Resources/fmr60.icns",
+    "icns_sha256": "74cb27460746fd9e0b6bb49cf495b43b7ec24f374634479cf2e497d3334c7d9c",
+    "CFBundleExecutable": "fmr60",
+    "CFBundleIconFile": "fmr60",
+    "CFBundleIdentifier": "jp.neocscp.mac.fmr60",
+    "CFBundleDisplayName": "FUJITSU FMR-60",
+    "CFBundleName": "FUJITSU FMR-60",
+    "plutil_lint": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/Info.plist: OK"
+  },
+  "codesign": {
+    "bundle": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app",
+    "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+    "nested_signed": [
+      "fmr60-real"
+    ],
+    "verified": true,
+    "detail": "Executable=/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/MacOS/fmr60\nIdentifier=jp.neocscp.mac.fmr60\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=333 flags=0x0(none) hashes=4+3 location=embedded\nSignature size=1783\nAuthority=NeoCSCP Local Code Signing\nSigned Time=Dec 10, 2026 at 1:11:53\nInfo.plist entries=13\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=26\nInternal requirements count=1 size=96"
+  },
+  "verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/MacOS/fmr60-real",
+    "sha256": "e92faee8e1cba96ae437e8909643e5c9aa84a34aff6f91bd25cffdb747c4eab2",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/fmr60.app/Contents/MacOS/fmr60-real are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  },
+  "launcher_slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/slices/launcher-x86_64"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/slices/launcher-arm64"
+    }
+  ],
+  "launcher_verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/bin/fmr60-launcher",
+    "sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/fmr60/bin/fmr60-launcher are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  }
+}

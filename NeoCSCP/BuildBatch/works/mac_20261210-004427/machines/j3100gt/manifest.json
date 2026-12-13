@@ -1,0 +1,296 @@
+{
+  "schema": "neocscp-mac-universal2/1",
+  "machine": "j3100gt",
+  "plan": {
+    "machine": "j3100gt",
+    "device_name": "TOSHIBA J-3100GT",
+    "config_name": "j3100gt",
+    "defines": [
+      "-D_J3100GT=1",
+      "-D_ftprintf=fprintf",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "bridge_defines": [
+      "-D_J3100GT=1",
+      "-DNEO_MAC_GENERATED_CONFIG=1"
+    ],
+    "undefines": [
+      "-U_USE_AGAR",
+      "-U_USE_QT",
+      "-UUSE_SHARED_DLL",
+      "-U__ANDROID__",
+      "-U_WIN32"
+    ],
+    "core_sources": [
+      "src/common.cpp",
+      "src/debugger.cpp",
+      "src/emu.cpp",
+      "src/fifo.cpp",
+      "src/fileio.cpp",
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd146818p.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i286.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/j3100/display.cpp",
+      "src/vm/j3100/dmareg.cpp",
+      "src/vm/j3100/floppy.cpp",
+      "src/vm/j3100/j3100.cpp",
+      "src/vm/j3100/keyboard.cpp",
+      "src/vm/j3100/memory.cpp",
+      "src/vm/j3100/sasi.cpp",
+      "src/vm/j3100/system.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/upd765a.cpp"
+    ],
+    "vm_sources": [
+      "src/vm/disk.cpp",
+      "src/vm/event.cpp",
+      "src/vm/hd146818p.cpp",
+      "src/vm/hd46505.cpp",
+      "src/vm/i286.cpp",
+      "src/vm/i386_dasm.cpp",
+      "src/vm/i8237.cpp",
+      "src/vm/i8253.cpp",
+      "src/vm/i8259.cpp",
+      "src/vm/io.cpp",
+      "src/vm/j3100/display.cpp",
+      "src/vm/j3100/dmareg.cpp",
+      "src/vm/j3100/floppy.cpp",
+      "src/vm/j3100/j3100.cpp",
+      "src/vm/j3100/keyboard.cpp",
+      "src/vm/j3100/memory.cpp",
+      "src/vm/j3100/sasi.cpp",
+      "src/vm/j3100/system.cpp",
+      "src/vm/noise.cpp",
+      "src/vm/pcm1bit.cpp",
+      "src/vm/upd765a.cpp"
+    ],
+    "config": {
+      "mode": "generated",
+      "source": "NeoCSCP/src/wasm/j3100gt/src/config.cpp",
+      "header": "NeoCSCP/src/wasm/j3100gt/src/config.h",
+      "include_dir": "NeoCSCP/src/wasm/j3100gt/src",
+      "prelude": null,
+      "generated_prelude": null,
+      "device_header": "NeoCSCP/src/wasm/j3100gt/src/machine_devices.h",
+      "device_keys": [
+        "disk",
+        "event",
+        "hd146818p",
+        "hd46505",
+        "i286",
+        "i386_dasm",
+        "i8237",
+        "i8253",
+        "i8259",
+        "io",
+        "j3100/display",
+        "j3100/dmareg",
+        "j3100/floppy",
+        "j3100/j3100",
+        "j3100/keyboard",
+        "j3100/memory",
+        "j3100/sasi",
+        "j3100/system",
+        "noise",
+        "pcm1bit",
+        "upd765a"
+      ]
+    },
+    "frontend_sources": [
+      "NeoCSCP/render/pixel.cpp",
+      "NeoCSCP/render/backend.cpp",
+      "NeoCSCP/render/direct.cpp",
+      "NeoCSCP/render/switch.cpp",
+      "NeoCSCP/src/media/media_catalog.cpp",
+      "NeoCSCP/src/media/media_manager.cpp",
+      "NeoCSCP/src/mailbox/mailbox_ops.cpp",
+      "NeoCSCP/src/semantic/semantic_decoder.cpp",
+      "NeoCSCP/gui/menu_view.cpp",
+      "NeoCSCP/gui/paint.cpp",
+      "NeoCSCP/gui/board_view.cpp",
+      "NeoCSCP/gui/board_input.cpp",
+      "NeoCSCP/gui/input.cpp",
+      "NeoCSCP/gui/layout.cpp",
+      "NeoCSCP/gui/icons_wallpaper.cpp",
+      "NeoCSCP/gui/media_picker.cpp",
+      "NeoCSCP/src/menu/menu_actions.cpp",
+      "NeoCSCP/src/input/input_router.cpp",
+      "NeoCSCP/src/input/legacy_key_bridge.cpp",
+      "NeoCSCP/platform/mac/osd_input.cpp",
+      "NeoCSCP/platform/mac/osd_sound.cpp",
+      "NeoCSCP/platform/mac/mac_layout.cpp",
+      "NeoCSCP/platform/mac/mac_board_view.cpp",
+      "NeoCSCP/platform/mac/mac_icons_wallpaper.cpp",
+      "NeoCSCP/platform/mac/osd_screen.cpp",
+      "NeoCSCP/platform/mac/software_surface.cpp",
+      "NeoCSCP/platform/mac/mac_config.cpp",
+      "NeoCSCP/platform/mac/mac_home.cpp",
+      "NeoCSCP/platform/mac/mac_locale_appkit.mm",
+      "NeoCSCP/platform/mac/mac_strings.cpp",
+      "NeoCSCP/platform/mac/mac_home_appkit.mm",
+      "NeoCSCP/platform/mac/mac_home_assets.cpp",
+      "NeoCSCP/platform/mac/mac_assets_appkit.mm",
+      "NeoCSCP/platform/mac/mac_vm.cpp",
+      "NeoCSCP/platform/mac/mac_vm_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_vm_x1.cpp",
+      "NeoCSCP/platform/mac/mac_joystick.cpp",
+      "NeoCSCP/platform/mac/mac_core_osd.cpp",
+      "NeoCSCP/platform/mac/mac_step.cpp",
+      "NeoCSCP/platform/mac/mac_cp_base.cpp",
+      "NeoCSCP/platform/mac/mac_cp_common_ops.cpp",
+      "NeoCSCP/platform/mac/mac_cp_observe.cpp",
+      "NeoCSCP/platform/mac/mac_cp_control.cpp",
+      "NeoCSCP/platform/mac/mac_cp_media.cpp",
+      "NeoCSCP/platform/mac/mac_cp_device_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_raw_catalog.cpp",
+      "NeoCSCP/platform/mac/mac_cp_vblank.cpp",
+      "NeoCSCP/platform/mac/mac_events.cpp",
+      "NeoCSCP/platform/mac/mac_events_gui.cpp",
+      "NeoCSCP/platform/mac/mac_events_board.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+      "NeoCSCP/platform/mac/mac_menu_config.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions.cpp",
+      "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+      "NeoCSCP/platform/mac/mac_menu_view.cpp",
+      "NeoCSCP/platform/mac/mac_media.cpp",
+      "NeoCSCP/platform/mac/mac_state.cpp",
+      "NeoCSCP/platform/mac/mac_shell.cpp"
+    ],
+    "frontend_excluded": {},
+    "objcxx_sources": [
+      "NeoCSCP/render/metal.mm",
+      "NeoCSCP/platform/mac/metal_present.mm",
+      "NeoCSCP/platform/mac/cg_present.mm",
+      "NeoCSCP/platform/mac/present_chain.mm",
+      "NeoCSCP/platform/mac/present_host_appkit.mm",
+      "NeoCSCP/platform/mac/mac_switch.mm",
+      "NeoCSCP/platform/mac/mac_events_appkit.mm",
+      "NeoCSCP/platform/mac/mac_menu_font.mm",
+      "NeoCSCP/platform/mac/osd_sound_coreaudio.mm",
+      "NeoCSCP/platform/mac/mac_main.mm"
+    ],
+    "resource_script": "src/res/j3100.rc"
+  },
+  "slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/slices/j3100gt-x86_64",
+      "sha256": "91926488850174db2f6552a5de80b8e5b4c606ed5bbe70b0ce8456acf9d9b5fe"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/slices/j3100gt-arm64",
+      "sha256": "9e5e2972d74712d616f238ed1f96b71195b54ebe7d8b1fdce1cfd50897fffb07"
+    }
+  ],
+  "fat_binary": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/bin/j3100gt",
+    "sha256": "aed089d13fffe3a587c10f5752c2770502d66a3f12b4e9fca90c9447a12cf2c6",
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/bin/j3100gt are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ]
+  },
+  "bundle": {
+    "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app",
+    "executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/MacOS/j3100gt",
+    "executable_sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "app_executable_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/MacOS/j3100gt-real",
+    "app_executable_sha256": "aed089d13fffe3a587c10f5752c2770502d66a3f12b4e9fca90c9447a12cf2c6",
+    "launcher_binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/bin/j3100gt-launcher",
+    "info_plist_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/Info.plist",
+    "info_plist_sha256": "6d8739fef1e3505460762e040c00beb68defe59ceaefc9289ec3b07fccb8599a",
+    "pkginfo_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/PkgInfo",
+    "icns_path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/Resources/j3100.icns",
+    "icns_sha256": "bceb204142a33bdc56a7fef459991bd7fbf9556fb387d7445f61801b0858a71a",
+    "CFBundleExecutable": "j3100gt",
+    "CFBundleIconFile": "j3100",
+    "CFBundleIdentifier": "jp.neocscp.mac.j3100gt",
+    "CFBundleDisplayName": "TOSHIBA J-3100GT",
+    "CFBundleName": "TOSHIBA J-3100GT",
+    "plutil_lint": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/Info.plist: OK"
+  },
+  "codesign": {
+    "bundle": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app",
+    "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+    "nested_signed": [
+      "j3100gt-real"
+    ],
+    "verified": true,
+    "detail": "Executable=/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/MacOS/j3100gt\nIdentifier=jp.neocscp.mac.j3100gt\nFormat=app bundle with Mach-O universal (x86_64 arm64)\nCodeDirectory v=20400 size=335 flags=0x0(none) hashes=4+3 location=embedded\nSignature size=1783\nAuthority=NeoCSCP Local Code Signing\nSigned Time=Dec 10, 2026 at 1:17:58\nInfo.plist entries=13\nTeamIdentifier=not set\nSealed Resources version=2 rules=13 files=26\nInternal requirements count=1 size=100"
+  },
+  "verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/MacOS/j3100gt-real",
+    "sha256": "ab3d07b3f12e35211bf6a990bdc55e35dc8551cbd3f426f445956a6318ae7ef8",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/j3100gt.app/Contents/MacOS/j3100gt-real are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  },
+  "launcher_slices": [
+    {
+      "arch": "x86_64",
+      "min_macos": "10.15",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/slices/launcher-x86_64"
+    },
+    {
+      "arch": "arm64",
+      "min_macos": "11.0",
+      "path": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/slices/launcher-arm64"
+    }
+  ],
+  "launcher_verification": {
+    "binary": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/bin/j3100gt-launcher",
+    "sha256": "90dc2906dc290227c9855c44b211a336ddc82b0595a9e6aaabf4ecd76d6645af",
+    "fat": true,
+    "lipo_info": "Architectures in the fat file: /Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-004427/machines/j3100gt/bin/j3100gt-launcher are: x86_64 arm64",
+    "architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "slices": {
+      "x86_64": {
+        "expected_min_macos": "10.15",
+        "observed_min_macos": "10.15",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      },
+      "arm64": {
+        "expected_min_macos": "11.0",
+        "observed_min_macos": "11.0",
+        "load_command": "LC_BUILD_VERSION",
+        "sdk": "26.4"
+      }
+    },
+    "verified": true
+  }
+}

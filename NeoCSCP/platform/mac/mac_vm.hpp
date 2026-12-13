@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "mac_switch.hpp"
 #include "osd_screen.hpp"
 #include "osd_sound.hpp"
@@ -7,6 +9,7 @@
 #include "neo/render.hpp"
 #include "neo/semantic.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -37,6 +40,7 @@ struct MacSystemIconFeatures {
   // The original uses bit 0 for the MZ-80K / MZ-1200 / MZ-700 and bit 3 for
   // the PCG-8100 of the PC-8801 (src/Android/android_main.cpp, switchPCG).
   int pcg_dipswitch_bit = -1;
+  std::size_t joystick_ports = 0;
 };
 
 // The mode of the joystick system icon (TEM-0255).
@@ -80,6 +84,20 @@ class IMacVm : public IMacFrameProvider, public IVmFrameSource {
   // The backend reports the definitions the core was compiled with, so the
   // shell derives the icon set from the machine itself and not from a name.
   virtual MacSystemIconFeatures system_icon_features() const { return {}; }
+
+  // TEM-0308: build-time one-board microcomputer capabilities derived from
+  // ONE_BOARD_MICRO_COMPUTER / CONFIG_NAME / MAX_DRAW_RANGES in the core.
+  virtual bool is_one_board_computer() const { return false; }
+  virtual std::string board_variant_name() const { return {}; }
+  // Active number of vm_ranges[] drawn by the core (< 0 means all enabled
+  // vm-screen-buffer layers in the BoardDocument are active).
+  virtual int board_active_draw_ranges() const { return -1; }
+  // Completed board click, matching Windows BN_CLICKED -> EMU::press_button.
+  // The index is the resource/table index; no virtual key profile is invented.
+  virtual Status press_board_button(int index) {
+    (void)index;
+    return {Status::Unsupported, "VM has no board buttons"};
+  }
 };
 
 // Optional state save/load capability of a Mac VM backend (TEM-0093).
@@ -132,6 +150,9 @@ class IMacVmConfig {
 
   // Saves core `config` to `{machine}.ini` through generated `save_config()`.
   virtual Status save_core_config(const std::string& path) const = 0;
+
+  // Number of choices the compiled core exposes for a Device radio field.
+  virtual int device_menu_radio_limit(const std::string&) const { return 0; }
 
   // Reads or writes an integer/boolean field of core `config_t` by canonical name.
   virtual bool read_core_config_int(const std::string& field,
@@ -319,6 +340,10 @@ class IMacVmControl {
   //
   // The backend refuses the input when the mode of the joystick system icon
   // does not permit the pad input to reach the emulator.
+  // Physical input is independent of the TEM-0233 logical mailbox source.
+  virtual void vm_set_physical_pads(const std::array<std::uint32_t,4>&) {}
+  virtual std::uint32_t vm_effective_pad(int) const { return 0; }
+  virtual std::uint32_t vm_guest_core_pad(int) const { return 0; }
   virtual Status vm_set_joystick_input(int device, std::uint32_t status) {
     (void)device;
     (void)status;
@@ -569,6 +594,11 @@ class IMacVmMedia {
 // Backends that wrap the core EMU (such as MacX1Vm) implement this interface
 // alongside IMacVm so MacShell can wire MacSound + CoreAudioDevice to the live
 // core VM audio path without coupling shell translation units to core headers.
+struct MacSoundDeviceVolume {
+  int left_db = 0;
+  int right_db = 0;
+};
+
 class IMacVmSound {
  public:
   virtual ~IMacVmSound() = default;
@@ -579,6 +609,14 @@ class IMacVmSound {
   // Core audio sample rate in Hz (e.g. 48000) and chunk size in stereo frames.
   virtual std::uint32_t sound_sample_rate() const = 0;
   virtual std::uint32_t sound_chunk_frames() const = 0;
+
+  // Mixer channels in core/INI order. Call these on the VM owner thread.
+  virtual std::vector<std::string> sound_device_names() const = 0;
+  virtual Result<MacSoundDeviceVolume> sound_device_volume(std::size_t device) const = 0;
+  // Updates in-memory core config and applies the pair to the emulated device.
+  // Persist through IMacVmConfig::save_core_config, like other core settings.
+  virtual Status set_sound_device_volume(std::size_t device,
+                                         MacSoundDeviceVolume volume) = 0;
 
   // Connects or detaches the shell's MacSound sink from the core OSD sound
   // callbacks (OSD::update_sound). Pass nullptr before destroying the sink.

@@ -78,6 +78,52 @@ Result<ByteBuffer> canonicalize_vm_frame_rgba8(const FrameLease& lease) {
   return {ok(), std::move(out)};
 }
 
+// Apply Android Host effects to the VM texture only, before UI composition.
+// Coordinates are in source pixels so the mask stays fixed when resizing.
+void apply_host_filter(ByteBuffer& rgba, std::size_t width, std::size_t height,
+                       const std::string& effect, int superimpose) {
+  const bool blur = effect == "blur";
+  const bool rgb = effect == "rgb";
+  const bool green = effect == "green";
+  if (!blur && !rgb && !green && !superimpose) return;
+  const ByteBuffer source = blur ? rgba : ByteBuffer{};
+  const std::size_t stride = width * 4;
+  for (std::size_t y = 0; y < height; ++y) {
+    for (std::size_t x = 0; x < width; ++x) {
+      const auto i = y * stride + x * 4;
+      auto* pixel = rgba.data() + i;
+      if (blur) {
+        // Clamp the 3x3 box kernel at all edges, including one-pixel axes.
+        const auto left = x ? i - 4 : i;
+        const auto right = x + 1 < width ? i + 4 : i;
+        for (int c = 0; c < 3; ++c) {
+          int sum = 0;
+          for (auto j : {left + c, i + c, right + c}) {
+            sum += source[y ? j - stride : j] + source[j] +
+                   source[y + 1 < height ? j + stride : j];
+          }
+          pixel[c] = (sum + 4) / 9;
+        }
+      }
+      // Android keys near-black to transparent or half-transparent.
+      if (superimpose && pixel[0] <= 12 && pixel[1] <= 12 && pixel[2] <= 12) {
+        pixel[3] = superimpose == 1 ? 0 : 128;
+      }
+      const int channel = (x + y) % 3;
+      if (rgb) {
+        for (int c = 0; c < 3; ++c) {
+          pixel[c] = c == channel ? std::min(255, pixel[c] * 3) : pixel[c] / 2;
+        }
+      } else if (green) {
+        constexpr int gain[] = {7, 12, 8};
+        const int gray = 299 * pixel[0] + 587 * pixel[1] + 114 * pixel[2];
+        pixel[0] = pixel[2] = 0;
+        pixel[1] = std::min(255, (gray * gain[channel] + 5000) / 10000);
+      }
+    }
+  }
+}
+
 } // namespace
 
 MacScreen::~MacScreen() { release(); }
@@ -310,128 +356,21 @@ Status MacScreen::adopt_source_geometry(const ScreenGeometry& source) {
 }
 
 Status MacScreen::compute_draw_size(std::uint32_t* width, std::uint32_t* height) const {
-  // When borrowed_metrics is active (switched render chain), the surface size
-  // is owned by the host window/chain; stretch mode is applied to the VM quad
-  // destination rect inside the surface rather than resizing the surface.
-  if (config_.mode == WindowMode::Window || config_.borrowed_metrics.has_value()) {
-    *width = config_.host_window_width;
-    *height = config_.host_window_height;
-  } else {
-    const std::uint32_t tmp_width = geometry_.window_width;
-    const std::uint32_t tmp_height = geometry_.window_height;
-    const std::uint32_t tmp_width_aspect = geometry_.window_width_aspect;
-    const std::uint32_t tmp_height_aspect = geometry_.window_height_aspect;
-    if (tmp_width == 0 || tmp_height == 0)
-      return status(Status::InvalidArgument, "the window size is zero");
-    switch (config_.fullscreen_stretch) {
-      case FullscreenStretch::DotByDot: {
-        const std::uint32_t pow_x = config_.host_window_width / tmp_width;
-        const std::uint32_t pow_y = config_.host_window_height / tmp_height;
-        std::uint32_t pow = 1;
-        if (pow_y >= pow_x && pow_x > 1) pow = pow_x;
-        else if (pow_x >= pow_y && pow_y > 1) pow = pow_y;
-        *width = tmp_width * pow;
-        *height = tmp_height * pow;
-        break;
-      }
-      case FullscreenStretch::Stretch: {
-        *width = (config_.host_window_height * tmp_width) / tmp_height;
-        *height = config_.host_window_height;
-        if (*width > config_.host_window_width) {
-          *width = config_.host_window_width;
-          *height = (config_.host_window_width * tmp_height) / tmp_width;
-        }
-        break;
-      }
-      case FullscreenStretch::StretchAspect: {
-        *width = (config_.host_window_height * tmp_width_aspect) / tmp_height_aspect;
-        *height = config_.host_window_height;
-        if (*width > config_.host_window_width) {
-          *width = config_.host_window_width;
-          *height = (config_.host_window_width * tmp_height_aspect) / tmp_width_aspect;
-        }
-        break;
-      }
-      case FullscreenStretch::Fill: {
-        *width = config_.host_window_width;
-        *height = config_.host_window_height;
-        break;
-      }
-    }
-  }
+  // Stretch applies only inside the reserved emulator view, never to the
+  // host surface (including fullscreen and borrowed presentation chains).
+  *width = config_.host_window_width;
+  *height = config_.host_window_height;
   if (*width == 0 || *height == 0) return status(Status::InvalidArgument, "the presented size is zero");
   return ok();
 }
 
-Rect compute_stretched_vm_rect(const Rect& available,
-                               std::uint32_t window_w, std::uint32_t window_h,
-                               std::uint32_t aspect_w, std::uint32_t aspect_h,
-                               FullscreenStretch mode) {
-  if (available.width <= 0 || available.height <= 0) return available;
-  const std::uint32_t avail_w = static_cast<std::uint32_t>(available.width);
-  const std::uint32_t avail_h = static_cast<std::uint32_t>(available.height);
-  if (window_w == 0 || window_h == 0) return available;
-  if (aspect_w == 0) aspect_w = window_w;
-  if (aspect_h == 0) aspect_h = window_h;
-
-  std::uint32_t out_w = avail_w;
-  std::uint32_t out_h = avail_h;
-  switch (mode) {
-    case FullscreenStretch::DotByDot: {
-      const std::uint32_t pow_x = avail_w / window_w;
-      const std::uint32_t pow_y = avail_h / window_h;
-      if (pow_x >= 1 && pow_y >= 1) {
-        const std::uint32_t pow = (pow_x < pow_y) ? pow_x : pow_y;
-        out_w = window_w * pow;
-        out_h = window_h * pow;
-      } else {
-        // Available area is smaller than 1x: fall back to aspect-preserving fit.
-        out_w = (avail_h * window_w) / window_h;
-        out_h = avail_h;
-        if (out_w > avail_w) {
-          out_w = avail_w;
-          out_h = (avail_w * window_h) / window_w;
-        }
-      }
-      break;
-    }
-    case FullscreenStretch::Stretch: {
-      out_w = (avail_h * window_w) / window_h;
-      out_h = avail_h;
-      if (out_w > avail_w) {
-        out_w = avail_w;
-        out_h = (avail_w * window_h) / window_w;
-      }
-      break;
-    }
-    case FullscreenStretch::StretchAspect: {
-      out_w = (avail_h * aspect_w) / aspect_h;
-      out_h = avail_h;
-      if (out_w > avail_w) {
-        out_w = avail_w;
-        out_h = (avail_w * aspect_h) / aspect_w;
-      }
-      break;
-    }
-    case FullscreenStretch::Fill: {
-      out_w = avail_w;
-      out_h = avail_h;
-      break;
-    }
-  }
-  if (out_w == 0) out_w = 1;
-  if (out_h == 0) out_h = 1;
-  const std::int32_t dx = static_cast<std::int32_t>((avail_w - out_w) / 2u);
-  const std::int32_t dy = static_cast<std::int32_t>((avail_h - out_h) / 2u);
-  return Rect{available.x + dx, available.y + dy,
-              static_cast<std::int32_t>(out_w),
-              static_cast<std::int32_t>(out_h)};
-}
 
 Status MacScreen::refresh_backend_capabilities() {
   if (config_.backend == nullptr) return status(Status::NoSurface, "no backend is configured");
   const ProbeResult probed = config_.backend->probe(metrics_);
   backend_capabilities_ = probed.capabilities;
+  // Host effects run on the CPU. The Mac chain has no effect shaders.
+  backend_capabilities_.shader_effects = false;
   const auto negotiated = negotiate_mac_filters(config_.filter_settings, backend_capabilities_);
   if (!negotiated.status.ok()) return negotiated.status;
   if (negotiated.value.has_value()) {
@@ -510,7 +449,8 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
   // Color-vision application point for the VM framebuffer.
   ByteBuffer transformed_rgba;
   ImageView vm_upload_view{};
-  if (cv_mode == MacColorVisionMode::C) {
+  const auto& effect = effective_filters_.effective.effect;
+  if (cv_mode == MacColorVisionMode::C && effect == "normal" && !config_.superimpose) {
     vm_upload_view = ImageView{lease.format, lease.width, lease.height, lease.stride_bytes,
                                Bytes{lease.storage->data(), lease.storage->size()}};
   } else {
@@ -519,6 +459,7 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
       return canonical.status;
     }
     transformed_rgba = std::move(*canonical.value);
+    apply_host_filter(transformed_rgba, lease.width, lease.height, effect, config_.superimpose);
     const Status applied = apply_color_vision_rgba8(
         transformed_rgba.data(), lease.width, lease.height, lease.width * 4u, cv_mode);
     if (!applied.ok()) return applied;
@@ -561,22 +502,10 @@ Status MacScreen::draw_screen_with_layout(const FrameLease& lease,
     // z=1: VM screen quad at TEM-0033 vm_screen_rect with negotiated Nearest/Bilinear sampling.
     DrawCommand vm_cmd;
     vm_cmd.kind = DrawKind::Image;
-    if (config_.fullscreen_stretch == FullscreenStretch::Stretch) {
-      vm_cmd.destination = layout->vm_screen_rect;
-    } else {
-      const Rect available{
-          layout->safe_rect_px.x,
-          layout->safe_rect_px.y + static_cast<std::int32_t>(layout->top_offset_system),
-          layout->safe_rect_px.width,
-          std::max<std::int32_t>(
-              1, layout->safe_rect_px.height -
-                     static_cast<std::int32_t>(layout->top_offset_system) -
-                     static_cast<std::int32_t>(layout->bottom_offset_system))};
-      vm_cmd.destination = compute_stretched_vm_rect(
-          available, geometry_.window_width, geometry_.window_height,
-          geometry_.window_width_aspect, geometry_.window_height_aspect,
-          config_.fullscreen_stretch);
-    }
+    vm_cmd.destination = compute_stretched_vm_rect(
+        layout->screen_area_rect, geometry_.window_width, geometry_.window_height,
+        geometry_.window_width_aspect, geometry_.window_height_aspect,
+        config_.fullscreen_stretch);
     last_vm_screen_rect_ = vm_cmd.destination;
     vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(lease.width),
                          static_cast<std::int32_t>(lease.height)};
@@ -832,11 +761,8 @@ Status MacScreen::adopt_render_path(IRenderBackend* backend, ISurfacePort* surfa
   config_.backend = backend;
   config_.surface = surface;
   config_.borrowed_metrics = metrics;
-  if (config_.mode == WindowMode::Window ||
-      config_.fullscreen_stretch == FullscreenStretch::Fill) {
-    config_.host_window_width = metrics.width_px;
-    config_.host_window_height = metrics.height_px;
-  }
+  config_.host_window_width = metrics.width_px;
+  config_.host_window_height = metrics.height_px;
   metrics_ = metrics;
   generation_ = metrics.generation;
   backend_open_ = true;
@@ -855,6 +781,11 @@ Result<TextureKey> MacScreen::upload_texture(const ImageView& image) {
     return Result<TextureKey>{status(Status::NoSurface, "no backend is open"), std::nullopt};
   }
   return config_.backend->upload(image);
+}
+
+void MacScreen::release_gui_texture(TextureKey key) {
+  if (backend_open_ && config_.backend != nullptr && key.slot != 0)
+    (void)config_.backend->release_texture(key);
 }
 
 void MacScreen::detach_render_path(const IRenderBackend* backend) {

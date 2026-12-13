@@ -50,7 +50,7 @@ void HD6844::initialize()
 	}
 	__USE_CHAINING = true;
 	__USE_MULTIPLE_CHAINING = true;
-#ifdef _MSC_VER
+#if defined(_MSC_VER) || defined(__ANDROID__) || !defined(_USE_QT)
 	#if defined(_FM77AV40)
 		__FM77AV40 = true;
 	#else
@@ -61,17 +61,6 @@ void HD6844::initialize()
 	#else
 		__FM77AV40EX = false;
 	#endif
-#elif defined(__ANDROID__)
-#if defined(_FM77AV40)
-    __FM77AV40 = true;
-#else
-    __FM77AV40 = false;
-#endif
-#if defined(_FM77AV40EX) || defined(_FM77AV40SX)
-    __FM77AV40EX = true;
-#else
-    __FM77AV40EX = false;
-#endif
 #else
 	__FM77AV40 = osd->check_feature(_T("_FM77AV40"));	
 	__FM77AV40EX = osd->check_feature(_T("_FM77AV40EX"));	

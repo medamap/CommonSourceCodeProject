@@ -24,17 +24,6 @@ struct ScreenGeometry {
 // window, Fullscreen fills the host surface.
 enum class WindowMode { Window, Fullscreen };
 
-// Fullscreen placement of the frame. The values are the ones of the core's
-// config.fullscreen_stretch_type.
-enum class FullscreenStretch { DotByDot = 0, Stretch = 1, StretchAspect = 2, Fill = 3 };
-
-// Computes the VM destination rectangle inside `available` according to `mode`
-// (TEM-0195), using the same 4-mode geometry rules as compute_draw_size().
-Rect compute_stretched_vm_rect(const Rect& available,
-                               std::uint32_t window_w, std::uint32_t window_h,
-                               std::uint32_t aspect_w, std::uint32_t aspect_h,
-                               FullscreenStretch mode);
-
 // The emulator core framebuffer as seen by the Mac screen layer.
 //
 // The Mac layer never reads core memory directly and never depends on the
@@ -95,7 +84,7 @@ struct ScreenConfig {
   // Required. The surface the backend presents to.
   ISurfacePort* surface = nullptr;
   WindowMode mode = WindowMode::Window;
-  FullscreenStretch fullscreen_stretch = FullscreenStretch::DotByDot;
+  FullscreenStretch fullscreen_stretch = FullscreenStretch::Stretch;
   // Host surface size in pixels. Used as the presented size in window mode.
   std::uint32_t host_window_width = 0, host_window_height = 0;
   Orientation orientation = Orientation::LandscapeLeft;
@@ -124,6 +113,7 @@ struct ScreenConfig {
   // Requested presentation filters (Nearest/Bilinear sampling, effect,
   // color-vision mode C/P/PA/D/DA, and ui_color_vision flag).
   FilterSettings filter_settings{};
+  int superimpose = 0;  // Near-black alpha key: off, transparent, half.
   // Number of file and system icons to lay out in the icon bands (§6).
   std::uint32_t file_icon_count = 0;
   std::uint32_t system_icon_count = kDefaultSystemIconCount;
@@ -142,9 +132,8 @@ struct ScreenConfig {
 // the surface at the size the frame is presented at, hands the frame over as a
 // FrameLease, and presents it.
 //
-// Presentation size rules are the ones of src/win32/osd_screen.cpp. The CRT
-// filter and the rotation are not implemented here: filters belong to the
-// render abstraction (FilterSettings) and rotation to the layout (Orientation).
+// Presentation size rules are the ones of src/win32/osd_screen.cpp. Host effects
+// are applied before upload. Rotation belongs to the layout (Orientation).
 class MacScreen {
  public:
   MacScreen() = default;
@@ -175,6 +164,10 @@ class MacScreen {
   // or icon counts at runtime.
   Status set_layout_policy(const LayoutPolicy& policy);
   Status set_surface_policy(const MacSurfacePolicy& policy);
+  void set_superimpose(int mode) {
+    config_.superimpose = mode;
+    dirty_ = true;
+  }
   Status set_filter_settings(const FilterSettings& settings);
   void set_progress(bool visible, std::uint32_t percent);
   void set_icon_counts(std::uint32_t file_count, std::uint32_t system_count);
@@ -261,6 +254,7 @@ class MacScreen {
   // texture is bound to the generation of the backend: a texture of an older
   // generation is stale and has to be uploaded again.
   Result<TextureKey> upload_texture(const ImageView& image);
+  void release_gui_texture(TextureKey key);
 
   // Number of frames presented so far.
   std::uint64_t presented_frames() const { return presented_frames_; }

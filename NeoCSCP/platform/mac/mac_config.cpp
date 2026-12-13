@@ -106,7 +106,8 @@ bool normalize_mac_ui_locale(const std::string& raw, std::string* canonical_out)
     if (canonical_out != nullptr) *canonical_out = "system";
     return true;
   }
-  if (lower == "ja" || lower == "en") {
+  if (lower == "ja" || lower == "en" || lower == "zh" || lower == "ko" ||
+      lower == "fr" || lower == "es") {
     if (canonical_out != nullptr) *canonical_out = lower;
     return true;
   }
@@ -132,9 +133,11 @@ bool normalize_mac_stretch_mode(const std::string& raw, std::string* canonical_o
   for (const char c : raw) {
     lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
   }
-  if (lower == "dot_by_dot" || lower == "stretch" ||
-      lower == "stretch_aspect" || lower == "fill") {
-    if (canonical_out != nullptr) *canonical_out = lower;
+  // Old "stretch" meant native aspect-fit, never full-area stretch.
+  if (lower == "stretch" || lower == "stretch_aspect") lower = "aspect_stretch";
+  if (lower == "fill") lower = "stretch_full";
+  if (lower == "dot_by_dot" || lower == "aspect_stretch" || lower == "stretch_full") {
+    if (canonical_out) *canonical_out = lower;
     return true;
   }
   return false;
@@ -254,10 +257,16 @@ Status parse_shell_config(std::istream& file, MacShellConfig* config,
         if (error != nullptr) *error = "menu_enabled is not a boolean: " + value;
         return {Status::InvalidArgument, "menu_enabled is not a boolean"};
       }
+    } else if (key == "host_pad_assignments") {
+      config->host_pad_assignments = value;
     } else if (key == "menu_font_path") {
       config->menu_font_path = value;
     } else if (key == "menu_locale") {
-      config->menu_locale = value;
+      std::string canonical;
+      // menu_locale historically tolerated unknown values. Keep accepting
+      // those INIs; only recognized locale values affect the menu.
+      config->menu_locale = normalize_mac_ui_locale(value, &canonical)
+          ? std::move(canonical) : value;
     } else if (key == "menu_pixel_size") {
       if (!parse_u32(value, &config->menu_pixel_size) || config->menu_pixel_size == 0) {
         if (error != nullptr) *error = "menu_pixel_size is not a number: " + value;
@@ -451,10 +460,12 @@ Status save_mac_shell_config(const std::string& path, const MacShellConfig& conf
     out << "display_filter = " << config.display_filter << "\n";
   }
   if (!config.stretch_mode.empty() &&
-      (config.has_stretch_mode || config.stretch_mode != "stretch")) {
+      (config.has_stretch_mode || config.stretch_mode != "aspect_stretch")) {
     out << "stretch_mode = " << config.stretch_mode << "\n";
   }
   out << "menu_enabled = " << (config.menu_enabled ? "true" : "false") << "\n";
+  if (!config.host_pad_assignments.empty())
+    out << "host_pad_assignments = " << config.host_pad_assignments << "\n";
   if (!config.menu_font_path.empty()) {
     out << "menu_font_path = " << config.menu_font_path << "\n";
   }

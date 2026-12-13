@@ -15,7 +15,7 @@
 #include "../disk.h"
 #include "../io.h"
 #include "../ls393.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../mc6850.h"
 #include "../noise.h"
 #include "../pcm1bit.h"

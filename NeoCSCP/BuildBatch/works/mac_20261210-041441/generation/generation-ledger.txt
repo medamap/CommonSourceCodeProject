@@ -1,0 +1,9 @@
+OK	fm7	0.33s	36 devices
+OK	fm77	0.06s	37 devices
+OK	fm77av	0.06s	38 devices
+OK	fm77l4	0.06s	38 devices
+OK	fm8	0.06s	37 devices
+OK	fm16beta_i186	0.07s	22 devices
+OK	fm16beta_i286	0.07s	22 devices
+OK	x1turbo	0.07s	42 devices
+OK	tk80bs	0.07s	14 devices

@@ -12,11 +12,17 @@
 //
 //   * the taps of a sequence are counted while the gap between two
 //     consecutive taps is at most 0.5 s; a longer gap resets the count;
-//   * a sequence commits when 1 second passes with no tap after the last
-//     tap of the sequence;
+//   * a sequence of three taps or fewer commits when 0.5 s passes with no
+//     tap after the last tap of the sequence; a sequence of four taps or
+//     more commits when 1 s passes with no tap (TEM-0297: the boss of
+//     2026-12-08 shortened the wait of the config menu to half a second
+//     and left the wait of the maximize of five taps and of the undo of
+//     ten taps at one second);
 //   * exactly three taps open the config menu, one or two taps and four to
 //     nine taps do nothing, ten taps or more undo the configuration;
-//   * one or two taps are fully silent: no indicator, no toast;
+//   * one or two taps are fully silent: no toast and no menu (TEM-0297:
+//     the counter of the indicator is on the screen from the start, so
+//     the count of the taps is visible, but nothing else happens);
 //   * until a sequence commits, no menu is shown and no tap is delivered to
 //     an item of a menu.
 //
@@ -25,8 +31,12 @@
 // tap sequences.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "neo/types.hpp"
 
@@ -55,76 +65,177 @@ enum class MacTapFlash {
   kRed,
 };
 
+// TEM-0296: Host-side UI audio feedback events for tap gestures.
+//
+// Emitted independently of the rendering path and independently of the
+// emulated sound device so the user receives audible feedback even when the
+// display path fails (e.g. Direct black screen).
+enum class MacTapSoundEvent {
+  kNone,
+  // Small tick emitted on every counted tap.
+  kTick,
+  // Distinct confirm sound for 3-tap Config Menu Open.
+  kConfirmConfigMenu,
+  // Distinct confirm sound for 5-tap Maximize Toggle.
+  kConfirmMaximize,
+  // Distinct confirm sound for 10+-tap Undo Config.
+  kConfirmUndoConfig,
+};
+
+// TEM-0296: Host-side tap audio event emitter and observer.
+//
+// Pure C++ event layer decoupled from AppKit NSSound, display rendering, and
+// the emulated sound device.  Records emitted events for tests and mailbox
+// observation, and forwards them to an optional host playback sink without
+// ever letting playback failure interrupt tap gesture handling.
+class MacTapAudioFeedback {
+ public:
+  using Sink = std::function<void(MacTapSoundEvent)>;
+  static constexpr std::size_t kMaxRecentEvents = 64;
+
+  void set_sink(Sink sink) { sink_ = std::move(sink); }
+
+  void emit(MacTapSoundEvent event) {
+    if (event == MacTapSoundEvent::kNone) return;
+    ++total_events_;
+    last_event_ = event;
+    switch (event) {
+      case MacTapSoundEvent::kTick:
+        ++tick_count_;
+        break;
+      case MacTapSoundEvent::kConfirmConfigMenu:
+        ++confirm_config_menu_count_;
+        break;
+      case MacTapSoundEvent::kConfirmMaximize:
+        ++confirm_maximize_count_;
+        break;
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        ++confirm_undo_config_count_;
+        break;
+      case MacTapSoundEvent::kNone:
+        break;
+    }
+    if (recent_events_.size() >= kMaxRecentEvents) {
+      recent_events_.erase(recent_events_.begin());
+    }
+    recent_events_.push_back(event);
+    if (sink_) {
+#if defined(__cpp_exceptions)
+      try {
+        sink_(event);
+      } catch (...) {
+        // Never allow audio playback failure to stop tap gesture handling.
+      }
+#else
+      sink_(event);
+#endif
+    }
+  }
+
+  std::uint64_t total_events() const { return total_events_; }
+  std::uint64_t tick_count() const { return tick_count_; }
+  std::uint64_t confirm_config_menu_count() const { return confirm_config_menu_count_; }
+  std::uint64_t confirm_maximize_count() const { return confirm_maximize_count_; }
+  std::uint64_t confirm_undo_config_count() const { return confirm_undo_config_count_; }
+  MacTapSoundEvent last_event() const { return last_event_; }
+  const std::vector<MacTapSoundEvent>& recent_events() const { return recent_events_; }
+
+  void reset_stats() {
+    total_events_ = 0;
+    tick_count_ = 0;
+    confirm_config_menu_count_ = 0;
+    confirm_maximize_count_ = 0;
+    confirm_undo_config_count_ = 0;
+    last_event_ = MacTapSoundEvent::kNone;
+    recent_events_.clear();
+  }
+
+ private:
+  Sink sink_;
+  std::uint64_t total_events_ = 0;
+  std::uint64_t tick_count_ = 0;
+  std::uint64_t confirm_config_menu_count_ = 0;
+  std::uint64_t confirm_maximize_count_ = 0;
+  std::uint64_t confirm_undo_config_count_ = 0;
+  MacTapSoundEvent last_event_ = MacTapSoundEvent::kNone;
+  std::vector<MacTapSoundEvent> recent_events_;
+};
+
 // The counter indicator of the tap gestures.
 //
 // The indicator is drawn by the GUI of the application: a rounded square at
-// the bottom right of the screen.  While the count is running the square is
-// white and carries the count in black numerals; when the sequence commits
-// the numeral disappears and the square flashes the colour of the result for
-// one second; after the flash the square is a plain white rounded square
-// again.
+// the bottom right of the screen.
+//
+// TEM-0297 (the boss of 2026-12-08): the square is on the screen from the
+// start of the application and it never disappears.  It always carries a
+// count in black numerals: the count of the running sequence, zero while no
+// tap runs, and the count of the sequence that has just committed while the
+// square flashes the colour of its result.
+//
+// The colours of the results (TEM-0256) stay on the square itself: when a
+// sequence commits, the square is filled with the colour of the result for
+// one second.  The numeral is always black: the colour of a result belongs
+// to the square, never to the numeral.
 class MacTapIndicator {
  public:
   // How long the flash of the result lasts.
   static constexpr std::int64_t kFlashDurationMs = 1000;
 
-  // The count that makes the indicator appear: the counts one and two show
-  // nothing at all.
-  static constexpr int kVisibleFromCount = 3;
-
-  // A new sequence starts: the indicator shows nothing while the count is
-  // below the visible threshold.
+  // A new sequence starts: the count is zero and the square is plain.
   void begin_sequence() {
-    phase_ = Phase::kIdle;
     count_ = 0;
     flash_ = MacTapFlash::kNone;
     flash_until_ms_ = 0;
   }
 
-  // The count of the running sequence.  The numeral is shown from the third
-  // tap on; the counts one and two are silent.
-  void set_count(int count) {
-    count_ = count;
-    if (count >= kVisibleFromCount) {
-      phase_ = Phase::kCounting;
-      flash_ = MacTapFlash::kNone;
-    } else {
-      phase_ = Phase::kIdle;
-    }
-  }
+  // The count of the running sequence.
+  void set_count(int count) { count_ = count; }
 
-  // The result of a committed sequence: the square flashes the colour of
-  // the result for one second.
-  void flash(MacTapFlash flash, std::int64_t now_ms) {
-    phase_ = Phase::kFlash;
-    count_ = 0;
+  // The result of a committed sequence: the square is filled with the
+  // colour of the result for one second and the numeral carries the count
+  // that has just been committed.  When there is no flash (one or two taps),
+  // the count returns to zero immediately.
+  void flash(MacTapFlash flash, int count, std::int64_t now_ms) {
+    if (flash == MacTapFlash::kNone) {
+      count_ = 0;
+      flash_ = MacTapFlash::kNone;
+      flash_until_ms_ = 0;
+      return;
+    }
+    count_ = count;
     flash_ = flash;
     flash_until_ms_ = now_ms + kFlashDurationMs;
   }
 
-  // The end of the flash: the square is a plain white rounded square again.
+  // The end of the flash: the square is plain white again and the count is
+  // zero (no sequence runs).
   void tick(std::int64_t now_ms) {
-    if (phase_ == Phase::kFlash && now_ms >= flash_until_ms_) {
-      phase_ = Phase::kPlain;
+    if (flash_ != MacTapFlash::kNone && now_ms >= flash_until_ms_) {
       flash_ = MacTapFlash::kNone;
+      flash_until_ms_ = 0;
+      count_ = 0;
     }
   }
 
-  // True when the square is on the screen.
-  bool visible() const { return phase_ != Phase::kIdle; }
+  // True when the square is on the screen.  TEM-0297: always.
+  bool visible() const { return true; }
 
-  // True when the square carries the count of the running sequence.
-  bool shows_numeral() const { return phase_ == Phase::kCounting; }
+  // The count that is shown (zero while no sequence runs).
+  int count() const { return count_; }
 
-  // The count that is shown (zero when no numeral is shown).
-  int count() const { return shows_numeral() ? count_ : 0; }
-
-  // The colour of the flash (kNone outside of a flash).
+  // The colour of the square (kNone outside of a flash).
   MacTapFlash flash() const { return flash_; }
 
+  // True while the indicator carries something that changes: the count of a
+  // running sequence or the flash of a result.  The plain square with the
+  // zero of the idle state is part of the chrome of the window (like the
+  // icon band), so the mailbox reads the presented frame only when the
+  // indicator is in one of these states.
+  bool shows_transient_state() const {
+    return count_ > 0 || flash_ != MacTapFlash::kNone;
+  }
+
  private:
-  enum class Phase { kIdle, kCounting, kFlash, kPlain };
-  Phase phase_ = Phase::kIdle;
   int count_ = 0;
   MacTapFlash flash_ = MacTapFlash::kNone;
   std::int64_t flash_until_ms_ = 0;
@@ -140,8 +251,18 @@ class MacTapGestureRecognizer {
   // The longest gap between two taps of the same sequence.
   static constexpr std::int64_t kMaxGapMs = 500;
 
-  // The pause after the last tap that commits the sequence.
+  // The pause after the last tap that commits a sequence of four taps or
+  // more: one second.  The maximize of five taps and the undo of ten taps
+  // wait this long (TEM-0231, TEM-0256).
   static constexpr std::int64_t kCommitDelayMs = 1000;
+
+  // The pause after the last tap that commits a sequence of three taps or
+  // fewer: half a second (TEM-0297: the boss of 2026-12-08 shortened the
+  // wait of the config menu to half a second).
+  static constexpr std::int64_t kShortCommitDelayMs = 500;
+
+  // The largest count that commits after the short pause.
+  static constexpr int kShortCommitMaxCount = 3;
 
   // The count that opens the config menu.
   static constexpr int kConfigMenuCount = 3;
@@ -155,6 +276,14 @@ class MacTapGestureRecognizer {
 
   // The count that undoes the configuration.
   static constexpr int kUndoConfigCount = 10;
+
+  // The pause that commits a sequence of the given count: half a second for
+  // the counts one, two and three (the config menu opens that fast), one
+  // second for the counts four and more (the maximize of five taps and the
+  // undo of ten taps keep the second of TEM-0231).
+  static std::int64_t commit_delay_ms(int count) {
+    return count <= kShortCommitMaxCount ? kShortCommitDelayMs : kCommitDelayMs;
+  }
 
   // A tap of the sequence.  A tap that comes after a longer pause than the
   // maximum gap starts a new sequence.
@@ -171,12 +300,31 @@ class MacTapGestureRecognizer {
   // The clock of the recognizer.  Returns true when a sequence committed at
   // this tick; the action of the commit is written to `action` and the count
   // that committed to `count_out`.
+  //
+  // The pause that commits a sequence depends on the count of the sequence
+  // (TEM-0297, the boss of 2026-12-08):
+  //
+  //   * a sequence of three taps or fewer commits after half a second of
+  //     silence: the menu of the recovery opens that fast;
+  //   * a sequence of four taps or more commits after a full second: the
+  //     maximize of five taps and the undo of ten taps keep the pause of
+  //     TEM-0231.
+  //
+  // A sequence can only grow while the gap between two taps is at most
+  // kMaxGapMs, so the short band commits on the first tick after the pause
+  // passed the gap limit: a tap that is exactly kMaxGapMs after the
+  // previous one still belongs to the sequence (the rule of TEM-0231).
   bool tick(std::int64_t now_ms, MacTapGestureAction* action, int* count_out = nullptr) {
     if (action != nullptr) *action = MacTapGestureAction::kNone;
     if (count_out != nullptr) *count_out = 0;
     if (count_ <= 0) return false;
     if (now_ms < last_tap_ms_) return false;
-    if (now_ms - last_tap_ms_ < kCommitDelayMs) return false;
+    const std::int64_t elapsed = now_ms - last_tap_ms_;
+    // The sequence can not grow any more once the pause passed the longest
+    // gap between two taps: the count of the sequence is final.
+    if (elapsed <= kMaxGapMs) return false;
+    const std::int64_t delay = commit_delay_ms(count_);
+    if (elapsed < delay) return false;
     const int committed = count_;
     count_ = 0;
     last_tap_ms_ = 0;
@@ -226,6 +374,81 @@ class MacTapGestureRecognizer {
     }
     if (count >= kUndoConfigCount) return "10+ TAP Undo Config";
     return std::string();
+  }
+
+  // TEM-0296: Host-side UI sound event for every counted tap.
+  static MacTapSoundEvent sound_of_tap() { return MacTapSoundEvent::kTick; }
+
+  // TEM-0296: Distinct host-side UI confirm sound for committed actions.
+  // Only 3 (Config Menu), 5 (Maximize), and 10+ (Undo Config) emit confirm
+  // sounds; 1-2 (kNone) and 4/6-9 (kNothing) emit no confirm sound.
+  static MacTapSoundEvent sound_of_action(MacTapGestureAction action) {
+    switch (action) {
+      case MacTapGestureAction::kConfigMenu:
+        return MacTapSoundEvent::kConfirmConfigMenu;
+      case MacTapGestureAction::kMaximizeToggle:
+        return MacTapSoundEvent::kConfirmMaximize;
+      case MacTapGestureAction::kUndoConfig:
+        return MacTapSoundEvent::kConfirmUndoConfig;
+      case MacTapGestureAction::kNone:
+      case MacTapGestureAction::kNothing:
+        return MacTapSoundEvent::kNone;
+    }
+    return MacTapSoundEvent::kNone;
+  }
+
+  static MacTapSoundEvent sound_of_count(int count) {
+    return sound_of_action(action_of_count(count));
+  }
+
+  // Stable event identifier for diagnostics, tests, and mailbox observation.
+  static const char* sound_event_name(MacTapSoundEvent event) {
+    switch (event) {
+      case MacTapSoundEvent::kNone:
+        return "none";
+      case MacTapSoundEvent::kTick:
+        return "tick";
+      case MacTapSoundEvent::kConfirmConfigMenu:
+        return "confirm_config_menu";
+      case MacTapSoundEvent::kConfirmMaximize:
+        return "confirm_maximize";
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        return "confirm_undo_config";
+    }
+    return "none";
+  }
+
+  // Standard macOS AppKit system sound name ([NSSound soundNamed:...]).
+  // Distinct per event so tick and 3/5/10+ confirms are audibly distinct.
+  static const char* sound_system_name(MacTapSoundEvent event) {
+    switch (event) {
+      case MacTapSoundEvent::kNone:
+        return "";
+      case MacTapSoundEvent::kTick:
+        return "Tink";
+      case MacTapSoundEvent::kConfirmConfigMenu:
+        return "Pop";
+      case MacTapSoundEvent::kConfirmMaximize:
+        return "Glass";
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        return "Submarine";
+    }
+    return "";
+  }
+
+  // Modest fixed playback volume (0.0 .. 1.0) for AppKit NSSound.
+  static float sound_volume(MacTapSoundEvent event) {
+    switch (event) {
+      case MacTapSoundEvent::kTick:
+        return 0.25f;
+      case MacTapSoundEvent::kConfirmConfigMenu:
+      case MacTapSoundEvent::kConfirmMaximize:
+      case MacTapSoundEvent::kConfirmUndoConfig:
+        return 0.35f;
+      case MacTapSoundEvent::kNone:
+        return 0.0f;
+    }
+    return 0.0f;
   }
 
  private:

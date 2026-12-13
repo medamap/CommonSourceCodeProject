@@ -12,6 +12,7 @@
 
 #include "mac_key_aggregate.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -114,6 +115,27 @@ bool is_canvas_point(NSView* view, NSEvent* event) {
   return false;
 }
 
+// Translates NSEvent.timestamp (NSProcessInfo.systemUptime seconds) onto the
+// std::chrono::steady_clock millisecond timeline shared by toast_now_ms() and
+// MacShell::update_tap_gestures() (TEM-0325).  Preserves exact inter-event
+// spacing for real hardware events and systemUptime-based synthetic events.
+std::uint64_t event_timestamp_to_steady_ms(NSTimeInterval event_ts_sec) {
+  const auto now_steady = std::chrono::steady_clock::now().time_since_epoch();
+  const std::int64_t now_steady_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(now_steady).count();
+  if (event_ts_sec <= 0.0) {
+    return now_steady_ms > 0 ? static_cast<std::uint64_t>(now_steady_ms) : 0u;
+  }
+  const double uptime_sec = [[NSProcessInfo processInfo] systemUptime];
+  const double delta_ms = (event_ts_sec - uptime_sec) * 1000.0;
+  // Guard against synthetic non-uptime timestamps far from current uptime.
+  if (std::abs(delta_ms) > 60000.0) {
+    return now_steady_ms > 0 ? static_cast<std::uint64_t>(now_steady_ms) : 0u;
+  }
+  const std::int64_t mapped = now_steady_ms + static_cast<std::int64_t>(std::llround(delta_ms));
+  return mapped > 0 ? static_cast<std::uint64_t>(mapped) : 0u;
+}
+
 // Translates one native event and hands it to the router.
 Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
   if (impl == nullptr || impl->router == nullptr || event == nil) {
@@ -138,7 +160,7 @@ Status dispatch_event(MacAppKitEventLayer::Impl* impl, NSEvent* event) {
       pointer.has_delta = true;
       pointer.buttons = core_buttons([NSEvent pressedMouseButtons]);
       if (event.timestamp > 0.0) {
-        pointer.timestamp_ms = static_cast<std::uint64_t>(event.timestamp * 1000.0);
+        pointer.timestamp_ms = event_timestamp_to_steady_ms(event.timestamp);
       }
       if (event.type == NSEventTypeLeftMouseDown) {
         pointer.phase = MacPointerPhase::Down;
@@ -256,26 +278,39 @@ Status MacAppKitEventLayer::install(void* ns_view) {
     // and are consumed, so they travel no further.  The events of the chrome
     // belong to the window: AppKit needs the mouse down of the resize grip to
     // start the resize, so they travel further and AppKit handles them.
-    if (event.type == NSEventTypeLeftMouseDown) {
-      // The gesture of the pointer keeps the region it began in: a drag that
-      // began on the resize grip stays the resize of the window even when the
-      // pointer leaves the grip, and a drag on the canvas stays the gesture of
-      // the emulator.
-      impl->chrome_gesture = !is_canvas_point(impl->view, event);
-    }
-    const bool chrome = impl->chrome_gesture;
-    if (event.type == NSEventTypeLeftMouseUp) {
-      impl->chrome_gesture = false;
-    }
-    if (chrome) {
-      return event;
-    }
-    if ((event.type == NSEventTypeMouseMoved || event.type == NSEventTypeRightMouseDown ||
-         event.type == NSEventTypeOtherMouseDown) &&
-        !is_canvas_point(impl->view, event)) {
-      // The pointer is over the chrome of the window: the event belongs to the
-      // window, not to the canvas.
-      return event;
+    // TEM-0325: chrome_gesture tracks window-chrome pointer drags only and
+    // must never suppress keyboard delivery.  Also clear stale chrome_gesture
+    // when AppKit's modal move/resize loop consumed LeftMouseUp internally.
+    const NSEventType type = event.type;
+    const bool is_key_event =
+        (type == NSEventTypeKeyDown || type == NSEventTypeKeyUp ||
+         type == NSEventTypeFlagsChanged);
+    if (!is_key_event) {
+      if (type == NSEventTypeLeftMouseDown) {
+        // The gesture of the pointer keeps the region it began in: a drag that
+        // began on the resize grip stays the resize of the window even when the
+        // pointer leaves the grip, and a drag on the canvas stays the gesture of
+        // the emulator.
+        impl->chrome_gesture = !is_canvas_point(impl->view, event);
+      } else if (impl->chrome_gesture &&
+                 type != NSEventTypeLeftMouseUp &&
+                 (([NSEvent pressedMouseButtons] & 1u) == 0)) {
+        impl->chrome_gesture = false;
+      }
+      const bool chrome = impl->chrome_gesture;
+      if (type == NSEventTypeLeftMouseUp) {
+        impl->chrome_gesture = false;
+      }
+      if (chrome) {
+        return event;
+      }
+      if ((type == NSEventTypeMouseMoved || type == NSEventTypeRightMouseDown ||
+           type == NSEventTypeOtherMouseDown) &&
+          !is_canvas_point(impl->view, event)) {
+        // The pointer is over the chrome of the window: the event belongs to the
+        // window, not to the canvas.
+        return event;
+      }
     }
     dispatch_event(impl, event);
     // The window of the host uses no native control: the software window

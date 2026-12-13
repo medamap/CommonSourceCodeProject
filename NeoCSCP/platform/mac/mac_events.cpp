@@ -78,6 +78,20 @@ WsObject* WsObject::add_child(std::unique_ptr<WsObject> child) {
   return raw;
 }
 
+WsObject* WsObject::replace_child(const std::string& id,
+                                  std::unique_ptr<WsObject> replacement) {
+  if (replacement == nullptr) return nullptr;
+  WsObject* raw = replacement.get();
+  for (auto& existing : children_) {
+    if (existing != nullptr && existing->id() == id) {
+      existing = std::move(replacement);
+      return raw;
+    }
+  }
+  children_.push_back(std::move(replacement));
+  return raw;
+}
+
 WsObject* WsObject::child(const std::string& id) const {
   for (const auto& candidate : children_) {
     if (candidate->id() == id) return candidate.get();
@@ -236,8 +250,26 @@ bool MacEventRouter::deliver_key(const MacHostKeyEvent& event, WsObject** consum
       return true;
     }
   }
-  for (WsObject* node : candidates(pointer_.x, pointer_.y)) {
+  const std::vector<WsObject*> hits = candidates(pointer_.x, pointer_.y);
+  for (WsObject* node : hits) {
     if (node == focused_) continue;
+    if (!node->key_enabled() || node->handler() == nullptr) continue;
+    ++delivered_;
+    trace_.push_back(key_trace(event, node->id()));
+    if (node->handler()->key(event, node->id())) {
+      ++consumed_;
+      if (consumer != nullptr) *consumer = node;
+      return true;
+    }
+  }
+  // TEM-0325: Keyboard delivery must not vanish when the pointer rests outside
+  // the surface bounds (e.g. after a drag or at a border pixel).  Fall back to
+  // the full tree in topmost-first order, skipping nodes already tried above.
+  const std::vector<WsObject*> order = paint_order();
+  for (auto it = order.rbegin(); it != order.rend(); ++it) {
+    WsObject* node = *it;
+    if (node == focused_) continue;
+    if (std::find(hits.begin(), hits.end(), node) != hits.end()) continue;
     if (!node->key_enabled() || node->handler() == nullptr) continue;
     ++delivered_;
     trace_.push_back(key_trace(event, node->id()));
@@ -359,6 +391,21 @@ Status MacEventRouter::wheel(std::int32_t delta_x, std::int32_t delta_y, bool pr
     dx /= config_.pixels_per_line;
     dy /= config_.pixels_per_line;
   }
+  const int sensitivity = std::clamp(wheel_sensitivity_reader_ ? wheel_sensitivity_reader_() : 5, 0, 10);
+  if (sensitivity != wheel_sensitivity_) {
+    // A new setting starts a new accumulation; disabled wheel cannot leak
+    // a remainder from an earlier setting. Swipe never touches these fields.
+    wheel_sensitivity_ = sensitivity;
+    wheel_remainder_x_ = wheel_remainder_y_ = 0;
+  }
+  const auto scale = [sensitivity](std::int32_t delta, std::int64_t& remainder) {
+    const std::int64_t numerator = static_cast<std::int64_t>(delta) * sensitivity + remainder;
+    remainder = numerator % 5; // signed remainder preserves negative deltas too
+    return static_cast<std::int32_t>(std::clamp<std::int64_t>(numerator / 5,
+        INT32_MIN, INT32_MAX));
+  };
+  dx = scale(dx, wheel_remainder_x_);
+  dy = scale(dy, wheel_remainder_y_);
   if (dx == 0 && dy == 0 && !modal_active()) return Status{};
   return emit_scroll(dx, dy, MacScrollIntent::Source::Wheel, pointer_.pointer_id);
 }

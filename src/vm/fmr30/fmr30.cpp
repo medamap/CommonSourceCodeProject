@@ -23,7 +23,7 @@
 #include "../i286.h"
 #endif
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../memory.h"
 #include "../noise.h"
 #include "../scsi_hdd.h"

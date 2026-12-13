@@ -98,7 +98,7 @@
 #define USE_SOUND_VOLUME	7
 #endif
 #if defined(SUPPORT_CMU800)
-#define USE_GENERAL_PARAM	1
+#define USE_GENERAL_PARAM	5
 #define USE_MIDI
 #endif
 #if defined(_MZ1500)
@@ -109,24 +109,34 @@
 #define USE_STATE
 
 #if defined(SUPPORT_CMU800)
-#define OPTION_SWITCH_CMU800	(1 << 0)
-#define OPTION_SWITCH_CMU800_TEMPO_INC_10	(1 << 1)
-#define OPTION_SWITCH_CMU800_TEMPO_DEC_10	(1 << 2)
-#define OPTION_SWITCH_CMU800_TEMPO_INC_5	(1 << 3)
-#define OPTION_SWITCH_CMU800_TEMPO_DEC_5	(1 << 4)
-#define OPTION_SWITCH_CMU800_TEMPO_INC_1	(1 << 5)
-#define OPTION_SWITCH_CMU800_TEMPO_DEC_1	(1 << 6)
-#define OPTION_SWITCH_CMU800_TEMPO_160		(1 << 7)
+#define OPTION_SWITCH_CMU800				(1 << 0)
+#define OPTION_SWITCH_CMU800_MIDI			(1 << 1)
+#define OPTION_SWITCH_CMU800_TEMPO_INC_10	(1 << 2)
+#define OPTION_SWITCH_CMU800_TEMPO_DEC_10	(1 << 3)
+#define OPTION_SWITCH_CMU800_TEMPO_INC_5	(1 << 4)
+#define OPTION_SWITCH_CMU800_TEMPO_DEC_5	(1 << 5)
+#define OPTION_SWITCH_CMU800_TEMPO_INC_1	(1 << 6)
+#define OPTION_SWITCH_CMU800_TEMPO_DEC_1	(1 << 7)
+#define OPTION_SWITCH_CMU800_TEMPO_160		(1 << 8)
+#define OPTION_SWITCH_CMU800_MELODY_SUSTAIN_INC_1	(1 << 9)
+#define OPTION_SWITCH_CMU800_MELODY_SUSTAIN_DEC_1	(1 << 10)
+#define OPTION_SWITCH_CMU800_MELODY_DECAY_INC_1		(1 << 11)
+#define OPTION_SWITCH_CMU800_MELODY_DECAY_DEC_1		(1 << 12)
+#define OPTION_SWITCH_CMU800_BASS_DECAY_INC_1		(1 << 13)
+#define OPTION_SWITCH_CMU800_BASS_DECAY_DEC_1		(1 << 14)
+#define OPTION_SWITCH_CMU800_CHORD_DECAY_INC_1		(1 << 15)
+#define OPTION_SWITCH_CMU800_CHORD_DECAY_DEC_1		(1 << 16)
+#define OPTION_SWITCH_CMU800_MASK	(OPTION_SWITCH_CMU800 | OPTION_SWITCH_CMU800_MIDI)
 #endif
-#define OPTION_SWITCH_MZ1E05	(1 << 8)
-#define OPTION_SWITCH_MZ1E14	(1 << 9)
-#define OPTION_SWITCH_MZ1R12	(1 << 10)
-#define OPTION_SWITCH_MZ1R18	(1 << 11)
-#define OPTION_SWITCH_MZ1R23	(1 << 12)
-#define OPTION_SWITCH_MZ1R24	(1 << 13)
-#define OPTION_SWITCH_PIO3034	(1 << 14)
-#define OPTION_SWITCH_SFD700	(1 << 15)
-#define OPTION_SWITCH_80COLUMN	(1 << 16)
+#define OPTION_SWITCH_MZ1E05	(1 << 17)
+#define OPTION_SWITCH_MZ1E14	(1 << 18)
+#define OPTION_SWITCH_MZ1R12	(1 << 19)
+#define OPTION_SWITCH_MZ1R18	(1 << 20)
+#define OPTION_SWITCH_MZ1R23	(1 << 21)
+#define OPTION_SWITCH_MZ1R24	(1 << 22)
+#define OPTION_SWITCH_PIO3034	(1 << 23)
+#define OPTION_SWITCH_SFD700	(1 << 24)
+#define OPTION_SWITCH_80COLUMN	(1 << 25)
 
 #if defined(_MZ700)
 #define OPTION_SWITCH_DEFAULT	(OPTION_SWITCH_CMU800 | OPTION_SWITCH_MZ1E05 | OPTION_SWITCH_MZ1E14 | OPTION_SWITCH_MZ1R12 | OPTION_SWITCH_MZ1R18 | OPTION_SWITCH_MZ1R23 | OPTION_SWITCH_MZ1R24 | OPTION_SWITCH_PIO3034)
@@ -222,7 +232,11 @@ static const _TCHAR *sound_device_caption[] = {
 #elif defined(_MZ1500)
 	_T("PSG #1"), _T("PSG #2"),
 #endif
-	_T("Beep"), _T("CMT (Signal)"), _T("Noise (CMT)"), _T("Noise (FDD)"), _T("Noise (QD)"),
+	_T("Beep"),
+#if defined(SUPPORT_CMU800)
+	_T("CMU-800 Melody"), _T("CMU-800 Bass"), _T("CMU-800 Chord"), _T("CMU-800 Rhythm"), _T("CMU-800 Master"),
+#endif
+	_T("CMT (Signal)"), _T("Noise (CMT)"), _T("Noise (FDD)"), _T("Noise (QD)"),
 };
 #endif
 
@@ -326,6 +340,7 @@ protected:
 #if defined(SUPPORT_CMU800)
 	// CMU-800
 	CMU800* cmu800;
+	bool ctrl;
 #endif	
 	// MZ-1E05 / K&P SFD-700
 	MB8877* fdc;
@@ -346,7 +361,7 @@ protected:
 	HD46505* crtc;
 #endif
 	
-#if defined(_MZ700)
+#if defined(_MZ700) || defined(_MZ1500)
 	int option_switch;
 #endif
 #if defined(_MZ800)
@@ -421,6 +436,9 @@ public:
 	bool is_floppy_disk_connected(int drv);
 	bool is_frame_skippable();
 	
+	void key_down(int code, bool repeat);
+	void key_up(int code);
+
 	void update_config();
 	bool process_state(FILEIO* state_fio, bool loading);
 	

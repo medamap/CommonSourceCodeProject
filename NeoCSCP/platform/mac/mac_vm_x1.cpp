@@ -21,13 +21,14 @@
 #include "vm/hd46505.h"
 #endif
 #if defined(NEO_MACHINE_DEVICE_MB8877)
-#include "vm/mb8877.h"
+#include "vm/mb8877_compat.h"
 #endif
 #if defined(NEO_MACHINE_DEVICE_Z80SIO)
 #include "vm/z80sio.h"
 #endif
 #pragma clang diagnostic pop
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <chrono>
@@ -975,9 +976,33 @@ class MouseRtsWatcherDevice final : public DEVICE {
   }
 };
 
+// The topology selectors whose changes let EMU::reset/load_state rebuild VM
+// (src/emu.cpp). Snapshot them too: the allocator may reuse the VM address.
+static std::array<std::uint32_t, 5> core_rebuild_config() {
+  std::array<std::uint32_t, 5> values{};
+#ifdef USE_CPU_TYPE
+  values[0] = static_cast<std::uint32_t>(config.cpu_type);
+#endif
+#ifdef USE_OPTION_SWITCH
+  values[1] = static_cast<std::uint32_t>(config.option_switch);
+#endif
+#ifdef USE_SOUND_TYPE
+  values[2] = static_cast<std::uint32_t>(config.sound_type);
+#endif
+#ifdef USE_PRINTER_TYPE
+  values[3] = static_cast<std::uint32_t>(config.printer_type);
+#endif
+#ifdef USE_SERIAL_TYPE
+  values[4] = static_cast<std::uint32_t>(config.serial_type);
+#endif
+  return values;
+}
+
 struct MacX1Vm::Impl {
   std::unique_ptr<EMU> emu;
   OSD* osd = nullptr;
+  std::uintptr_t bound_core_vm = 0;
+  std::array<std::uint32_t, 5> bound_rebuild_config{};
   ByteBuffer snapshot{};
   std::vector<scrntype_t> prev_raw{};
   std::uint32_t width = 0;
@@ -994,7 +1019,7 @@ struct MacX1Vm::Impl {
   // kept in step with the left/right keys at the VM entry (TEM-0152).
   MacKeyAggregator key_aggregator;
   std::unique_ptr<MacX1SoundSource> sound_source;
-  // The core FDC, found in the device chain at creation (TEM-0144).  The
+  // The core FDC, bound to the current VM (TEM-0144). The
   // lamp rule reads the medium class and the access pulse from it.
 #if defined(NEO_MACHINE_DEVICE_MB8877)
   MB8877* fdc = nullptr;
@@ -1011,7 +1036,7 @@ struct MacX1Vm::Impl {
 #if defined(NEO_MACHINE_DEVICE_HD46505)
   HD46505* crtc = nullptr;
 #endif
-  VBlankWatcherDevice* vblank_watcher = nullptr;
+  std::unique_ptr<VBlankWatcherDevice> vblank_watcher;
   std::uint64_t vblank_sequence = 0;
   std::uint32_t vblank_clock = 0;
   std::uint64_t vblank_token = 0;
@@ -1027,13 +1052,13 @@ struct MacX1Vm::Impl {
   // device (the shape the core reads: bit 0 up, bit 1 down, bit 2 left,
   // bit 3 right, bit 4 and up the buttons).  The words are handed to the
   // core through the joy buffer of the OSD, the way a host pad does.
-  std::array<std::uint32_t, 4> joystick_input{};
+  std::array<std::uint32_t, 4> joystick_input{}, physical_pad_input{};
   // TEM-0233: the PSG of the machine, found in the device chain at creation.
   // The state of its two I/O ports is the state the guest reads.
 #if defined(NEO_MACHINE_DEVICE_AY_3_891X)
   AY_3_891X* psg = nullptr;
 #endif
-  PsgPortWatcherDevice* psg_port_watcher = nullptr;
+  std::unique_ptr<PsgPortWatcherDevice> psg_port_watcher;
   // The value the guest wrote into the register of a port last (the observer
   // of the ports of the PSG reports it).
   std::array<std::uint32_t, 2> psg_port_output{{0, 0}};
@@ -1047,7 +1072,7 @@ struct MacX1Vm::Impl {
   std::array<std::uint8_t, 3> mouse_packet{{0, 0, 0}};
   // The observer of the request line of the mouse of the machine.
 #if defined(NEO_MACHINE_DEVICE_Z80SIO)
-  MouseRtsWatcherDevice* mouse_watcher = nullptr;
+  std::unique_ptr<MouseRtsWatcherDevice> mouse_watcher;
 #endif
 };
 
@@ -1057,6 +1082,8 @@ MacX1Vm::~MacX1Vm() {
   if (impl_ && impl_->osd != nullptr) {
     impl_->osd->set_sound_hooks(nullptr, nullptr, nullptr, nullptr);
   }
+  // Keep detached signal receivers alive through destruction of the core.
+  if (impl_) impl_->emu.reset();
 }
 
 Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
@@ -1103,36 +1130,67 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   }
   vm->impl_->sound_source.reset(
       new MacX1SoundSource(vm->impl_->emu.get(), vm->impl_->osd));
+  vm->refresh_core_device_bindings();
+  vm->impl_->width = static_cast<std::uint32_t>(vm->impl_->osd->screen_width());
+  vm->impl_->height = static_cast<std::uint32_t>(vm->impl_->osd->screen_height());
+  vm->impl_->snapshot.assign(
+      static_cast<std::size_t>(vm->impl_->width) * vm->impl_->height * 4, 0);
+  return Result<std::unique_ptr<IMacVm>>{Status{},
+                                          std::unique_ptr<IMacVm>(vm.release())};
+}
+
+void MacX1Vm::refresh_core_device_bindings() {
+  auto* core = impl_->emu->get_vm();
+  if (core == nullptr) return;
+  const auto id = reinterpret_cast<std::uintptr_t>(core);
+  const auto topology = core_rebuild_config();
+  if (id == impl_->bound_core_vm && topology == impl_->bound_rebuild_config) return;
+  impl_->bound_core_vm = id;
+  impl_->bound_rebuild_config = topology;
+  impl_->fdc_access_valid = false;
 #if defined(NEO_MACHINE_DEVICE_MB8877)
-  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+  impl_->fdc = nullptr;
+#endif
+#if defined(NEO_MACHINE_DEVICE_HD46505)
+  impl_->crtc = nullptr;
+#endif
+#if defined(NEO_MACHINE_DEVICE_AY_3_891X)
+  impl_->psg = nullptr;
+#endif
+  impl_->vblank_watcher.reset();
+  impl_->psg_port_watcher.reset();
+#if defined(NEO_MACHINE_DEVICE_Z80SIO)
+  impl_->mouse_watcher.reset();
+#endif
+#if defined(NEO_MACHINE_DEVICE_MB8877)
+  for (DEVICE* dev = impl_->emu->get_vm()->first_device; dev != nullptr;
        dev = dev->next_device) {
     if (auto* fdc = dynamic_cast<MB8877*>(dev)) {
-      vm->impl_->fdc = fdc;
+      impl_->fdc = fdc;
       break;
     }
   }
 #endif
-  vm->impl_->device = vm->impl_->emu->get_vm()->device_name();
+  impl_->device = impl_->emu->get_vm()->device_name();
   // TEM-0229: the VBlank edge observer. The CRTC of the core is found in the
   // device chain; the observer is registered as a second receiver of the
   // vertical-blank output signal of the CRTC and is detached from the chain
   // immediately, so nothing else of the VM changes.
 #if defined(NEO_MACHINE_DEVICE_HD46505)
-  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+  for (DEVICE* dev = impl_->emu->get_vm()->first_device; dev != nullptr;
        dev = dev->next_device) {
     if (auto* crtc = dynamic_cast<HD46505*>(dev)) {
-      vm->impl_->crtc = crtc;
+      impl_->crtc = crtc;
       break;
     }
   }
-  if (vm->impl_->crtc != nullptr) {
-    VM_TEMPLATE* core_vm = vm->impl_->emu->get_vm();
-    vm->impl_->vblank_watcher =
-        new VBlankWatcherDevice(core_vm, vm->impl_->emu.get());
-    vm->impl_->crtc->set_context_vblank(vm->impl_->vblank_watcher,
+  if (impl_->crtc != nullptr) {
+    VM_TEMPLATE* core_vm = impl_->emu->get_vm();
+    impl_->vblank_watcher = std::make_unique<VBlankWatcherDevice>(core_vm, impl_->emu.get());
+    impl_->crtc->set_context_vblank(impl_->vblank_watcher.get(),
                                          VBlankWatcherDevice::kSignalId, 1);
-    vm->impl_->vblank_watcher->on_vblank = [vm_ptr = vm.get()]() {
-      Impl* impl = vm_ptr->impl_.get();
+    impl_->vblank_watcher->on_vblank = [this]() {
+      Impl* impl = impl_.get();
       ++impl->vblank_sequence;
       impl->vblank_clock =
           impl->crtc != nullptr ? impl->crtc->get_current_clock() : 0u;
@@ -1151,7 +1209,7 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
         callback(edge);
       }
     };
-    detach_device_from_vm(core_vm, vm->impl_->vblank_watcher);
+    detach_device_from_vm(core_vm, impl_->vblank_watcher.get());
   }
 #endif
   // TEM-0233: the state of the I/O ports of the PSG and the packet of the
@@ -1162,32 +1220,31 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   // (the value the guest writes into a port leaves the PSG on them), and it
   // is detached from the chain right after its creation.
 #if defined(NEO_MACHINE_DEVICE_AY_3_891X)
-  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+  for (DEVICE* dev = impl_->emu->get_vm()->first_device; dev != nullptr;
        dev = dev->next_device) {
     if (auto* psg = dynamic_cast<AY_3_891X*>(dev)) {
-      vm->impl_->psg = psg;
+      impl_->psg = psg;
       break;
     }
   }
-  if (vm->impl_->psg != nullptr) {
-    VM_TEMPLATE* core_vm = vm->impl_->emu->get_vm();
-    vm->impl_->psg_port_watcher =
-        new PsgPortWatcherDevice(core_vm, vm->impl_->emu.get());
+  if (impl_->psg != nullptr) {
+    VM_TEMPLATE* core_vm = impl_->emu->get_vm();
+    impl_->psg_port_watcher = std::make_unique<PsgPortWatcherDevice>(core_vm, impl_->emu.get());
 #ifdef SUPPORT_AY_3_891X_PORT_A
-    vm->impl_->psg->set_context_port_a(vm->impl_->psg_port_watcher,
+    impl_->psg->set_context_port_a(impl_->psg_port_watcher.get(),
                                        PsgPortWatcherDevice::kPortAId, 0xff, 0);
 #endif
 #ifdef SUPPORT_AY_3_891X_PORT_B
-    vm->impl_->psg->set_context_port_b(vm->impl_->psg_port_watcher,
+    impl_->psg->set_context_port_b(impl_->psg_port_watcher.get(),
                                        PsgPortWatcherDevice::kPortBId, 0xff, 0);
 #endif
-    vm->impl_->psg_port_watcher->on_port_write =
-        [vm_ptr = vm.get()](int port, std::uint32_t value) {
-          Impl* impl = vm_ptr->impl_.get();
+    impl_->psg_port_watcher->on_port_write =
+        [this](int port, std::uint32_t value) {
+          Impl* impl = impl_.get();
           if (port < 0 || port > 1) return;
           impl->psg_port_output[static_cast<std::size_t>(port)] = value & 0xff;
         };
-    detach_device_from_vm(core_vm, vm->impl_->psg_port_watcher);
+    detach_device_from_vm(core_vm, impl_->psg_port_watcher.get());
   }
 #endif
   // The serial controller of the mouse is found in the device chain; the
@@ -1195,18 +1252,17 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
   // receiver of that line, so the host sees the packet the core hands to
   // the guest.
 #if defined(NEO_MACHINE_DEVICE_Z80SIO)
-  for (DEVICE* dev = vm->impl_->emu->get_vm()->first_device; dev != nullptr;
+  for (DEVICE* dev = impl_->emu->get_vm()->first_device; dev != nullptr;
        dev = dev->next_device) {
     if (auto* sio = dynamic_cast<Z80SIO*>(dev)) {
-      VM_TEMPLATE* core_vm = vm->impl_->emu->get_vm();
-      vm->impl_->mouse_watcher =
-          new MouseRtsWatcherDevice(core_vm, vm->impl_->emu.get());
+      VM_TEMPLATE* core_vm = impl_->emu->get_vm();
+      impl_->mouse_watcher = std::make_unique<MouseRtsWatcherDevice>(core_vm, impl_->emu.get());
       // The channel 1 (the channel B) is the channel of the mouse of the
       // machine (src/vm/x1/x1.cpp).
-      sio->set_context_rts(1, vm->impl_->mouse_watcher,
+      sio->set_context_rts(1, impl_->mouse_watcher.get(),
                             MouseRtsWatcherDevice::kSignalId, 1);
-      vm->impl_->mouse_watcher->on_read = [vm_ptr = vm.get()]() {
-        Impl* impl = vm_ptr->impl_.get();
+      impl_->mouse_watcher->on_read = [this]() {
+        Impl* impl = impl_.get();
         int32_t* buffer = impl->osd != nullptr ? impl->osd->get_mouse_buffer()
                                                 : nullptr;
         if (buffer == nullptr) return;
@@ -1230,21 +1286,15 @@ Result<std::unique_ptr<IMacVm>> MacX1Vm::create(const MacX1VmOptions& options) {
         buffer[0] = 0;
         buffer[1] = 0;
       };
-      detach_device_from_vm(core_vm, vm->impl_->mouse_watcher);
+      detach_device_from_vm(core_vm, impl_->mouse_watcher.get());
       break;
     }
   }
 #endif
-  (void)vm->impl_->device_catalog.collect_from_vm(
-      vm->impl_->emu->get_vm(),
+  (void)impl_->device_catalog.collect_from_vm(
+      impl_->emu->get_vm(),
       MachineKey{"mac", std::string(CONFIG_NAME), "default"},
-      vm->impl_->memory_generation);
-  vm->impl_->width = static_cast<std::uint32_t>(vm->impl_->osd->screen_width());
-  vm->impl_->height = static_cast<std::uint32_t>(vm->impl_->osd->screen_height());
-  vm->impl_->snapshot.assign(
-      static_cast<std::size_t>(vm->impl_->width) * vm->impl_->height * 4, 0);
-  return Result<std::unique_ptr<IMacVm>>{Status{},
-                                          std::unique_ptr<IMacVm>(vm.release())};
+      impl_->memory_generation);
 }
 
 Status MacX1Vm::refresh_snapshot() {
@@ -1326,6 +1376,9 @@ MacSystemIconFeatures MacX1Vm::system_icon_features() const {
   MacSystemIconFeatures features;
 #ifdef USE_JOYSTICK
   features.has_joystick = true;
+#ifdef NEO_MAC_GUEST_JOYPAD_PORTS
+  features.joystick_ports = NEO_MAC_GUEST_JOYPAD_PORTS;
+#endif
 #endif
 #ifdef USE_MOUSE
   features.has_mouse = true;
@@ -1338,6 +1391,51 @@ MacSystemIconFeatures MacX1Vm::system_icon_features() const {
   features.pcg_dipswitch_bit = 3;
 #endif
   return features;
+}
+
+bool MacX1Vm::is_one_board_computer() const {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+  return true;
+#else
+  return false;
+#endif
+}
+
+std::string MacX1Vm::board_variant_name() const {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+  return std::string(CONFIG_NAME);
+#else
+  return std::string();
+#endif
+}
+
+Status MacX1Vm::press_board_button(int index) {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+  if (index < 0 || index >= MAX_BUTTONS)
+    return {Status::InvalidArgument, "board button index out of range"};
+  if (impl_ == nullptr || impl_->emu == nullptr)
+    return {Status::Unavailable, "VM is not initialized"};
+  impl_->emu->press_button(index);
+  return {};
+#else
+  (void)index;
+  return {Status::Unsupported, "VM has no board buttons"};
+#endif
+}
+
+int MacX1Vm::board_active_draw_ranges() const {
+#ifdef ONE_BOARD_MICRO_COMPUTER
+#ifdef MAX_DRAW_RANGES
+  return MAX_DRAW_RANGES;
+#else
+  if (impl_ != nullptr && impl_->emu != nullptr && impl_->emu->get_vm() != nullptr) {
+    return impl_->emu->get_vm()->max_draw_ranges();
+  }
+  return 0;
+#endif
+#else
+  return -1;
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -1428,6 +1526,8 @@ Status MacX1Vm::load_state_from_file(const std::string& file_path) {
 
   impl_->emu->load_state(file_path.c_str());
   impl_->osd = impl_->emu->get_osd();
+  ++impl_->memory_generation;
+  refresh_core_device_bindings();
   if (impl_->emu->get_vm() != nullptr) {
     impl_->device = impl_->emu->get_vm()->device_name();
   }
@@ -1438,7 +1538,6 @@ Status MacX1Vm::load_state_from_file(const std::string& file_path) {
   impl_->emu->now_waiting_in_debugger = true;
   impl_->emu->draw_screen();
   impl_->emu->now_waiting_in_debugger = prev_waiting;
-  ++impl_->memory_generation;
   impl_->device_catalog.set_generation(impl_->memory_generation);
   return refresh_snapshot();
 #else
@@ -1554,7 +1653,7 @@ void MacX1Vm::refresh_joystick_status() {
         word = 0;
         break;
       case MacJoystickMode::Permitted:
-        word = impl_->joystick_input[index];
+        word = impl_->joystick_input[index] | impl_->physical_pad_input[index];
         break;
       case MacJoystickMode::JoyKey:
         // The first pad is driven by the keyboard in this mode; the other
@@ -1571,6 +1670,20 @@ void MacX1Vm::refresh_joystick_status() {
 // The word is handed to the core through the joy buffer of the OSD, the same
 // seam a host joypad uses, so the guest reads it through the PSG ports of
 // the machine.
+void MacX1Vm::vm_set_physical_pads(const std::array<std::uint32_t,4>& words) {
+  if (impl_->physical_pad_input == words) return;
+  impl_->physical_pad_input = words;
+  refresh_joystick_status();
+}
+
+std::uint32_t MacX1Vm::vm_effective_pad(int device) const {
+  return device < 0 || device >= 4 ? 0 : psg_port_joy_word(device);
+}
+
+std::uint32_t MacX1Vm::vm_guest_core_pad(int device) const {
+  return device < 0 || device >= 4 ? 0 : psg_port_core_joy_word(device);
+}
+
 Status MacX1Vm::vm_set_joystick_input(int device, std::uint32_t status) {
   if (device < 0 || device > 3) {
     return invalid("the joypad device index is out of range (0..3)");
@@ -1750,6 +1863,7 @@ Status MacX1Vm::vm_reset() {
   }
   ++impl_->reset_count;
   ++impl_->memory_generation;
+  refresh_core_device_bindings();
   impl_->device_catalog.set_generation(impl_->memory_generation);
   return Status{};
 }
@@ -2126,6 +2240,57 @@ ISoundSource* MacX1Vm::sound_source() {
   return impl_->sound_source.get();
 }
 
+std::vector<std::string> MacX1Vm::sound_device_names() const {
+#ifdef USE_SOUND_VOLUME
+  // USE_SOUND_VOLUME bounds the persisted mixer slots. Like VolumeWndProc,
+  // use the caption prefix for those indices; a core may name additional
+  // channels that are not exposed by its config or volume dialog.
+  // BX-1 reserves two persisted slots but names/implements only channel zero.
+  // Expose only the declared caption prefix, never read beyond the array or
+  // invent a mixer device for the spare persisted slot.
+  constexpr auto count = std::min<std::size_t>(USE_SOUND_VOLUME,
+      sizeof(sound_device_caption) / sizeof(sound_device_caption[0]));
+  return {sound_device_caption, sound_device_caption + count};
+#else
+  return {};
+#endif
+}
+
+Result<MacSoundDeviceVolume> MacX1Vm::sound_device_volume(std::size_t device) const {
+#ifdef USE_SOUND_VOLUME
+  if (device >= USE_SOUND_VOLUME ||
+      device >= sizeof(sound_device_caption) / sizeof(sound_device_caption[0])) {
+    return {invalid("sound device index is out of range"), std::nullopt};
+  }
+  return {Status{}, MacSoundDeviceVolume{
+                        config.sound_volume_l[device], config.sound_volume_r[device]}};
+#else
+  (void)device;
+  return {Status{Status::Unsupported, "the core has no device volume controls"}, std::nullopt};
+#endif
+}
+
+Status MacX1Vm::set_sound_device_volume(std::size_t device,
+                                        MacSoundDeviceVolume volume) {
+#ifdef USE_SOUND_VOLUME
+  if (device >= USE_SOUND_VOLUME ||
+      device >= sizeof(sound_device_caption) / sizeof(sound_device_caption[0]))
+    return invalid("sound device index is out of range");
+  if (impl_->emu == nullptr) return {Status::Unavailable, "the core VM is unavailable"};
+  // Match the generated Mac INI loader and the original Windows dialog range.
+  config.sound_volume_l[device] = std::clamp(volume.left_db, -40, 0);
+  config.sound_volume_r[device] = std::clamp(volume.right_db, -40, 0);
+  impl_->emu->set_sound_device_volume(static_cast<int>(device),
+                                      config.sound_volume_l[device],
+                                      config.sound_volume_r[device]);
+  return {};
+#else
+  (void)device;
+  (void)volume;
+  return {Status::Unsupported, "the core has no device volume controls"};
+#endif
+}
+
 std::uint32_t MacX1Vm::sound_sample_rate() const {
   const int rate = impl_->emu != nullptr ? impl_->emu->get_sound_rate() : 0;
   if (rate > 0) return static_cast<std::uint32_t>(rate);
@@ -2172,6 +2337,12 @@ Status MacX1Vm::load_core_config(const std::string& path) {
   impl_->config_path = path;
   if (impl_->emu != nullptr) {
     impl_->emu->update_config();
+#ifdef USE_SOUND_VOLUME
+    // update_config alone does not reapply mixer levels on a running VM.
+    for (int i = 0; i < USE_SOUND_VOLUME; ++i) {
+      impl_->emu->set_sound_device_volume(i, config.sound_volume_l[i], config.sound_volume_r[i]);
+    }
+#endif
   }
   return Status{};
 }
@@ -2186,9 +2357,75 @@ Status MacX1Vm::save_core_config(const std::string& path) const {
   return Status{};
 }
 
+int MacX1Vm::device_menu_radio_limit(const std::string& field) const {
+  if (field == "cpu_power") return 5;
+#ifdef USE_BOOT_MODE
+  if (field == "boot_mode") return USE_BOOT_MODE;
+#endif
+#ifdef USE_CPU_TYPE
+  if (field == "cpu_type") return USE_CPU_TYPE;
+#endif
+#ifdef USE_DEVICE_TYPE
+  if (field == "device_type") return USE_DEVICE_TYPE;
+#endif
+#ifdef USE_DRIVE_TYPE
+  if (field == "drive_type") return USE_DRIVE_TYPE;
+#endif
+#ifdef USE_KEYBOARD_TYPE
+  if (field == "keyboard_type") return USE_KEYBOARD_TYPE;
+#endif
+#ifdef USE_MOUSE_TYPE
+  if (field == "mouse_type") return USE_MOUSE_TYPE;
+#endif
+#ifdef USE_JOYSTICK_TYPE
+  if (field == "joystick_type") return USE_JOYSTICK_TYPE;
+#endif
+#ifdef USE_SOUND_TYPE
+  if (field == "sound_type") return USE_SOUND_TYPE;
+#endif
+#ifdef USE_MONITOR_TYPE
+  if (field == "monitor_type") return USE_MONITOR_TYPE;
+#endif
+#ifdef USE_PRINTER_TYPE
+  if (field == "printer_type") return USE_PRINTER_TYPE;
+#endif
+#ifdef USE_SERIAL_TYPE
+  if (field == "serial_type") return USE_SERIAL_TYPE;
+#endif
+  return 0;
+}
+
 bool MacX1Vm::read_core_config_int(const std::string& field,
                                    std::int32_t* value) const {
   if (value == nullptr) return false;
+  [[maybe_unused]] int bit = 0;
+#ifdef USE_BOOT_MODE
+  if (field == "boot_mode") { *value = config.boot_mode; return true; }
+#endif
+#ifdef USE_CPU_TYPE
+  if (field == "cpu_type") { *value = config.cpu_type; return true; }
+#endif
+#ifdef USE_DEVICE_TYPE
+  if (field == "device_type") { *value = config.device_type; return true; }
+#endif
+#ifdef USE_MOUSE_TYPE
+  if (field == "mouse_type") { *value = config.mouse_type; return true; }
+#endif
+#ifdef USE_JOYSTICK_TYPE
+  if (field == "joystick_type") { *value = config.joystick_type; return true; }
+#endif
+#ifdef USE_DIPSWITCH
+  if (parse_indexed_field(field, "dipswitch_bit_", 32, &bit)) {
+    *value = (static_cast<std::uint32_t>(config.dipswitch) & (std::uint32_t{1} << bit)) != 0;
+    return true;
+  }
+#endif
+#ifdef USE_OPTION_SWITCH
+  if (parse_indexed_field(field, "option_switch_bit_", 32, &bit)) {
+    *value = (static_cast<std::uint32_t>(config.option_switch) & (std::uint32_t{1} << bit)) != 0;
+    return true;
+  }
+#endif
 #ifdef USE_DRIVE_TYPE
   if (field == "drive_type") { *value = config.drive_type; return true; }
 #endif
@@ -2256,6 +2493,11 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
   [[maybe_unused]] int joy_pad = 0;
   [[maybe_unused]] int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
+  if (parse_indexed_field(field, "floppy_write_protected_", USE_FLOPPY_DISK, &idx)) {
+    if (impl_->emu == nullptr || !impl_->emu->is_floppy_disk_inserted(idx)) return false;
+    *value = impl_->emu->is_floppy_disk_protected(idx) ? 1 : 0;
+    return true;
+  }
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     *value = config.correct_disk_timing[idx] ? 1 : 0;
     return true;
@@ -2307,6 +2549,38 @@ bool MacX1Vm::read_core_config_int(const std::string& field,
 
 bool MacX1Vm::write_core_config_int(const std::string& field,
                                     std::int32_t value) {
+  [[maybe_unused]] int bit = 0;
+#ifdef USE_BOOT_MODE
+  if (field == "boot_mode") { config.boot_mode = value; return true; }
+#endif
+#ifdef USE_CPU_TYPE
+  if (field == "cpu_type") { config.cpu_type = value; return true; }
+#endif
+#ifdef USE_DEVICE_TYPE
+  if (field == "device_type") { config.device_type = value; return true; }
+#endif
+#ifdef USE_MOUSE_TYPE
+  if (field == "mouse_type") { config.mouse_type = value; return true; }
+#endif
+#ifdef USE_JOYSTICK_TYPE
+  if (field == "joystick_type") { config.joystick_type = value; return true; }
+#endif
+#ifdef USE_DIPSWITCH
+  if (parse_indexed_field(field, "dipswitch_bit_", 32, &bit)) {
+    const auto mask = std::uint32_t{1} << bit;
+    auto bits = static_cast<std::uint32_t>(config.dipswitch);
+    config.dipswitch = value != 0 ? (bits | mask) : (bits & ~mask);
+    return true;
+  }
+#endif
+#ifdef USE_OPTION_SWITCH
+  if (parse_indexed_field(field, "option_switch_bit_", 32, &bit)) {
+    const auto mask = std::uint32_t{1} << bit;
+    auto bits = static_cast<std::uint32_t>(config.option_switch);
+    config.option_switch = value != 0 ? (bits | mask) : (bits & ~mask);
+    return true;
+  }
+#endif
 #ifdef USE_DRIVE_TYPE
   if (field == "drive_type") { config.drive_type = value; return true; }
 #endif
@@ -2377,6 +2651,11 @@ bool MacX1Vm::write_core_config_int(const std::string& field,
   [[maybe_unused]] int joy_pad = 0;
   [[maybe_unused]] int joy_button = 0;
 #ifdef USE_FLOPPY_DISK
+  if (parse_indexed_field(field, "floppy_write_protected_", USE_FLOPPY_DISK, &idx)) {
+    if (impl_->emu == nullptr || !impl_->emu->is_floppy_disk_inserted(idx)) return false;
+    impl_->emu->is_floppy_disk_protected(idx, value != 0);
+    return true;
+  }
   if (parse_indexed_field(field, "correct_disk_timing_", USE_FLOPPY_DISK, &idx)) {
     config.correct_disk_timing[idx] = (value != 0);
     return true;

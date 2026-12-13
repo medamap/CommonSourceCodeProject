@@ -23,7 +23,7 @@
 #include "../i286.h"
 #endif
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../mc6809.h"
 #include "../mc6840.h"
 #include "../msm58321.h"

@@ -21,7 +21,7 @@
 #include "../hd46505.h"
 #include "../i8255.h"
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../mz1p17.h"
 #include "../noise.h"
 //#include "../pcpr201.h"

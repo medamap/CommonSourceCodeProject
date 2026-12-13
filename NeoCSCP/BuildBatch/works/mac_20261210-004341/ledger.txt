@@ -1,0 +1,1 @@
+FAIL	fm16beta_i186	5.62s	src/vm/mc6809.cpp:136:5: error: use of undeclared identifier 'osd'

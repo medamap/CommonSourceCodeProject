@@ -1,0 +1,4 @@
+OK	fm77av40	0.35s	39 devices
+OK	fm77av40ex	0.06s	39 devices
+OK	x1turbo	0.06s	42 devices
+OK	tk80bs	0.07s	14 devices

@@ -17,11 +17,14 @@
 #define SIG_PCM1BIT_SIGNAL	0
 #define SIG_PCM1BIT_ON		1
 #define SIG_PCM1BIT_MUTE	2
+#define SIG_PCM1BIT_DECAY	3
 
 class PCM1BIT : public DEVICE
 {
 private:
 	bool signal, on, mute, realtime;
+	bool decay_enabled, decay_speaker_on, decay_active;
+	float decay_gain;
 	int changed;
 	uint32_t prev_clock;
 	int positive_clocks, negative_clocks;

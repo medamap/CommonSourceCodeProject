@@ -17,7 +17,7 @@
 #include "../disk.h"
 #include "../hd46505.h"
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../memory.h"
 #include "../noise.h"
 #include "../not.h"

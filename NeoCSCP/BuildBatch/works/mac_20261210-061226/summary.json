@@ -1,0 +1,200 @@
+{
+  "schema": "neocscp-allexecute/2",
+  "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210",
+  "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-061226",
+  "platform": "mac",
+  "stamp": "mac_20261210",
+  "artifact_stamp": "mac_20261210",
+  "works_stamp": "mac_20261210-061226",
+  "machines": [
+    "fm77av40",
+    "fm77av40ex",
+    "x1turbo",
+    "tk80bs"
+  ],
+  "machine_count": 4,
+  "started_at": "2026-12-10T06:12:26",
+  "duration_seconds": 450.08,
+  "stages": {
+    "freshness": {
+      "menu": {
+        "machines": {
+          "fm77av40": {
+            "sources": "fresh",
+            "differences": []
+          },
+          "fm77av40ex": {
+            "sources": "fresh",
+            "differences": []
+          },
+          "x1turbo": {
+            "sources": "fresh",
+            "differences": []
+          },
+          "tk80bs": {
+            "sources": "fresh",
+            "differences": []
+          }
+        },
+        "sources": {
+          "state": "fresh",
+          "drift": [],
+          "missing_data": []
+        },
+        "menu-code": {
+          "path": "NeoCSCP/platform/mac/mac_menu_data_per_machine.cpp",
+          "state": "fresh",
+          "differences": []
+        },
+        "stopped": false
+      },
+      "i18n": {
+        "labels": {
+          "path": "persistent/resource-labels/labels.json",
+          "state": "fresh",
+          "sha256": "c7a6ed332effa2cc21406a00b729c4e7509bd91188efa590155a8971b0d1c3e1"
+        },
+        "actions": {
+          "path": "NeoCSCP/platform/mac/mac_menu_actions_data.cpp",
+          "state": "fresh",
+          "differences": []
+        },
+        "font": {
+          "path": "persistent/font/dotgothic16/DotGothic16-Regular.ttf",
+          "state": "fresh",
+          "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1"
+        },
+        "strings": {
+          "path": "NeoCSCP/platform/mac/mac_strings.cpp",
+          "state": "fresh",
+          "sha256": "51aa6ad12dd14f7656d45794376ad368b4a0ebb02a5bfeb540c162aa6a304522",
+          "note": "the per-language string table is written by hand and has no generator in this checkout; the chain carries its digest instead of a generated stage"
+        }
+      },
+      "stopped": false,
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-061226"
+    },
+    "generation": {
+      "total": 4,
+      "succeeded": 4,
+      "failed": 0,
+      "succeeded_machines": [
+        "fm77av40",
+        "fm77av40ex",
+        "x1turbo",
+        "tk80bs"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "run_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-061226/generation",
+      "out_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm",
+      "started_at": "2026-12-10T06:12:26",
+      "duration_seconds": 0.55,
+      "targets": 132
+    },
+    "precheck": {
+      "total": 4,
+      "succeeded": 4,
+      "failed": 0,
+      "succeeded_machines": [
+        "fm77av40",
+        "fm77av40ex",
+        "x1turbo",
+        "tk80bs"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-061226/precheck",
+      "started_at": "2026-12-10T06:14:11",
+      "duration_seconds": 104.19
+    },
+    "build": {
+      "total": 4,
+      "succeeded": 4,
+      "failed": 0,
+      "succeeded_machines": [
+        "fm77av40",
+        "fm77av40ex",
+        "x1turbo",
+        "tk80bs"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210",
+      "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-061226",
+      "platform": "mac",
+      "started_at": "2026-12-10T06:14:11",
+      "duration_seconds": 341.81,
+      "signing": {
+        "requested": null,
+        "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+        "sha1": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+        "mode": "certificate",
+        "found": true,
+        "note": "signed with the local certificate: NeoCSCP Local Code Signing"
+      },
+      "artifact_checksums": {
+        "checksum_file": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261210/SHA256SUMS",
+        "bundles": [
+          "fm16beta_i186.app",
+          "fm16beta_i286.app",
+          "fm16pi.app",
+          "fm7.app",
+          "fm77.app",
+          "fm77av.app",
+          "fm77av40.app",
+          "fm77av40ex.app",
+          "fm77l4.app",
+          "fm8.app",
+          "fmr30_i286.app",
+          "fmr30_i86.app",
+          "fmr50_i286.app",
+          "fmr50_i386.app",
+          "fmr50_i486.app",
+          "fmr60.app",
+          "fmr70.app",
+          "fmr80.app",
+          "hux883.app",
+          "j3100gt.app",
+          "j3100sl.app",
+          "jx.app",
+          "mz2200.app",
+          "mz2800.app",
+          "mz5500.app",
+          "mz6500.app",
+          "mz6550.app",
+          "n5200.app",
+          "pc100.app",
+          "pc8801.app",
+          "pc8801mk2.app",
+          "pc9801.app",
+          "pc9801e.app",
+          "pc9801ra.app",
+          "pc9801u.app",
+          "pc9801vf.app",
+          "pc9801vm.app",
+          "pc9801vx.app",
+          "pc98do.app",
+          "pc98ha.app",
+          "pc98lt.app",
+          "pc98rl.app",
+          "pc98xa.app",
+          "pc98xl.app",
+          "tk80bs.app",
+          "x1turbo.app"
+        ]
+      }
+    }
+  },
+  "total": 4,
+  "succeeded": 4,
+  "failed": 0,
+  "succeeded_machines": [
+    "fm77av40",
+    "fm77av40ex",
+    "x1turbo",
+    "tk80bs"
+  ],
+  "failed_machines": [],
+  "reason_histogram": {}
+}

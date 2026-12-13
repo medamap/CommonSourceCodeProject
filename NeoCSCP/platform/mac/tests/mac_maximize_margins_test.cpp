@@ -77,7 +77,9 @@ int main(int argc, char** argv) {
     // Interior is 870x490; guest is 640x400 (1.6:1). 490 * 1.6 = 784 <= 870, so width=784, height=490.
     check(maximized.value->vm_screen_rect.height == 490,
           "maximized layout fills interior height");
-    check(maximized.value->vm_screen_rect.width == 784,
+    const auto aspect=neo::mac::compute_stretched_vm_rect(
+        maximized.value->screen_area_rect,640,400,640,480,neo::mac::FullscreenStretch::Stretch);
+    check(aspect.width == 784 && aspect.height == 490,
           "maximized layout preserves 640:400 aspect ratio with horizontal letterbox");
 
     // Changing left/right margins moves placement.

@@ -95,7 +95,7 @@
     <ClCompile Include="..\src\vm\ls393.cpp">
       <Filter>Source Files\VM Common Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\src\vm\mb8877.cpp">
+    <ClCompile Include="..\src\vm\mb8877_compat.cpp">
       <Filter>Source Files\VM Common Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\src\vm\mc6850.cpp">
@@ -181,7 +181,7 @@
     <ClInclude Include="..\src\vm\ls393.h">
       <Filter>Header Files\VM Common Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\src\vm\mb8877.h">
+    <ClInclude Include="..\src\vm\mb8877_compat.h">
       <Filter>Header Files\VM Common Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\src\vm\mc6850.h">

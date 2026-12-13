@@ -1,0 +1,3 @@
+OK	mz2500	0.34s	46 devices
+OK	x1turbo	0.07s	42 devices
+OK	tk80bs	0.07s	14 devices

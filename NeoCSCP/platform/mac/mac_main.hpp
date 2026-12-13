@@ -143,6 +143,10 @@ class MacMainHost {
   PresentationPath active_render_backend() const;
   std::string render_backend_summary() const;
 
+  // Samples the real NSWindow / contentView / CALayer presented content and
+  // surface readback statistics as a JSON object for verification.
+  std::string probe_window_content_json() const;
+
   // Active sound wiring status and metrics (TEM-0134).
   bool sound_streaming() const;
   SoundMetrics sound_metrics() const;
@@ -185,6 +189,10 @@ class MacMainHost {
   std::uint64_t live_resize_saves() const;
   std::uint64_t move_saves() const;
   std::uint64_t exit_saves() const;
+
+  // Attaches/syncs the shell's TEM-0308 one-board WsObject hit-testing subtree
+  // (built via make_board_object()) in event_root under icons/menu/media.
+  Status sync_board_events();
 
   // Attaches/syncs the shell's TEM-0090 icons/wallpaper WsObject hit-testing
   // layer in event_root (under the menu overlay, above the bare surface).

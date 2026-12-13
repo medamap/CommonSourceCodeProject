@@ -51,6 +51,8 @@ struct MacFontGlyph {
 // the punctuation and the ideographs, and no kana, so it never depends on
 // the kana of the Japanese locale.
 std::vector<std::uint32_t> mac_menu_locale_charset(const std::string& locale);
+// One atlas for the runtime switcher, retaining the Japanese base ordering.
+std::vector<std::uint32_t> mac_shared_menu_charset();
 
 // True when the codepoint is in the character set of the locale.
 bool mac_menu_locale_has_codepoint(const std::string& locale, std::uint32_t codepoint);

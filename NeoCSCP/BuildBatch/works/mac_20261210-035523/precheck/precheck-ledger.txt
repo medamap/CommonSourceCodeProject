@@ -1,0 +1,9 @@
+OK	fm7	27.62s	59 sources
+OK	fm77	26.43s	59 sources
+OK	fm77av	26.08s	59 sources
+OK	fm77l4	26.19s	59 sources
+OK	fm8	26.02s	59 sources
+OK	fm16beta_i186	25.85s	59 sources
+OK	fm16beta_i286	25.65s	59 sources
+OK	x1turbo	25.7s	59 sources
+OK	tk80bs	25.67s	59 sources

@@ -7,26 +7,8 @@
 
 namespace neo::mac {
 
-// The UI string table of the Mac shell (TEM-0156).  The strings the
-// user sees are data, not literals in the code: each string has an id
-// and a text per locale.  The supported locales are "en" and "ja";
-// any other locale falls back to "en".
-//
-// Lookup rule: the text of the requested locale, else the "en" text.
-// The table is complete for "en" by construction (the unit checks
-// assert that every id has both texts), so a lookup never surfaces a
-// bare id or an empty string for a known id.
-//
-// Japanese texts that render through the menu font atlas are written in
-// ordinary Japanese: a word that has a kanji spelling is written with it
-// (TEM-0249).  The charset of the "ja" locale carries ASCII, the CJK
-// punctuation, the kana and the ideographs, so every text of the table
-// and every label of the menu renders in the canvas (the blocks of the
-// ideographs cover the kanji of the texts and the kanji of the file names
-// of the media; see `mac_ui_ja_extra_charset` and
-// `mac_menu_locale_charset`, TEM-0253 and TEM-0249).  The rule of the kana
-// writing is abolished: the unit checks of the i18n follow the charset of
-// the locale and not the other way round.
+// Cached UTF-8 catalogs in Contents/Resources/i18n. UI values fall back to
+// English and then to the id; untranslated menu labels keep their base text.
 
 // One UI string in the requested locale ("en" fallback).
 std::string mac_ui_string(const std::string& id, const std::string& locale);
@@ -50,12 +32,15 @@ std::vector<std::uint32_t> mac_ui_ja_extra_charset();
 const std::map<std::string, std::string>& mac_menu_label_overrides(
     const std::string& locale);
 
-// Resolves the effective UI locale: an explicit setting ("ja" or
-// "en") wins; the setting "system" (or anything else) follows the
-// system language (a BCP-47 / POSIX language string such as "ja-JP"
-// or "en_US"); a system language other than Japanese falls back to
-// "en".
+// Characters used by the local UI strings and menu overrides.
+std::vector<std::uint32_t> mac_locale_text_charset(const std::string& locale);
+
+// Explicit locale wins; system tags are resolved by base language.
 std::string mac_resolve_ui_locale(const std::string& system_language,
                                   const std::string& setting);
+
+// Legacy en/ja menu settings follow the UI locale. A new locale can
+// explicitly override just the menu labels.
+std::string mac_resolve_menu_locale(const std::string& ui_locale, const std::string& menu_setting);
 
 }  // namespace neo::mac

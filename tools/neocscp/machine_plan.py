@@ -378,6 +378,8 @@ def device_keys_of_sources(vm_sources: Sequence[str]) -> List[str]:
             if key.endswith(suffix):
                 key = key[: -len(suffix)]
                 break
+        if key == "mb8877_compat":
+            key = "mb8877"
         if key and key not in keys:
             keys.append(key)
     return sorted(keys)
@@ -413,6 +415,8 @@ def core_device_keys(root: Path) -> frozenset:
                 relative = path.relative_to(vm_root).as_posix()
                 if relative.endswith(".h"):
                     relative = relative[:-2]
+                if relative == "mb8877_compat":
+                    relative = "mb8877"
                 keys.add(relative)
     result = frozenset(keys)
     _CHIP_KEYS_CACHE[key] = result

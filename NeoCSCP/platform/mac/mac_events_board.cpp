@@ -9,6 +9,8 @@ namespace {
 
 // The binding of one hit region of a board.
 struct BoardBinding {
+  std::string placement;
+  neo::Rect bounds{};
   std::optional<neo::VirtualKey> virtual_key;
   std::optional<neo::CommandKey> command;
 };
@@ -20,13 +22,18 @@ struct BoardBinding {
 // names no binding generation, so the action carries zero.
 class WsBoardHandler final : public IWsObjectHandler {
  public:
-  WsBoardHandler(const neo::gui::BoardDocument& document, IWsActionSink* sink)
-      : sink_(sink) {
+  WsBoardHandler(const neo::gui::BoardDocument& document,
+                 const neo::gui::BoardTransform& transform, IWsActionSink* sink,
+                 BoardPointerHandler pointer)
+      : sink_(sink), pointer_(std::move(pointer)) {
     for (const auto& region : document.hit_regions) {
       BoardBinding binding;
+      binding.placement = region.placement_id;
       if (region.virtual_key) binding.virtual_key = neo::VirtualKey{*region.virtual_key};
       for (const auto& layer : document.layers) {
         if (layer.id != region.placement_id) continue;
+        (void)neo::gui::map_board_rect_to_surface(transform, layer.destination,
+                                                 &binding.bounds);
         if (!binding.virtual_key && layer.held_virtual_key) {
           binding.virtual_key = neo::VirtualKey{*layer.held_virtual_key};
         }
@@ -43,6 +50,10 @@ class WsBoardHandler final : public IWsObjectHandler {
     const auto found = bindings_.find(object_id);
     if (found == bindings_.end()) return false;
     const BoardBinding& binding = found->second;
+    const auto& b = binding.bounds;
+    const bool inside = event.x >= b.x && event.y >= b.y &&
+                        event.x < b.x + b.width && event.y < b.y + b.height;
+    if (pointer_ && pointer_(binding.placement, event, inside)) return true;
     if (event.phase == MacPointerPhase::Down) {
       bool consumed = false;
       if (binding.command) {
@@ -81,6 +92,7 @@ class WsBoardHandler final : public IWsObjectHandler {
  private:
   std::unordered_map<std::string, BoardBinding> bindings_;
   IWsActionSink* sink_ = nullptr;
+  BoardPointerHandler pointer_;
   std::uint64_t sequence_ = 0;
 };
 
@@ -88,10 +100,12 @@ class WsBoardHandler final : public IWsObjectHandler {
 
 std::unique_ptr<WsObject> make_board_object(const neo::gui::BoardDocument& document,
                                              const neo::gui::BoardTransform& transform,
-                                             IWsActionSink* sink) {
+                                             IWsActionSink* sink,
+                                             BoardPointerHandler pointer) {
   auto root = std::unique_ptr<WsObject>(new WsObject("board", transform.viewport, nullptr));
   root->set_interactive(false);
-  auto handler = std::make_shared<WsBoardHandler>(document, sink);
+  auto handler = std::make_shared<WsBoardHandler>(document, transform, sink,
+                                                std::move(pointer));
   for (const auto& region : document.hit_regions) {
     const neo::gui::BoardLayer* layer = nullptr;
     for (const auto& candidate : document.layers) {

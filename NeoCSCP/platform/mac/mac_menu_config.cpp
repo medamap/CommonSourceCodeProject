@@ -24,7 +24,7 @@ namespace {
 //
 // `is_core_field` distinguishes the 5 persisted fields owned by the M4
 // persistent-pipeline generated config (`NeoCSCP/src/wasm/x1turbo/src/config.cpp`)
-// from the 11 frontend-only GUI fields that protected core never references.
+// from the frontend-only GUI fields that protected core never references.
 struct FieldEntry {
   const char* field;
   const char* section;
@@ -42,6 +42,8 @@ const FieldEntry kFields[] = {
      offsetof(MacMenuConfig, mouse_enabled)},
     {"mouse_sensitivity", "Mouse", "MouseSensitivity", false, false,
      offsetof(MacMenuConfig, mouse_sensitivity)},
+    {"wheel_sensitivity", "Mouse", "WheelSensitivity", false, false,
+     offsetof(MacMenuConfig, wheel_sensitivity)},
     {"shader_type", "Screen", "ShaderType", false, false, offsetof(MacMenuConfig, shader_type)},
     {"shader_dot", "Screen", "ShaderDot", false, false, offsetof(MacMenuConfig, shader_dot)},
     {"shader_superimpose", "Screen", "ShaderSuperImpose", false, false,

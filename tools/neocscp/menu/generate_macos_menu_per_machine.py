@@ -55,7 +55,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
     __package__ = "tools.neocscp.menu"
 
-from .product_local import PRODUCT_LOCAL_NODES
+from .product_local import PRODUCT_LOCAL_NODES, mac_platform_nodes
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
 DATA_DIR = pathlib.Path("persistent/menu-data")
@@ -111,7 +111,7 @@ def platform_rows(draft: dict, proposal: dict) -> tuple[list[dict], list[int]]:
     platform layer of the product is the same layer in every table.
     """
     product = draft.get("mac_product_menu", {})
-    nodes = product.get("nodes", [])
+    nodes = mac_platform_nodes(product)
     labels = {node["id"]: node.get("label", "") for node in proposal["nodes"]}
     index_of: dict[str, int] = {}
     rows: list[dict] = []
@@ -174,7 +174,8 @@ def platform_rows(draft: dict, proposal: dict) -> tuple[list[dict], list[int]]:
 
 
 def machine_rows(
-    machine: str, data: dict, known: set[str], markers: dict[tuple[int, ...], str]
+    machine: str, data: dict, known: set[str], markers: dict[tuple[int, ...], str],
+    device_commands: set[str]
 ) -> tuple[list[dict], list[int]]:
     """The rows of the registered tree of one machine."""
     rows: list[dict] = []
@@ -193,6 +194,8 @@ def machine_rows(
         enabled = True
         if kind == "command":
             if not command:
+                enabled = False
+            elif command in device_commands and ".rc marks GRAYED" in node.get("note", ""):
                 enabled = False
             elif command not in known:
                 # The ledger of the commands does not know the command:
@@ -542,7 +545,9 @@ def render(machines: list[dict], draft_hash: str) -> str:
 
 def build() -> tuple[str, list[dict]]:
     draft = load_draft()
-    known = known_commands(draft)
+    from tools.neocscp.menu.generate_macos_menu_actions import Labels, LABELS, win_device_actions
+    device_commands = set(win_device_actions(Labels(json.loads((REPO / LABELS).read_text(encoding="utf-8")))))
+    known = known_commands(draft) | device_commands
     proposal = json.loads((REPO / PROPOSAL).read_text(encoding="utf-8"))
     platform, platform_roots = platform_rows(draft, proposal)
     machines: list[dict] = []
@@ -552,7 +557,7 @@ def build() -> tuple[str, list[dict]]:
         if machine != path.stem:
             raise ValueError(f"the machine of {path} is not the name of the file: {machine}")
         row_markers = provisional_row_markers(data)
-        rows, roots = machine_rows(machine, data, known, row_markers)
+        rows, roots = machine_rows(machine, data, known, row_markers, device_commands)
         # The platform layer is appended after the rows of the machine, as
         # the shared table does: the node indices of the machine stay
         # stable and the platform layer is the last top level of the menu.

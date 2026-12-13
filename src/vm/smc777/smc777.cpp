@@ -16,7 +16,7 @@
 #include "../datarec.h"
 #include "../disk.h"
 #include "../hd46505.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #if defined(_SMC70)
 #include "../msm58321.h"
 #endif

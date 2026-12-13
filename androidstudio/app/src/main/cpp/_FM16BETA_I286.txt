@@ -21,7 +21,7 @@ set(HEADER
         ../../../../../src/vm/i8251.h
         ../../../../../src/vm/i8259.h
         ../../../../../src/vm/io.h
-        ../../../../../src/vm/mb8877.h
+        ../../../../../src/vm/mb8877_compat.h
         ../../../../../src/vm/mc6809.h
         ../../../../../src/vm/mc6809_consts.h
         ../../../../../src/vm/mc6840.h
@@ -59,7 +59,7 @@ add_library(native-activity SHARED
         ../../../../../src/vm/i8251.cpp
         ../../../../../src/vm/i8259.cpp
         ../../../../../src/vm/io.cpp
-        ../../../../../src/vm/mb8877.cpp
+        ../../../../../src/vm/mb8877_compat.cpp
         ../../../../../src/vm/mc6809.cpp
         ../../../../../src/vm/mc6809_base.cpp
         ../../../../../src/vm/mc6840.cpp

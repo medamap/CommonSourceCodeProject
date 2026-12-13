@@ -10,7 +10,7 @@
 */
 
 #include "floppy.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 
 #define EVENT_MOTOR_ON	0
 #define EVENT_MOTOR_OFF	1

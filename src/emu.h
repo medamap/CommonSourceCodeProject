@@ -412,10 +412,10 @@ public:
 	
 	// socket
 #ifdef USE_SOCKET
-#if defined(__ANDROID__)
-	int get_socket(int ch);
-#else
+#if defined(_WIN32)
 	SOCKET get_socket(int ch);
+#else
+	int get_socket(int ch);
 #endif
 	void notify_socket_connected(int ch);
 	void notify_socket_disconnected(int ch);

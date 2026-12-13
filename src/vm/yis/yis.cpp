@@ -18,7 +18,7 @@
 #include "../am9511.h"
 #include "../beep.h"
 #include "../disk.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../mc6820.h"
 #include "../mc6844.h"
 #include "../mc6850.h"

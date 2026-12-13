@@ -207,6 +207,12 @@ class MacControlController final : public IMacStepHooks {
   // port) and the buttons are absolute (bit0 left, bit1 right, bit2 middle).
   Status inject_mouse(std::int32_t dx, std::int32_t dy, std::uint32_t buttons);
 
+  // TEM-0309: routes a physical host keyboard event through the M4 key
+  // abstraction layer (MacInput -> InputRouter -> ProfileKeyMapper ->
+  // LegacyKeyBridge -> AggregateSink -> VM) instead of bypassing it.
+  Status inject_host_key(const MacHostKeyEvent& event);
+  Status release_host_keys();
+
   // TEM-0233: the mouse state of the core (the state the guest reads).
   Status mouse_state(MacVmMouseState* out) const;
 

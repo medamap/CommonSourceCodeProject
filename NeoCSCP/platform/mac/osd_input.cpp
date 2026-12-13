@@ -130,7 +130,7 @@ constexpr KeyBinding kBindings[] = {
     {mac_key::kOption, legacy::kLMenu, neo::KeyLocation::Left, "Keyboard.Legacy.VK_LMENU"},
     {mac_key::kRightOption, legacy::kRMenu, neo::KeyLocation::Right, "Keyboard.Legacy.VK_RMENU"},
     {mac_key::kCommand, legacy::kLWin, neo::KeyLocation::Left, "Keyboard.Legacy.VK_LWIN"},
-    {mac_key::kRightCommand, 0x5C, neo::KeyLocation::Right, "Keyboard.Legacy.VK_RWIN"},
+    {mac_key::kRightCommand, legacy::kRWin, neo::KeyLocation::Right, "Keyboard.Legacy.VK_RWIN"},
     {mac_key::kCapsLock, legacy::kCapital, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_CAPITAL"},
     {mac_key::kF1, legacy::kF1, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_F1"},
     {mac_key::kF2, legacy::kF2, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_F2"},
@@ -167,6 +167,17 @@ constexpr KeyBinding kBindings[] = {
     {mac_key::kKeypadClear, legacy::kClear, neo::KeyLocation::Numpad, "Keyboard.Legacy.VK_CLEAR"},
     {mac_key::kKeypadEquals, legacy::kOemPlus, neo::KeyLocation::Numpad, "Keyboard.Legacy.VK_OEM_PLUS"},
     {mac_key::kKeypadEnter, legacy::kReturn, neo::KeyLocation::Numpad, "Keyboard.Legacy.VK_RETURN"},
+    // TEM-0309: complete coverage for the remaining legacy codes required by
+    // core machine tables (VK_PAUSE, VK_KANA, VK_INSERT, VK_SEPARATOR,
+    // VK_F18..VK_F20, VK_NUMLOCK).
+    {mac_key::kPause, legacy::kPause, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_PAUSE"},
+    {mac_key::kJisKana, legacy::kKana, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_KANA"},
+    {mac_key::kInsert, legacy::kInsert, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_INSERT"},
+    {mac_key::kJisKeypadComma, legacy::kSeparator, neo::KeyLocation::Numpad, "Keyboard.Legacy.VK_SEPARATOR"},
+    {mac_key::kF18, legacy::kF18, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_F18"},
+    {mac_key::kF19, legacy::kF19, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_F19"},
+    {mac_key::kF20, legacy::kF20, neo::KeyLocation::Standard, "Keyboard.Legacy.VK_F20"},
+    {mac_key::kNumLock, legacy::kNumLock, neo::KeyLocation::Numpad, "Keyboard.Legacy.VK_NUMLOCK"},
 };
 
 constexpr std::size_t kBindingCount = sizeof(kBindings) / sizeof(kBindings[0]);
@@ -337,6 +348,7 @@ Status MacInput::initialize(const MacInputConfig& config) {
 
   key_status_.fill(0);
   joy_status_.fill(0);
+  physical_joy_to_key_word_ = 0;
   mouse_buffer_.fill(0);
   joy_to_key_status_.fill(false);
   mouse_status_ = MouseStatus{};
@@ -505,10 +517,18 @@ Status MacInput::host_joystick(const MacJoystickEvent& event) {
     return {Status::InvalidArgument, "joystick device index is out of range"};
   }
   const auto index = static_cast<std::size_t>(event.device_index);
-  if (!event.connected) {
-    joy_status_[index] = 0;
-    return {};
-  }
+  joy_status_[index] = joystick_word(event);
+  return {};
+}
+
+bool MacInput::set_physical_joy_to_key_word(std::uint32_t word) {
+  if (physical_joy_to_key_word_ == word) return false;
+  physical_joy_to_key_word_ = word;
+  return true;
+}
+
+std::uint32_t MacInput::joystick_word(const MacJoystickEvent& event) const {
+  if (!event.connected) return 0;
   const std::int32_t deadzone = joy_to_key_.deadzone;
   std::uint32_t status = 0;
   if (event.axis_y < -deadzone) status |= 0x00000001;  // up
@@ -516,8 +536,7 @@ Status MacInput::host_joystick(const MacJoystickEvent& event) {
   if (event.axis_x < -deadzone) status |= 0x00000004;  // left
   if (event.axis_x > deadzone) status |= 0x00000008;   // right
   status |= (event.buttons & 0x0f) << 4;
-  joy_status_[index] = status;
-  return {};
+  return status;
 }
 
 Status MacInput::host_text(const neo::TextInputEvent& event) { return router_->text(event); }
@@ -539,7 +558,7 @@ Status MacInput::update_input() {
 
 Status MacInput::apply_joy_to_key() {
   if (!joy_to_key_.enabled) return {};
-  const std::uint32_t status = joy_status_[0];
+  const std::uint32_t status = joy_status_[0] | physical_joy_to_key_word_;
   const bool up = (status & 0x01) != 0;
   const bool down = (status & 0x02) != 0;
   const bool left = (status & 0x04) != 0;

@@ -8,7 +8,7 @@
 */
 
 #include "floppy.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../disk.h"
 
 void FLOPPY::reset()

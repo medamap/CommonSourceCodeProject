@@ -29,7 +29,7 @@
 //#include "../i386.h"
 #endif
 #include "../io.h"
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../msm58321.h"
 #include "../noise.h"
 #include "../pcm1bit.h"

@@ -13,7 +13,7 @@
 #include "../mc6809.h"
 #include "../z80.h"
 
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../disk.h"
 #if defined(HAS_DMA)
 #include "hd6844.h"

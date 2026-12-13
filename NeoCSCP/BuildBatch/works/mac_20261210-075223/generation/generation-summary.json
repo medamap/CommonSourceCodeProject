@@ -1,0 +1,17 @@
+{
+  "total": 3,
+  "succeeded": 3,
+  "failed": 0,
+  "succeeded_machines": [
+    "mz2500",
+    "x1turbo",
+    "tk80bs"
+  ],
+  "failed_machines": [],
+  "reason_histogram": {},
+  "run_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261210-075223/generation",
+  "out_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm",
+  "started_at": "2026-12-10T07:52:23",
+  "duration_seconds": 0.49,
+  "targets": 132
+}

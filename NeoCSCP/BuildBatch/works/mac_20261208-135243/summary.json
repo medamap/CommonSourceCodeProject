@@ -1,0 +1,90 @@
+{
+  "schema": "neocscp-allexecute/2",
+  "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/MewMew/Staging/TEM-0294/scratch/out-babbage2nd",
+  "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-135243",
+  "platform": "mac",
+  "stamp": "out-babbage2nd",
+  "artifact_stamp": "mac_20261208",
+  "works_stamp": "mac_20261208-135243",
+  "machines": [
+    "babbage2nd"
+  ],
+  "machine_count": 1,
+  "started_at": "2026-12-08T13:52:43",
+  "duration_seconds": 41.07,
+  "stages": {
+    "generation": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "babbage2nd"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "run_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-135243/generation",
+      "out_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm",
+      "started_at": "2026-12-08T13:52:43",
+      "duration_seconds": 0.41,
+      "targets": 132
+    },
+    "precheck": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "babbage2nd"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-135243/precheck",
+      "started_at": "2026-12-08T13:53:23",
+      "duration_seconds": 38.99
+    },
+    "build": {
+      "total": 1,
+      "succeeded": 0,
+      "failed": 1,
+      "succeeded_machines": [],
+      "failed_machines": [
+        {
+          "machine": "babbage2nd",
+          "reason": "src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'\nsrc/emu.cpp:1621:7: error: no member named 'reload_bitmap' in 'OSD'"
+        }
+      ],
+      "reason_histogram": {
+        "src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'": 1
+      },
+      "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/MewMew/Staging/TEM-0294/scratch/out-babbage2nd",
+      "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261208-135243",
+      "platform": "mac",
+      "started_at": "2026-12-08T13:53:23",
+      "duration_seconds": 1.6,
+      "signing": {
+        "requested": null,
+        "identity": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+        "sha1": "FF2462235515989D8B819F3B72755F3B22B0A6F0",
+        "mode": "certificate",
+        "found": true,
+        "note": "signed with the local certificate: NeoCSCP Local Code Signing"
+      },
+      "artifact_checksums": {
+        "checksum_file": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/MewMew/Staging/TEM-0294/scratch/out-babbage2nd/SHA256SUMS",
+        "bundles": []
+      }
+    }
+  },
+  "total": 1,
+  "succeeded": 0,
+  "failed": 1,
+  "succeeded_machines": [],
+  "failed_machines": [
+    {
+      "machine": "babbage2nd",
+      "reason": "src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'\nsrc/emu.cpp:1621:7: error: no member named 'reload_bitmap' in 'OSD'"
+    }
+  ],
+  "reason_histogram": {
+    "src/emu.cpp:1581:8: error: no member named 'reload_bitmap' in 'OSD'": 1
+  }
+}

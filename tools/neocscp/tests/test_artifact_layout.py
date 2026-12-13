@@ -13,16 +13,24 @@ The tests guard the facts of the new layout:
     folder.
 """
 
+import plistlib
+import re
+import tempfile
 import unittest
 import uuid
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from tools.neocscp.allexecute import default_directories
 from tools.neocscp.batch_build import (
     ARTIFACT_CHECKSUMS,
     install_bundle,
     write_artifact_checksums,
+)
+from tools.neocscp.mac_app_bundle import (
+    _default_internal_version,
+    package_mac_app,
 )
 from tools.neocscp.platforms import artifact_stamp, run_stamp
 
@@ -127,6 +135,77 @@ class ChecksumTest(unittest.TestCase):
         third = write_artifact_checksums(artifact_dir)
         self.assertEqual(third["bundles"], ["mz700.app", "x1turbo.app"])
         self.assertEqual(len(checksum_path.read_text().strip().splitlines()), 2)
+
+
+class InternalVersionTest(unittest.TestCase):
+    VERSION_RE = re.compile(r"^V[0-9]{8}_[0-9]{6}$")
+
+    def test_default_internal_version_format(self):
+        moment = datetime(2026, 12, 11, 4, 15, 30)
+        self.assertEqual(_default_internal_version(moment), "V20261211_041530")
+
+    def _package_with_stub_icns(self, tmp: Path, **kwargs):
+        binary = tmp / "x1turbo-bare"
+        binary.write_bytes(b"#!/bin/sh\n")
+        icns = tmp / "stub.icns"
+        icns.write_bytes(b"icns")
+        out_dir = tmp / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        manifest = package_mac_app(
+            machine="x1turbo",
+            binary=binary,
+            out_dir=out_dir,
+            icns_file=icns,
+            **kwargs,
+        )
+        plist_path = Path(manifest["bundle"]["info_plist_path"])
+        with plist_path.open("rb") as fp:
+            return plistlib.load(fp)
+
+    def test_package_mac_app_defaults_to_single_build_timestamp(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            before = datetime.now().replace(microsecond=0)
+            info = self._package_with_stub_icns(tmp)
+            after = datetime.now().replace(microsecond=0)
+
+        short_ver = info["CFBundleShortVersionString"]
+        build_ver = info["CFBundleVersion"]
+        self.assertRegex(short_ver, self.VERSION_RE)
+        self.assertEqual(short_ver, build_ver)
+        parsed = datetime.strptime(short_ver, "V%Y%m%d_%H%M%S")
+        self.assertGreaterEqual(parsed, before)
+        self.assertLessEqual(parsed, after)
+
+    def test_package_mac_app_respects_explicit_versions(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            info = self._package_with_stub_icns(
+                tmp, version="2.3.4", build_version="99"
+            )
+        self.assertEqual(info["CFBundleShortVersionString"], "2.3.4")
+        self.assertEqual(info["CFBundleVersion"], "99")
+
+    def test_package_mac_app_partial_explicit_version(self):
+        fixed = "V20261211_041530"
+        with mock.patch(
+            "tools.neocscp.mac_app_bundle._default_internal_version",
+            return_value=fixed,
+        ) as patched:
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                info_only_short = self._package_with_stub_icns(tmp, version="9.9")
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                info_only_build = self._package_with_stub_icns(
+                    tmp, build_version="42"
+                )
+            self.assertEqual(patched.call_count, 2)
+
+        self.assertEqual(info_only_short["CFBundleShortVersionString"], "9.9")
+        self.assertEqual(info_only_short["CFBundleVersion"], fixed)
+        self.assertEqual(info_only_build["CFBundleShortVersionString"], fixed)
+        self.assertEqual(info_only_build["CFBundleVersion"], "42")
 
 
 if __name__ == "__main__":

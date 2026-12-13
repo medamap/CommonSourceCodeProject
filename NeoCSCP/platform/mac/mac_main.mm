@@ -14,10 +14,12 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/CADisplayLink.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "mac_main.hpp"
 #include "mac_cp_base.hpp"
 #include "mac_shell.hpp"
+#include "mac_board_window_probe.hpp"
 #include "mac_events.hpp"
 #include "mac_events_appkit.hpp"
 #include "mac_menu_view.hpp"
@@ -31,6 +33,7 @@
 #include "mac_locale_appkit.hpp"
 #include "osd_input.hpp"
 #include "present_host_appkit.hpp"
+#include "software_surface.hpp"
 #include "mac_sleep_inhibitor.hpp"
 
 #include <atomic>
@@ -45,6 +48,7 @@
 #include <mach-o/dyld.h>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -65,6 +69,7 @@ struct MacHostState {
   std::atomic<bool> cv_tick_pending{false};
   std::uint64_t ticks = 0;
   std::uint64_t step_failures = 0;
+  std::string last_step_error;
   // The measured frame rate and the throttle of the title updates
   // (TEM-0192).  The meter counts the frames the machine produced; the
   // window title is refreshed at most once per update interval.
@@ -97,6 +102,38 @@ struct MacHostState {
   std::function<void()> on_window_move;
   std::function<void()> on_window_exit;
 };
+
+// TEM-0296: Host-side UI tap audio feedback via AppKit NSSound.
+// Independent of the emulated sound device (MacSound/CoreAudioDevice) and
+// independent of display presentation.  Missing system sounds or unavailable
+// audio devices are ignored without blocking or stopping tap gestures.
+static void play_host_tap_sound(neo::mac::MacTapSoundEvent event) {
+  const char* name = neo::mac::MacTapGestureRecognizer::sound_system_name(event);
+  const float volume = neo::mac::MacTapGestureRecognizer::sound_volume(event);
+  if (name == nullptr || name[0] == '\0' || volume <= 0.0f) return;
+
+  void (^play_block)(void) = ^{
+    @autoreleasepool {
+      @try {
+        NSString* ns_name = [NSString stringWithUTF8String:name];
+        if (ns_name == nil) return;
+        NSSound* sound = [NSSound soundNamed:ns_name];
+        if (sound == nil) return;
+        [sound stop];
+        [sound setVolume:volume];
+        (void)[sound play];
+      } @catch (NSException*) {
+        // Never allow host UI sound errors to interrupt tap gestures.
+      }
+    }
+  };
+
+  if ([NSThread isMainThread]) {
+    play_block();
+  } else {
+    dispatch_async(dispatch_get_main_queue(), play_block);
+  }
+}
 
 // The delegate of the host: it receives the ticks of the display
 // synchronization and the events of the window.
@@ -429,7 +466,10 @@ void mac_host_tick(MacHostState* state) {
                      (picker_open && state->shell->dialog_stops(false, 2));
   state->shell->set_gui_dialog_paused(pause);
   const Status status = state->shell->tick();
-  if (!status.ok()) ++state->step_failures;
+  if (!status.ok()) {
+    ++state->step_failures;
+    state->last_step_error = status.detail;
+  }
   // The frame rate of the machine is measured on the ticks of the display
   // synchronization, and the title of the window is refreshed when the
   // update interval of the meter elapsed.
@@ -857,7 +897,7 @@ class MacMenuHandler final : public neo::mac::IWsObjectHandler {
     if (menu_ == nullptr) return false;
     if (!menu_->visible()) {
       // A key stroke whose press closed the menu (Escape, BackSpace at the
-      // root, a command item) must not leak its release to the VM either:
+      // root, a picker handoff) must not leak its release to the VM either:
       // the stroke began while the menu was modal, so the menu consumes
       // both halves of it.
       if (event.phase == neo::KeyPhase::Up && swallow_release_ &&
@@ -1018,39 +1058,19 @@ class MacVmKeyHandler final : public neo::mac::IWsObjectHandler {
         (void)shell_->set_mouse_captured(true);
       }
     }
-    IMacVmControl* ctrl = shell_->vm_control();
-    if (ctrl == nullptr) return false;
-    neo::KeyLocation location = neo::KeyLocation::Standard;
-    const int legacy_code = MacInput::legacy_for_native(event.native_code, &location);
-    if (legacy_code < 0) return false;
-    if (event.phase == neo::KeyPhase::Down) {
-      const bool sent = ctrl->vm_key_down(legacy_code, event.repeat).ok();
-      if (sent) held_keys_.insert({event.native_code, event.source_id});
-      return sent;
-    }
-    if (event.phase == neo::KeyPhase::Up || event.phase == neo::KeyPhase::Cancel) {
-      const bool sent = ctrl->vm_key_up(legacy_code).ok();
-      held_keys_.erase({event.native_code, event.source_id});
-      return sent;
+    if (shell_->route_host_key(event).ok()) {
+      return true;
     }
     return false;
   }
 
   void release_held_keys() {
-    if (shell_ == nullptr || shell_->vm_control() == nullptr) return;
-    std::set<std::uint32_t> native_codes;
-    for (const auto& held : held_keys_) native_codes.insert(held.first);
-    for (const std::uint32_t native_code : native_codes) {
-      neo::KeyLocation location = neo::KeyLocation::Standard;
-      const int legacy_code = MacInput::legacy_for_native(native_code, &location);
-      if (legacy_code >= 0) (void)shell_->vm_control()->vm_key_up(legacy_code);
-    }
-    held_keys_.clear();
+    if (shell_ == nullptr) return;
+    (void)shell_->release_host_keys();
   }
 
  private:
   neo::mac::MacShell* shell_ = nullptr;
-  std::set<std::pair<std::uint32_t, std::uint64_t>> held_keys_;
   std::int32_t last_pointer_x_ = 0;
   std::int32_t last_pointer_y_ = 0;
   bool has_last_pointer_ = false;
@@ -1066,6 +1086,8 @@ struct MacMainHost::Impl {
   std::unique_ptr<neo::mac::WsObject> event_root;
   std::unique_ptr<neo::mac::WsObject> menu_object;
   std::unique_ptr<neo::mac::MacEventRouter> router;
+  const MacBoardViewLayer* board_event_source = nullptr;
+  Generation board_event_generation = 0;
   std::unique_ptr<neo::mac::MacAppKitEventLayer> event_layer;
 };
 
@@ -1203,6 +1225,12 @@ Status MacMainHost::initialize() {
   impl_->state.shell->set_fullscreen_toggle_handler([this]() {
     return toggle_fullscreen_now();
   });
+  // TEM-0296: Host-side UI tap audio feedback (tick per counted tap + distinct
+  // 3/5/10+ confirm sounds) via AppKit NSSound, decoupled from rendering and
+  // emulated sound devices.
+  impl_->state.shell->set_tap_sound_sink([](neo::mac::MacTapSoundEvent event) {
+    play_host_tap_sound(event);
+  });
   const Status sleep_inhibit = impl_->sleep_inhibitor.set_enabled(
       impl_->state.shell->sleep_inhibit_enabled());
   if (!sleep_inhibit.ok()) return sleep_inhibit;
@@ -1319,12 +1347,60 @@ Status MacMainHost::initialize() {
             << ",\"tap_count\":" << pointer_shell->tap_gestures().count()
             << ",\"indicator_visible\":"
             << (pointer_shell->tap_indicator().visible() ? "true" : "false")
+            << ",\"tap_sound_total\":" << pointer_shell->tap_audio().total_events()
+            << ",\"tap_sound_last\":\""
+            << neo::mac::MacTapGestureRecognizer::sound_event_name(
+                   pointer_shell->tap_audio().last_event())
+            << "\""
             << "}";
         reply.payload = oss.str();
         if (!status.ok()) {
           reply.status_code = status.code;
           reply.status_detail = status.detail;
         }
+        return reply;
+      });
+      // TEM-0296: observe emitted host-side tap audio events without injecting
+      // another pointer event (allows verifying post-commit confirm sounds).
+      (void)control_plane->register_handler("observe.tap_audio",
+          [pointer_shell](const MacControlContext& ctx) {
+        MacControlEnvelope reply;
+        reply.request_id = ctx.request.request_id;
+        reply.command = ctx.request.command;
+        reply.sequence = ctx.request.sequence;
+        reply.frame_index = ctx.frame.index;
+        reply.is_reply = true;
+        if (pointer_shell == nullptr) {
+          reply.status_code = Status::Unavailable;
+          reply.status_detail = "shell is unavailable";
+          reply.payload = "{\"status\":\"error\"}";
+          return reply;
+        }
+        const auto& audio = pointer_shell->tap_audio();
+        std::ostringstream oss;
+        oss << "{\"status\":\"ok\""
+            << ",\"command\":\"observe.tap_audio\""
+            << ",\"request_id\":\"" << ctx.request.request_id << "\""
+            << ",\"total\":" << audio.total_events()
+            << ",\"ticks\":" << audio.tick_count()
+            << ",\"confirm_config_menu\":" << audio.confirm_config_menu_count()
+            << ",\"confirm_maximize\":" << audio.confirm_maximize_count()
+            << ",\"confirm_undo_config\":" << audio.confirm_undo_config_count()
+            << ",\"last_event\":\""
+            << neo::mac::MacTapGestureRecognizer::sound_event_name(audio.last_event()) << "\""
+            << ",\"last_system_sound\":\""
+            << neo::mac::MacTapGestureRecognizer::sound_system_name(audio.last_event()) << "\""
+            << ",\"last_volume\":"
+            << neo::mac::MacTapGestureRecognizer::sound_volume(audio.last_event())
+            << ",\"recent_events\":[";
+        const auto& recent = audio.recent_events();
+        for (std::size_t i = 0; i < recent.size(); ++i) {
+          if (i > 0) oss << ",";
+          oss << "\""
+              << neo::mac::MacTapGestureRecognizer::sound_event_name(recent[i]) << "\"";
+        }
+        oss << "]}";
+        reply.payload = oss.str();
         return reply;
       });
     }
@@ -1584,6 +1660,7 @@ Status MacMainHost::initialize() {
     impl_->event_root->set_bounds(
         neo::Rect{0, 0, static_cast<std::int32_t>(w), static_cast<std::int32_t>(h)});
     (void)sync_vm_keyboard_events();
+    (void)sync_board_events();
     (void)sync_icons_wallpaper_events();
     (void)sync_menu_events();
     (void)sync_media_events();
@@ -1591,24 +1668,36 @@ Status MacMainHost::initialize() {
   if (impl_->router) {
     MacEventRouter* raw_router = impl_->router.get();
     impl_->state.shell->set_ui_pointer_handler(
-        [raw_router](const MacPointerEvent& event) { return raw_router->pointer(event); });
+        [this, raw_router](const MacPointerEvent& event) {
+          // Composition may update the board transform after a resize callback.
+          // Refresh hit controls before input, using the last presented layout.
+          (void)sync_board_events();
+          return raw_router->pointer(event);
+        });
   }
   MacMainHost* raw_host = this;
   MacShell* raw_shell = impl_->state.shell.get();
+  if (impl_->router) impl_->router->set_wheel_sensitivity_reader([raw_shell]() {
+    return raw_shell->menu_actions() ? raw_shell->menu_actions()->config().wheel_sensitivity : 5;
+  });
   if (impl_->router) {
     // TEM-0241: the home folder wizard is a modal of the canvas too.  It
     // comes first: it asks for the home folder before the machine runs.
     impl_->router->set_modal_handlers(
         [raw_shell]() {
           return raw_shell->home_wizard_open() || raw_shell->quit_confirmation_open() ||
-                 raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open();
+                 raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open() || raw_shell->pad_assignment_dialog().is_open();
         },
         [raw_shell](const MacHostKeyEvent& event) {
           if (raw_shell->home_wizard_open()) {
             return raw_shell->handle_home_wizard_key(event);
           }
           // TEM-0291: the dialogs of the Host > Input items.
-          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open() || raw_shell->pad_assignment_dialog().is_open()) {
             return raw_shell->handle_input_dialog_key(event);
           }
           return raw_shell->handle_quit_confirmation_key(event);
@@ -1618,7 +1707,9 @@ Status MacMainHost::initialize() {
             return raw_shell->handle_home_wizard_pointer(event);
           }
           // TEM-0291: the dialogs of the Host > Input items.
-          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open() || raw_shell->pad_assignment_dialog().is_open()) {
             return raw_shell->handle_input_dialog_pointer(event);
           }
           return raw_shell->handle_quit_confirmation_pointer(event);
@@ -1628,7 +1719,9 @@ Status MacMainHost::initialize() {
             return raw_shell->handle_home_wizard_scroll(intent);
           }
           // TEM-0291: the dialogs of the Host > Input items.
-          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+          if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open() || raw_shell->pad_assignment_dialog().is_open()) {
             return raw_shell->handle_input_dialog_scroll(intent);
           }
           return raw_shell->handle_quit_confirmation_scroll(intent);
@@ -1640,7 +1733,9 @@ Status MacMainHost::initialize() {
         return raw_shell->handle_home_wizard_key(event);
       }
       // TEM-0291: the dialogs of the Host > Input items.
-      if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open()) {
+      if (raw_shell->joy_to_key_dialog_open() || raw_shell->joystick_dialog_open() ||
+                 raw_shell->screen_margin_dialog().is_open() || raw_shell->mouse_settings_dialog().is_open() ||
+                 raw_shell->volume_dialog_open() || raw_shell->font_dialog().is_open() || raw_shell->pad_assignment_dialog().is_open()) {
         return raw_shell->handle_input_dialog_key(event);
       }
       if (raw_shell->media() != nullptr && raw_shell->media()->create_dialog_open()) {
@@ -1706,6 +1801,55 @@ Status MacMainHost::rebind_present_view() {
   const Status rebound = rebind_mac_present_view(state.window, *surface, &view);
   if (!rebound.ok()) return rebound;
   state.view = view;
+  // TEM-0325: Reinstall the AppKit event layer onto the newly bound content
+  // view so hit-testing (is_canvas_point / surface_point) never stays attached
+  // to the detached previous view after a Draw Method switch.
+  if (impl_->event_layer != nullptr && state.view != nil) {
+    const Status reinstalled = impl_->event_layer->install((__bridge void*)state.view);
+    if (!reinstalled.ok()) return reinstalled;
+  }
+  // TEM-0230: A macOS 15+ view-bound CADisplayLink stops firing once its
+  // owning NSView is detached by [window setContentView:]. Invalidate the old
+  // link and re-attach a fresh CADisplayLink to the new content view (falling
+  // back to CVDisplayLink if unavailable).
+  if (state.display_link != nil) {
+    if ([state.display_link respondsToSelector:@selector(invalidate)]) {
+      [state.display_link invalidate];
+    }
+    state.display_link = nil;
+    if (state.delegate == nil) {
+      state.delegate = [[MacHostDelegate alloc] init];
+      state.delegate.state = &state;
+    }
+    if (@available(macOS 15.0, *)) {
+      if (state.view != nil &&
+          [state.view respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
+        CADisplayLink* link = [state.view displayLinkWithTarget:state.delegate
+                                                        selector:@selector(displayTick:)];
+        if (link != nil) {
+          [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+          state.display_link = link;
+        }
+      }
+    }
+    if (state.display_link == nil && state.cv_display_link == nullptr) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      CVDisplayLinkRef link = nullptr;
+      if (CVDisplayLinkCreateWithActiveCGDisplays(&link) == kCVReturnSuccess && link != nullptr) {
+        CVDisplayLinkSetOutputCallback(link, mac_cv_display_link, &state);
+        if (CVDisplayLinkStart(link) == kCVReturnSuccess) {
+          state.cv_display_link = link;
+        } else {
+          CVDisplayLinkRelease(link);
+        }
+      }
+#pragma clang diagnostic pop
+    }
+    if (state.display_link == nil && state.cv_display_link == nullptr) {
+      return {Status::Unavailable, "no display synchronization is available after presentation rebind"};
+    }
+  }
   return Status{};
 }
 
@@ -1909,6 +2053,7 @@ Status MacMainHost::open_window() {
         neo::Rect{0, 0, static_cast<std::int32_t>(pixel_width),
                   static_cast<std::int32_t>(pixel_height)});
     (void)sync_vm_keyboard_events();
+    (void)sync_board_events();
     (void)sync_icons_wallpaper_events();
     (void)sync_menu_events();
     (void)sync_media_events();
@@ -2253,6 +2398,176 @@ std::string MacMainHost::render_backend_summary() const {
   return shell != nullptr ? shell->render_backend_summary() : std::string("active=Direct requested=auto source=auto fallback_reasons=0");
 }
 
+std::string MacMainHost::probe_window_content_json() const {
+  const MacHostState& state = impl_->state;
+  const MacShell* shell = state.shell.get();
+  NSWindow* window = state.window;
+  NSView* content_view = window != nil ? window.contentView : nil;
+  CALayer* layer = content_view != nil ? content_view.layer : nil;
+
+  auto escape_json = [](const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+      if (c == '"' || c == '\\') out.push_back('\\');
+      if (static_cast<unsigned char>(c) >= 0x20) out.push_back(c);
+    }
+    return out;
+  };
+
+  std::uint32_t shell_draw_w = 0, shell_draw_h = 0;
+  if (shell != nullptr) {
+    (void)shell->screen().draw_size(&shell_draw_w, &shell_draw_h);
+  }
+  std::uint32_t surf_metrics_w = 0, surf_metrics_h = 0;
+  if (shell != nullptr && shell->active_surface() != nullptr) {
+    const auto m = shell->active_surface()->metrics();
+    if (m.status.ok() && m.value.has_value()) {
+      surf_metrics_w = m.value->width_px;
+      surf_metrics_h = m.value->height_px;
+    }
+  }
+
+  const std::string view_class =
+      content_view != nil ? std::string([NSStringFromClass([content_view class]) UTF8String]) : "";
+  const std::string layer_class =
+      layer != nil ? std::string([NSStringFromClass([layer class]) UTF8String]) : "";
+  const double backing_scale =
+      window != nil ? static_cast<double>(window.backingScaleFactor) : 0.0;
+  const double view_w = content_view != nil ? static_cast<double>(content_view.bounds.size.width) : 0.0;
+  const double view_h = content_view != nil ? static_cast<double>(content_view.bounds.size.height) : 0.0;
+  const double layer_w = layer != nil ? static_cast<double>(layer.bounds.size.width) : 0.0;
+  const double layer_h = layer != nil ? static_cast<double>(layer.bounds.size.height) : 0.0;
+  const double layer_scale = layer != nil ? static_cast<double>(layer.contentsScale) : 0.0;
+  const bool layer_opaque = layer != nil && layer.opaque;
+  const bool wants_layer = content_view != nil && content_view.wantsLayer;
+  const bool view_needs_display = content_view != nil && [content_view needsDisplay];
+  const bool layer_needs_display = layer != nil && [layer needsDisplay];
+  const bool view_matches = (content_view != nil && content_view == state.view);
+
+  bool layer_has_contents = false;
+  bool layer_contents_is_cgimage = false;
+  std::uint32_t cg_w = 0, cg_h = 0;
+  std::uint64_t cg_non_black = 0, cg_total = 0;
+
+  if (layer != nil && layer.contents != nil) {
+    layer_has_contents = true;
+    CFTypeRef ref = (__bridge CFTypeRef)layer.contents;
+    if (ref != nullptr && CFGetTypeID(ref) == CGImageGetTypeID()) {
+      layer_contents_is_cgimage = true;
+      CGImageRef img = (CGImageRef)ref;
+      cg_w = static_cast<std::uint32_t>(CGImageGetWidth(img));
+      cg_h = static_cast<std::uint32_t>(CGImageGetHeight(img));
+      if (cg_w > 0 && cg_h > 0) {
+        std::vector<std::uint8_t> buf(static_cast<std::size_t>(cg_w) * cg_h * 4, 0);
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        if (cs != nullptr) {
+          CGContextRef ctx = CGBitmapContextCreate(
+              buf.data(), cg_w, cg_h, 8, static_cast<std::size_t>(cg_w) * 4, cs,
+              static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+          if (ctx != nullptr) {
+            CGContextDrawImage(ctx, CGRectMake(0, 0, cg_w, cg_h), img);
+            CGContextRelease(ctx);
+            cg_total = static_cast<std::uint64_t>(cg_w) * cg_h;
+            for (std::size_t i = 0; i + 3 < buf.size(); i += 4) {
+              if (buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 0) ++cg_non_black;
+            }
+          }
+          CGColorSpaceRelease(cs);
+        }
+      }
+    }
+  }
+
+  std::uint32_t render_w = 0, render_h = 0;
+  std::uint64_t render_non_black = 0, render_total = 0;
+  if (layer != nil && layer_w > 0.0 && layer_h > 0.0) {
+    render_w = static_cast<std::uint32_t>(layer_w);
+    render_h = static_cast<std::uint32_t>(layer_h);
+    if (render_w > 0 && render_h > 0) {
+      std::vector<std::uint8_t> buf(static_cast<std::size_t>(render_w) * render_h * 4, 0);
+      CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+      if (cs != nullptr) {
+        CGContextRef ctx = CGBitmapContextCreate(
+            buf.data(), render_w, render_h, 8, static_cast<std::size_t>(render_w) * 4, cs,
+            static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+        if (ctx != nullptr) {
+          [layer renderInContext:ctx];
+          CGContextRelease(ctx);
+          render_total = static_cast<std::uint64_t>(render_w) * render_h;
+          for (std::size_t i = 0; i + 3 < buf.size(); i += 4) {
+            if (buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 0) ++render_non_black;
+          }
+        }
+        CGColorSpaceRelease(cs);
+      }
+    }
+  }
+
+  std::uint64_t sw_presented_frames = 0;
+  std::uint32_t sw_w = 0, sw_h = 0;
+  std::uint64_t sw_non_black = 0, sw_total = 0;
+  bool sw_active = false;
+  bool sw_readback_ok = false;
+  if (shell != nullptr) {
+    if (auto* sw = dynamic_cast<SoftwareSurface*>(shell->active_surface())) {
+      sw_active = true;
+      sw_presented_frames = sw->presented_frames();
+      auto rb = sw->read_back_last_present(&sw_w, &sw_h);
+      if (rb.status.ok() && rb.value.has_value()) {
+        sw_readback_ok = true;
+        sw_total = static_cast<std::uint64_t>(sw_w) * sw_h;
+        const auto& px = *rb.value;
+        for (std::size_t i = 0; i + 3 < px.size(); i += 4) {
+          if (px[i] != 0 || px[i + 1] != 0 || px[i + 2] != 0) ++sw_non_black;
+        }
+      }
+    }
+  }
+
+  std::ostringstream oss;
+  oss << "{"
+      << "\"window_open\":" << (state.window_opened ? "true" : "false") << ","
+      << "\"window_visible\":" << ((window != nil && [window isVisible]) ? "true" : "false") << ","
+      << "\"window_backing_scale\":" << backing_scale << ","
+      << "\"display_link_attached\":" << (state.display_link != nil ? "true" : "false") << ","
+      << "\"cv_display_link_attached\":" << (state.cv_display_link != nullptr ? "true" : "false") << ","
+      << "\"ticks\":" << state.ticks << ","
+      << "\"step_failures\":" << state.step_failures << ","
+      << "\"last_step_error\":\"" << escape_json(state.last_step_error) << "\","
+      << "\"shell_presented_frames\":" << (shell != nullptr ? shell->presented_frames() : 0ull) << ","
+      << "\"shell_draw_size\":[" << shell_draw_w << "," << shell_draw_h << "],"
+      << "\"surface_metrics_size\":[" << surf_metrics_w << "," << surf_metrics_h << "],"
+      << "\"active_backend\":\"" << to_string(active_render_backend()) << "\","
+      << "\"render_backend_summary\":\"" << escape_json(render_backend_summary()) << "\","
+      << "\"content_view_class\":\"" << escape_json(view_class) << "\","
+      << "\"state_view_matches_content_view\":" << (view_matches ? "true" : "false") << ","
+      << "\"wants_layer\":" << (wants_layer ? "true" : "false") << ","
+      << "\"view_needs_display\":" << (view_needs_display ? "true" : "false") << ","
+      << "\"view_bounds\":[" << view_w << "," << view_h << "],"
+      << "\"layer_class\":\"" << escape_json(layer_class) << "\","
+      << "\"layer_bounds\":[" << layer_w << "," << layer_h << "],"
+      << "\"layer_contents_scale\":" << layer_scale << ","
+      << "\"layer_opaque\":" << (layer_opaque ? "true" : "false") << ","
+      << "\"layer_needs_display\":" << (layer_needs_display ? "true" : "false") << ","
+      << "\"layer_has_contents\":" << (layer_has_contents ? "true" : "false") << ","
+      << "\"layer_contents_is_cgimage\":" << (layer_contents_is_cgimage ? "true" : "false") << ","
+      << "\"layer_cgimage_size\":[" << cg_w << "," << cg_h << "],"
+      << "\"layer_cgimage_non_black\":" << cg_non_black << ","
+      << "\"layer_cgimage_total\":" << cg_total << ","
+      << "\"layer_render_size\":[" << render_w << "," << render_h << "],"
+      << "\"layer_render_non_black\":" << render_non_black << ","
+      << "\"layer_render_total\":" << render_total << ","
+      << "\"software_surface_active\":" << (sw_active ? "true" : "false") << ","
+      << "\"software_surface_readback_ok\":" << (sw_readback_ok ? "true" : "false") << ","
+      << "\"software_surface_presented_frames\":" << sw_presented_frames << ","
+      << "\"software_surface_size\":[" << sw_w << "," << sw_h << "],"
+      << "\"software_surface_non_black\":" << sw_non_black << ","
+      << "\"software_surface_total\":" << sw_total
+      << "}";
+  return oss.str();
+}
+
 bool MacMainHost::sound_streaming() const {
   MacShell* shell = impl_->state.shell.get();
   return shell != nullptr && shell->sound_streaming();
@@ -2346,6 +2661,7 @@ Status MacMainHost::handle_window_resize(std::uint32_t width_pt, std::uint32_t h
     if (WsObject* picker_obj = impl_->event_root->child("media_picker")) {
       picker_obj->set_bounds(viewport);
     }
+    (void)sync_board_events();
   }
   if (state.view != nil) {
     if (ISurfacePort* surface = state.shell->active_surface()) {
@@ -2365,6 +2681,40 @@ Status MacMainHost::sync_vm_keyboard_events() {
   impl_->event_root->own_handler(handler);
   impl_->event_root->set_interactive(true);
   impl_->event_root->set_key_enabled(true);
+  return Status{};
+}
+
+Status MacMainHost::sync_board_events() {
+  MacHostState& state = impl_->state;
+  if (state.shell == nullptr || !state.shell->initialized() || !impl_->event_root) {
+    return {Status::InvalidArgument, "the host is not initialized"};
+  }
+  MacBoardViewLayer* board_view = state.shell->board_view();
+  if (board_view == nullptr || !board_view->ready()) return Status{};
+
+  std::uint32_t w = state.shell->window_width();
+  std::uint32_t h = state.shell->window_height();
+  (void)state.shell->screen().draw_size(&w, &h);
+  if (!board_view->has_transform() && w > 0 && h > 0) {
+    SurfaceMetrics metrics{};
+    metrics.width_px = w;
+    metrics.height_px = h;
+    metrics.safe_rect_px = Rect{0, 0, static_cast<std::int32_t>(w),
+                                static_cast<std::int32_t>(h)};
+    metrics.orientation = Orientation::Portrait;
+    (void)board_view->update_transform(metrics, metrics.safe_rect_px);
+  }
+  if (impl_->board_event_source == board_view &&
+      impl_->board_event_generation == board_view->transform_generation() &&
+      impl_->event_root->child("board") != nullptr) return Status{};
+  // A capture points into the old tree. Cancel it before replacing controls.
+  if (impl_->event_root->child("board") != nullptr && impl_->router)
+    (void)impl_->router->cancel();
+  std::unique_ptr<WsObject> board_obj = board_view->build_ws_object(nullptr);
+  if (!board_obj) return Status{};
+  impl_->event_root->replace_child("board", std::move(board_obj));
+  impl_->board_event_source = board_view;
+  impl_->board_event_generation = board_view->transform_generation();
   return Status{};
 }
 
@@ -2684,6 +3034,291 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "mac_main: the display synchronization failed: %s\n",
                  sync.detail.c_str());
     return 1;
+  }
+  // TEM-0352 opt-in real-window transport probe, using the production media
+  // manager, live VM port, frame loop, and presented-window capture path.
+  if (const char* tape = std::getenv("NEOCSCP_WINDOW_PROBE_TAPE_PATH"); tape && *tape) {
+    auto* shell = (*host.value)->shell();
+    auto* media = shell ? shell->media() : nullptr;
+    if (!media) return 1;
+    const auto opened = media->open_media(neo::media::MediaKind::Tape, 0, tape);
+    if (!opened.ok()) { std::fprintf(stderr,"tape probe open: %s\n",opened.detail.c_str()); return 1; }
+    const auto transport = media->push_tape_transport(neo::mac::MacTapeTransport::FastForward, 0);
+    if (!transport.ok()) return 1;
+    const auto started = std::chrono::steady_clock::now();
+    (void)(*host.value)->pump_events([&]() {
+      const auto progress=media->tape_progress();
+      return (progress.visible && progress.percent >= 10) ||
+          std::chrono::steady_clock::now()-started > std::chrono::seconds(15);
+    });
+    const auto progress=media->tape_progress();
+    shell->update_media_progress();
+    std::printf("tape probe: visible=%d percent=%u window_visible=%d\n",
+                progress.visible,progress.percent,(*host.value)->window_visible());
+    std::fflush(stdout);
+    if (!progress.visible || progress.percent == 0) return 1;
+  }
+  if (const char* capture_env = std::getenv("NEOCSCP_CAPTURE_PRESENTED_PNG");
+      capture_env != nullptr && capture_env[0] != '\0') {
+    const std::string capture_path(capture_env);
+    const char* quit_env = std::getenv("NEOCSCP_CAPTURE_QUIT");
+    const bool quit_after = (quit_env != nullptr && std::string(quit_env) == "1");
+    neo::mac::MacMainHost* raw_host = (*host.value).get();
+    neo::mac::MacShell* raw_shell = raw_host->shell();
+    const auto started = std::chrono::steady_clock::now();
+    (void)raw_host->pump_events([raw_host, raw_shell, started]() {
+      if (raw_host->quit_requested()) return true;
+      if (raw_shell != nullptr && raw_shell->presented_frames() >= 1u &&
+          raw_shell->step_count() >= 10u && raw_host->window_visible()) {
+        return true;
+      }
+      return std::chrono::steady_clock::now() - started >= std::chrono::seconds(8);
+    });
+    if (raw_shell != nullptr) {
+      const neo::Status cap = raw_shell->capture_presented_window_png(capture_path);
+      const neo::mac::MacBoardViewLayer* bv = raw_shell->board_view();
+      const neo::Rect vp = (bv != nullptr && bv->has_transform())
+                               ? bv->transform().viewport
+                               : raw_shell->last_vm_screen_rect();
+      std::printf(
+          "mac_main: presented_window_capture status=%s path=%s presented_frames=%llu "
+          "window_visible=%s board_ready=%s board_variant=%s board_source=%s "
+          "board_viewport=%d,%d,%d,%d\n",
+          cap.ok() ? "ok" : cap.detail.c_str(),
+          capture_path.c_str(),
+          static_cast<unsigned long long>(raw_shell->presented_frames()),
+          raw_host->window_visible() ? "true" : "false",
+          (bv != nullptr && bv->ready()) ? "true" : "false",
+          (bv != nullptr) ? bv->variant().c_str() : "",
+          (bv != nullptr) ? bv->paths().source.c_str() : "",
+          vp.x, vp.y, vp.width, vp.height);
+      std::fflush(stdout);
+      if (!cap.ok()) return 1;
+    }
+    if (quit_after) {
+      raw_host->request_quit();
+      return 0;
+    }
+  }
+  if (const char* board_probe = std::getenv("NEOCSCP_WINDOW_PROBE_BOARD_DIR");
+      board_probe != nullptr && board_probe[0] != '\0') {
+    const auto result = neo::mac::capture_board_window_probe(**host.value, board_probe);
+    std::fprintf(stdout, "Board window probe: %s\n",
+                 result.ok() ? "PASS" : result.detail.c_str());
+    (*host.value)->request_quit();
+    return result.ok() ? 0 : 1;
+  }
+  if (const char* probe_env = std::getenv("NEOCSCP_WINDOW_PROBE_JSON");
+      probe_env != nullptr && probe_env[0] != '\0') {
+    const std::string probe_path(probe_env);
+    const char* switch_env = std::getenv("NEOCSCP_WINDOW_PROBE_SWITCH_TO");
+    const std::string switch_to = (switch_env != nullptr) ? std::string(switch_env) : std::string();
+    const char* quit_env = std::getenv("NEOCSCP_WINDOW_PROBE_QUIT");
+    const bool quit_after = (quit_env != nullptr && std::string(quit_env) == "1");
+    neo::mac::MacMainHost* raw_host = (*host.value).get();
+    neo::mac::MacShell* raw_shell = raw_host->shell();
+
+    const auto initial_start = std::chrono::steady_clock::now();
+    (void)raw_host->pump_events([raw_host, raw_shell, initial_start]() {
+      if (raw_host->quit_requested()) return true;
+      if (raw_host->display_sync_ticks() >= 20u && raw_shell != nullptr &&
+          raw_shell->presented_frames() >= 3u) {
+        return true;
+      }
+      return std::chrono::steady_clock::now() - initial_start >= std::chrono::seconds(3);
+    });
+    const std::string initial_json = raw_host->probe_window_content_json();
+
+    // Read successive presentations of one VM frame, without advancing
+    // emulation between menu commands (avoid boot animation differences).
+    if (const char* dir = std::getenv("NEOCSCP_WINDOW_PROBE_FILTER_DIR"); dir && *dir) {
+      if (!raw_shell || !raw_host->window_visible() || !raw_shell->menu()) return 1;
+      auto capture = [&](const char* item, const char* name) {
+        const std::string command = std::string("ID_FILTER_") + item;
+        if (!raw_shell->invoke_menu_command(command).ok() ||
+            !raw_shell->screen().draw_screen_if_dirty().ok()) return false;
+        const auto& screen = raw_shell->screen();
+        const auto rect = raw_shell->last_vm_screen_rect();
+        std::printf("filter %s backend=%s effect=%s sampling=%s shader=%d rect=%d,%d,%d,%d\n",
+                    name, raw_shell->draw_method_active().c_str(),
+                    screen.effective_filters().effective.effect.c_str(),
+                    raw_shell->display_filter_effective_name().c_str(),
+                    screen.backend_capabilities().shader_effects,
+                    rect.x, rect.y, rect.width, rect.height);
+        return raw_shell->capture_presented_window_png(
+            std::string(dir) + "/" + name + ".png").ok();
+      };
+      if (!capture("NONE", "none") || !capture("BLUR", "blur") ||
+          !capture("RGB", "rgb") || !capture("GREEN", "green") ||
+          !capture("NONE", "reset") || !capture("DOT", "dot") ||
+          !capture("DOT", "restored") || !capture("SUPERIMPOSE", "key") ||
+          !capture("SUPERIMPOSE", "half") || !capture("SUPERIMPOSE", "off")) return 1;
+    }
+
+    // TEM-0364: opt-in real-window probe, with local canvas input only.
+    if (const char* dir = std::getenv("NEOCSCP_WINDOW_PROBE_FONT_DIR");
+        dir != nullptr && dir[0] != '\0') {
+      using namespace neo::mac;
+      if (!raw_shell || !raw_host->window_visible() || !raw_shell->menu()) return 1;
+      auto* menu = raw_shell->menu();
+      const std::string before = raw_shell->config().menu_font_path;
+      const auto before_height = menu->atlas().height();
+      const auto open = [&]() {
+        const auto id = menu->node_id_for_command(kMacFontDialogCommand);
+        menu->open_root();
+        return !id.empty() && menu->activate_item(id) && raw_shell->font_dialog().is_open();
+      };
+      const auto frame = [&](const char* suffix) {
+        const auto n = raw_shell->presented_frames();
+        const auto start = std::chrono::steady_clock::now();
+        (void)raw_host->pump_events([&]() {
+          return raw_host->quit_requested() || raw_shell->presented_frames() > n ||
+                 std::chrono::steady_clock::now() - start >= std::chrono::seconds(4);
+        });
+        return raw_host->window_visible() && raw_shell->presented_frames() > n &&
+            raw_shell->capture_presented_window_png(std::string(dir) + "/" + suffix + ".png").ok();
+      };
+      const auto key = [&](std::uint32_t code) {
+        MacHostKeyEvent e;
+        e.native_code = code;
+        return raw_shell->handle_input_dialog_key(e);
+      };
+      const auto& dialog = raw_shell->font_dialog();
+      if (!open() || !frame("opened")) return 1;
+      std::printf("font probe: initial %s atlas=1024x%u\n", before.c_str(), before_height);
+      for (const auto& candidate : dialog.choices())
+        std::printf("font probe: candidate %s\n", candidate.id.c_str());
+      if (const char* want = std::getenv("NEOCSCP_WINDOW_PROBE_FONT_SELECT")) {
+        int index = -1;
+        for (int i = 0; i < dialog.count(); ++i)
+          if (dialog.choices()[i].id == want) index = i;
+        if (index < 0) return 1;
+        const auto select = [&]() {
+          for (int i = 0; i < dialog.count() && dialog.selected() != index; ++i)
+            if (!key(dialog.selected() < index ? 125 : 126)) return false;
+          return dialog.selected() == index;
+        };
+        if (!select() || !key(48) || dialog.focus() != dialog.count() ||
+            !key(48) || dialog.focus() != index || !key(53) || dialog.is_open() ||
+            raw_shell->config().menu_font_path != before || raw_shell->font_atlas_switches() != 0)
+          return 1;
+        std::printf("font probe: HTAB groups and cancel unchanged\n");
+        if (!open() || !select()) return 1;
+        const auto expected = dialog.choice()->path;
+        std::uint32_t w = 0, h = 0;
+        if (!raw_shell->screen().draw_size(&w, &h).ok()) return 1;
+        const auto layout = dialog.layout({0, 0, static_cast<int>(w), static_cast<int>(h)});
+        MacPointerEvent e;
+        e.phase = MacPointerPhase::Down;
+        e.buttons = 1;
+        e.x = layout.buttons[0].x + layout.buttons[0].width / 2;
+        e.y = layout.buttons[0].y + layout.buttons[0].height / 2;
+        if (!raw_shell->handle_input_dialog_pointer(e)) return 1;
+        const bool fail = std::getenv("NEOCSCP_WINDOW_PROBE_FONT_EXPECT_SAVE_FAILURE") != nullptr;
+        if (fail) {
+          if (!dialog.is_open() || !dialog.failed() || raw_shell->config().menu_font_path != before ||
+              raw_shell->font_atlas_switches() != 0 || menu->atlas().height() != before_height ||
+              !frame("save-error")) return 1;
+          std::printf("font probe: save failure left UI open, config and atlas unchanged\n");
+          if (!key(53)) return 1;
+        } else {
+          if (dialog.is_open() || raw_shell->config().menu_font_path != expected ||
+              raw_shell->font_atlas_switches() != 1 || !frame("applied") ||
+              !open() || !dialog.choice() || dialog.choice()->id != want ||
+              !frame("reopened") || !key(53)) return 1;
+          std::printf("font probe: applied %s atlas=1024x%u switches=1\n",
+                      expected.c_str(), menu->atlas().height());
+        }
+      } else {
+        if (const auto* choice = dialog.choice())
+          std::printf("font probe: %s row %s\n",
+                      choice->path == before ? "restored" : "suggested", choice->id.c_str());
+        if (!key(53)) return 1;
+      }
+      std::fflush(stdout);
+    }
+
+    // The opt-in window probe can capture the production Volume canvas without
+    // sending desktop-wide input or changing the ordinary GUI/mailbox modes.
+    if (const char* volume_png = std::getenv("NEOCSCP_WINDOW_PROBE_VOLUME_PNG");
+        volume_png != nullptr && volume_png[0] != '\0') {
+      if (raw_shell == nullptr || !raw_host->window_visible()) return 1;
+      const auto opened = raw_shell->invoke_menu_command("volume_dialog");
+      if (!opened.ok()) {
+        std::fprintf(stderr, "Volume window probe: %s\n", opened.detail.c_str());
+        return 1;
+      }
+      const auto first_frame = raw_shell->presented_frames();
+      const auto started = std::chrono::steady_clock::now();
+      (void)raw_host->pump_events([&]() {
+        return raw_host->quit_requested() || raw_shell->presented_frames() > first_frame ||
+            std::chrono::steady_clock::now() - started >= std::chrono::seconds(5);
+      });
+      if (!raw_host->window_visible() || !raw_shell->volume_dialog_open() ||
+          raw_shell->presented_frames() <= first_frame) {
+        std::fprintf(stderr, "Volume window probe: visible=%d open=%d frames=%llu previous=%llu\n",
+                     raw_host->window_visible(), raw_shell->volume_dialog_open(),
+                     static_cast<unsigned long long>(raw_shell->presented_frames()),
+                     static_cast<unsigned long long>(first_frame));
+        return 1;
+      }
+      const auto captured = raw_shell->capture_presented_window_png(volume_png);
+      if (!captured.ok()) {
+        std::fprintf(stderr, "Volume window capture: %s\n", captured.detail.c_str());
+        return 1;
+      }
+      std::printf("Volume window probe: visible, presented, %zu devices\n",
+                  raw_shell->volume_dialog().names().size());
+      std::fflush(stdout);
+    }
+
+    std::ostringstream report_oss;
+    report_oss << "{\"initial\":" << initial_json;
+    if (!switch_to.empty() && raw_shell != nullptr) {
+      const neo::Status sw_st = raw_shell->set_draw_method(switch_to);
+      const std::uint64_t ticks_at_switch = raw_host->display_sync_ticks();
+      const std::uint64_t frames_at_switch = raw_shell->presented_frames();
+      const auto switch_start = std::chrono::steady_clock::now();
+      (void)raw_host->pump_events([raw_host, raw_shell, ticks_at_switch, frames_at_switch, switch_start]() {
+        if (raw_host->quit_requested()) return true;
+        if (raw_host->display_sync_ticks() >= ticks_at_switch + 20u &&
+            raw_shell->presented_frames() >= frames_at_switch + 3u) {
+          return true;
+        }
+        return std::chrono::steady_clock::now() - switch_start >= std::chrono::seconds(3);
+      });
+      const std::string after_json = raw_host->probe_window_content_json();
+      std::string sw_detail;
+      for (char c : sw_st.detail) {
+        if (c == '"' || c == '\\') sw_detail.push_back('\\');
+        if (static_cast<unsigned char>(c) >= 0x20) sw_detail.push_back(c);
+      }
+      report_oss << ",\"switch_to\":\"" << switch_to << "\""
+                 << ",\"switch_ok\":" << (sw_st.ok() ? "true" : "false")
+                 << ",\"switch_detail\":\"" << sw_detail << "\""
+                 << ",\"ticks_at_switch\":" << ticks_at_switch
+                 << ",\"frames_at_switch\":" << frames_at_switch
+                 << ",\"after_switch\":" << after_json;
+    }
+    report_oss << "}\n";
+    const std::string report_str = report_oss.str();
+    if (probe_path == "-") {
+      std::fputs(report_str.c_str(), stdout);
+    } else {
+      std::ofstream out(probe_path, std::ios::binary | std::ios::trunc);
+      if (!out.is_open()) {
+        std::fprintf(stderr, "mac_main: could not open probe output: %s\n", probe_path.c_str());
+        return 1;
+      }
+      out.write(report_str.data(), static_cast<std::streamsize>(report_str.size()));
+      out.close();
+    }
+    std::printf("mac_main: window_probe_written path=%s\n", probe_path.c_str());
+    std::fflush(stdout);
+    if (quit_after) {
+      raw_host->request_quit();
+      return 0;
+    }
   }
   (*host.value)->run_until_quit();
   return 0;

@@ -17,6 +17,8 @@
 #include "../mc6847.h"
 
 #define SIG_MEMORY_PORT_1	0
+#define SIG_MEMORY_VSYNC	1
+#define SIG_MEMORY_HSYNC	2
 
 class MEMORY : public DEVICE
 {
@@ -39,7 +41,6 @@ private:
 	int down;
 	int left;
 	int right;
-	bool event;
 	bool inserted;
 	
 public:

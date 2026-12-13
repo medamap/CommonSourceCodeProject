@@ -1,0 +1,1 @@
+FAIL	crc80	42.52s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm/crc80/src/../../../../../src/vm/crc80/crc80.h:128:7: error: expected member name or ';' after declaration specifiers

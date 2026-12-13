@@ -21,6 +21,7 @@
 #define SCREEN_HEIGHT		192
 
 #define HAS_MC6801
+#define HAS_MC6801U4
 #define MC6847_VRAM_INV		0x40
 
 // device informations for win32

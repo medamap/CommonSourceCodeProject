@@ -3,6 +3,9 @@
     "device_macros": {
       "and": "NEO_MACHINE_DEVICE_AND",
       "cmu800": "NEO_MACHINE_DEVICE_CMU800",
+      "cmu800envelope": "NEO_MACHINE_DEVICE_CMU800ENVELOPE",
+      "cmu800rhythm": "NEO_MACHINE_DEVICE_CMU800RHYTHM",
+      "cmu800tone": "NEO_MACHINE_DEVICE_CMU800TONE",
       "datarec": "NEO_MACHINE_DEVICE_DATAREC",
       "disk": "NEO_MACHINE_DEVICE_DISK",
       "event": "NEO_MACHINE_DEVICE_EVENT",
@@ -29,6 +32,9 @@
     "device_set": [
       "and",
       "cmu800",
+      "cmu800envelope",
+      "cmu800rhythm",
+      "cmu800tone",
       "datarec",
       "disk",
       "event",
@@ -61,7 +67,7 @@
     ]
   },
   "build_targets": {
-    "core_source_count": 37,
+    "core_source_count": 40,
     "defines": [
       "-D_MZ700=1"
     ],
@@ -71,6 +77,9 @@
     "vm_sources": [
       "src/vm/and.cpp",
       "src/vm/cmu800.cpp",
+      "src/vm/cmu800envelope.cpp",
+      "src/vm/cmu800rhythm.cpp",
+      "src/vm/cmu800tone.cpp",
       "src/vm/datarec.cpp",
       "src/vm/disk.cpp",
       "src/vm/event.cpp",
@@ -97,12 +106,12 @@
   },
   "config_name": "\"mz700\"",
   "device_name": "\"SHARP MZ-700 (NTSC)\"",
-  "generated_at": "2026-12-04T23:31:12",
+  "generated_at": "2026-12-11T11:55:23",
   "machine": "mz700",
   "output_sha256": {
     "src/config.cpp": "b6c2c11c99b317262debde24038ca2d7da678c5fe4d85a59fc9dcae98adc05e1",
     "src/config.h": "539bb9a2184a623e7715fb023f0474968fcf2c1c2d3906983588983924d8a866",
-    "src/machine_devices.h": "5cfb6aeee426786661e7c8ec07d8ad0593e18963a896fd87f00017b9d4701122"
+    "src/machine_devices.h": "172bab7adaf74020797f00fdd642f323fbf27af5b48fc63682c9ac84fd621b27"
   },
   "projection": {
     "config_header": {
@@ -113,7 +122,7 @@
       "dropped_lines": 210,
       "kept_lines": 298
     },
-    "macro_count": 4858
+    "macro_count": 4871
   },
   "schema": "neocscp-machine-generation/1",
   "sources_of_truth": {

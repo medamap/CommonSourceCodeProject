@@ -68,6 +68,12 @@ class MacX1Vm final : public IMacVm,
   // with, so no machine name is involved.
   MacSystemIconFeatures system_icon_features() const override;
 
+  // TEM-0308: one-board microcomputer detection and active VM draw ranges.
+  bool is_one_board_computer() const override;
+  std::string board_variant_name() const override;
+  int board_active_draw_ranges() const override;
+  Status press_board_button(int index) override;
+
   // State save/load through the core EMU::save_state / EMU::load_state
   // (FILEIO explicit serialization) without modifying core code.
   std::string state_config_name() const override;
@@ -82,6 +88,7 @@ class MacX1Vm final : public IMacVm,
   std::string config_file_path() const override;
   Status load_core_config(const std::string& path) override;
   Status save_core_config(const std::string& path) const override;
+  int device_menu_radio_limit(const std::string& field) const override;
   bool read_core_config_int(const std::string& field,
                             std::int32_t* value) const override;
   bool write_core_config_int(const std::string& field,
@@ -119,6 +126,9 @@ class MacX1Vm final : public IMacVm,
   // TEM-0233: the joypad and the mouse input of the control plane, and the
   // state of the I/O ports of the PSG.
   Status vm_set_joystick_input(int device, std::uint32_t status) override;
+  void vm_set_physical_pads(const std::array<std::uint32_t,4>&) override;
+  std::uint32_t vm_effective_pad(int device) const override;
+  std::uint32_t vm_guest_core_pad(int device) const override;
   Status vm_set_mouse_input(std::int32_t dx, std::int32_t dy,
                             std::uint32_t buttons) override;
   Status vm_mouse_state(MacVmMouseState* out) const override;
@@ -169,6 +179,10 @@ class MacX1Vm final : public IMacVm,
   // Sound source wired to core VM_TEMPLATE::create_sound and OSD::update_sound
   // without modifying protected core code (TEM-0134).
   ISoundSource* sound_source() override;
+  std::vector<std::string> sound_device_names() const override;
+  Result<MacSoundDeviceVolume> sound_device_volume(std::size_t device) const override;
+  Status set_sound_device_volume(std::size_t device,
+                                 MacSoundDeviceVolume volume) override;
   std::uint32_t sound_sample_rate() const override;
   std::uint32_t sound_chunk_frames() const override;
   void attach_sound_sink(IMacSound* sound) override;
@@ -208,6 +222,7 @@ class MacX1Vm final : public IMacVm,
 
  private:
   MacX1Vm();
+  void refresh_core_device_bindings();
   Status refresh_snapshot();
   // TEM-0255: recomputes the joypad status word of the JoyKey mode and
   // hands it to the core.

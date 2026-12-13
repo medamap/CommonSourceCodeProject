@@ -1,0 +1,1 @@
+PASS	x1turbo	165.09s	/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/MewMew/Staging/TEM-0294/scratch/out-x1turbo/x1turbo.app	[certificate] signed with the local certificate: NeoCSCP Local Code Signing

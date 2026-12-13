@@ -18,7 +18,7 @@ set(HEADER
         ../../../../../src/vm/m23/keyboard.h
         ../../../../../src/vm/m23/m23.h
         ../../../../../src/vm/m23/membus.h
-        ../../../../../src/vm/mb8877.h
+        ../../../../../src/vm/mb8877_compat.h
         ../../../../../src/vm/memory.h
         ../../../../../src/vm/noise.h
         ../../../../../src/vm/not.h
@@ -56,7 +56,7 @@ add_library(native-activity SHARED
         ../../../../../src/vm/m23/keyboard.cpp
         ../../../../../src/vm/m23/m23.cpp
         ../../../../../src/vm/m23/membus.cpp
-        ../../../../../src/vm/mb8877.cpp
+        ../../../../../src/vm/mb8877_compat.cpp
         ../../../../../src/vm/memory.cpp
         ../../../../../src/vm/noise.cpp
         ../../../../../src/vm/not.cpp

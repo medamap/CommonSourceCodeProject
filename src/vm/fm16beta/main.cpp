@@ -16,7 +16,7 @@
 #ifdef HAS_I286
 #include "../i286.h"
 #endif
-#include "../mb8877.h"
+#include "../mb8877_compat.h"
 #include "../msm58321.h"
 #include "../pcm1bit.h"
 

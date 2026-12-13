@@ -42,73 +42,41 @@ void append_special_reset_spec(std::vector<neo::MenuActionSpec>* specs) {
   specs->push_back(std::move(spec));
 }
 
-void append_vm_hardware_switch_specs(std::vector<neo::MenuActionSpec>* specs,
-                                     std::vector<neo::MenuActionGroup>* groups) {
-  if (specs == nullptr || groups == nullptr) return;
-  const auto next_group_index = static_cast<std::int32_t>(groups->size());
-
-  // Drive 0 device type radio group: ID_VM_DRIVE_TYPE0..7 (41071..41078)
-  // Matches src/res/resource.h and X1turbo VM::update_dipswitch().
-  if (!has_spec(*specs, "ID_VM_DRIVE_TYPE0")) {
-    neo::MenuActionGroup drive_group;
-    drive_group.index = next_group_index;
-    drive_group.name = "drive_type:ID_VM_DRIVE_TYPE0";
-    drive_group.field = "drive_type";
-    drive_group.first_id = 41071;
-    drive_group.last_id = 41078;
-    for (std::int32_t i = 0; i < 8; ++i) {
-      const std::string cmd = "ID_VM_DRIVE_TYPE" + std::to_string(i);
-      drive_group.members.push_back(cmd);
-      neo::MenuActionSpec spec;
-      spec.command = cmd;
-      spec.id = 41071 + i;
-      spec.kind = neo::MenuActionKind::kRadio;
-      spec.group = drive_group.name;
-      spec.value = i;
-      spec.field = "drive_type";
-      spec.predicate = neo::MenuCheckPredicate::kNonZero;
-      spec.rule = neo::MenuCheckRule::kNone;
-      spec.modulus = 0;
-      spec.action = neo::MenuCommandAction::kNone;
-      spec.argument = 0;
-      spec.effects = {neo::MenuEffect::kUpdateConfig};
-      specs->push_back(std::move(spec));
+// Win32 FD_MENU_ITEMS uses independent toggles. Write protection belongs
+// to the mounted disk; its field is a VM state projection, never an INI key.
+void append_floppy_specs(std::vector<neo::MenuActionSpec>* specs,
+                         const std::vector<MacMenuNodeData>* rows) {
+  const auto& menu_rows = rows != nullptr ? *rows : mac_menu_nodes();
+  for (int drive = 0; drive < 8; ++drive) {
+    const char* commands[] = {"ID_WRITE_PROTECT_FD", "ID_CORRECT_TIMING_FD", "ID_IGNORE_CRC_FD"};
+    const char* fields[] = {"floppy_write_protected_", "correct_disk_timing_", "ignore_disk_crc_"};
+    for (int option = 0; option < 3; ++option) {
+      const std::string command = commands[option] + std::to_string(drive + 1);
+      bool present = false;
+      for (const auto& row : menu_rows) {
+        if (row.kind == MacMenuNodeKind::Command && row.command == command && row.enabled)
+          present = true;
+      }
+      if (!present || has_spec(*specs, command)) continue;
+      specs->push_back({command, 42006 + drive * 100 + option,
+                        neo::MenuActionKind::kCheck, "", 0,
+                        fields[option] + std::to_string(drive),
+                        neo::MenuCheckPredicate::kNonZero, neo::MenuCheckRule::kToggle,
+                        0, neo::MenuCommandAction::kNone, 0, {neo::MenuEffect::kNone}});
     }
-    groups->push_back(std::move(drive_group));
-  }
-
-  // Monitor type radio group: ID_VM_MONITOR_TYPE0..1 (41131..41132)
-  // 0 = High Resolution, 1 = Standard (X1turbo VM::update_dipswitch()).
-  if (!has_spec(*specs, "ID_VM_MONITOR_TYPE0")) {
-    neo::MenuActionGroup mon_group;
-    mon_group.index = static_cast<std::int32_t>(groups->size());
-    mon_group.name = "monitor_type:ID_VM_MONITOR_TYPE0";
-    mon_group.field = "monitor_type";
-    mon_group.first_id = 41131;
-    mon_group.last_id = 41132;
-    for (std::int32_t i = 0; i < 2; ++i) {
-      const std::string cmd = "ID_VM_MONITOR_TYPE" + std::to_string(i);
-      mon_group.members.push_back(cmd);
-      neo::MenuActionSpec spec;
-      spec.command = cmd;
-      spec.id = 41131 + i;
-      spec.kind = neo::MenuActionKind::kRadio;
-      spec.group = mon_group.name;
-      spec.value = i;
-      spec.field = "monitor_type";
-      spec.predicate = neo::MenuCheckPredicate::kNonZero;
-      spec.rule = neo::MenuCheckRule::kNone;
-      spec.modulus = 0;
-      spec.action = neo::MenuCommandAction::kNone;
-      spec.argument = 0;
-      spec.effects = {neo::MenuEffect::kUpdateConfig};
-      specs->push_back(std::move(spec));
-    }
-    groups->push_back(std::move(mon_group));
   }
 }
 
 }  // namespace
+
+bool mac_is_floppy_option(const std::string& command) {
+  for (const char* prefix : {"ID_WRITE_PROTECT_FD", "ID_CORRECT_TIMING_FD", "ID_IGNORE_CRC_FD"}) {
+    const std::string start(prefix);
+    if (command.size() == start.size() + 1 && command.compare(0, start.size(), start) == 0 &&
+        command.back() >= '1' && command.back() <= '8') return true;
+  }
+  return false;
+}
 
 MacMenuActions::MacMenuActions(neo::MenuActionEngine engine,
                                std::string config_path,
@@ -119,14 +87,24 @@ MacMenuActions::MacMenuActions(neo::MenuActionEngine engine,
 
 std::unique_ptr<MacMenuActions> MacMenuActions::create(
     const std::string& config_path,
-    IMacVmConfig* core_config) {
+    IMacVmConfig* core_config,
+    const std::vector<MacMenuNodeData>* machine_rows) {
   std::vector<neo::MenuActionSpec> specs = mac_menu_action_specs();
   std::vector<neo::MenuActionGroup> groups = mac_menu_action_groups();
   append_special_reset_spec(&specs);
-  append_vm_hardware_switch_specs(&specs, &groups);
+  append_floppy_specs(&specs, machine_rows);
   auto actions = std::unique_ptr<MacMenuActions>(new MacMenuActions(
       neo::MenuActionEngine(std::move(specs), std::move(groups)),
       config_path, core_config));
+  if (machine_rows != nullptr) {
+    actions->has_machine_rows_ = true;
+    for (const auto& row : *machine_rows) {
+      if (row.kind == MacMenuNodeKind::Command && mac_is_device_menu_action(row.command)) {
+        auto& enabled = actions->device_rows_[row.command];
+        enabled = enabled || row.enabled;
+      }
+    }
+  }
   if (core_config != nullptr) {
     if (!config_path.empty()) {
       const Status status = read_mac_menu_frontend_config(config_path, &actions->config_);
@@ -174,16 +152,49 @@ neo::Status MacMenuActions::reload() {
   return read_mac_menu_config(config_path_, &config_);
 }
 
+bool MacMenuActions::device_command_present(const std::string& command) const {
+  return !has_machine_rows_ || device_rows_.count(command) != 0;
+}
+
+bool MacMenuActions::device_command_enabled(const std::string& command) const {
+  if (has_machine_rows_) {
+    const auto row = device_rows_.find(command);
+    if (row == device_rows_.end() || !row->second) return false;
+  }
+  const auto* spec = engine_.find(command);
+  if (spec == nullptr || spec->field.empty()) return false;
+  if (core_config_ == nullptr) return spec->field == "cpu_power";
+  if (spec->kind == neo::MenuActionKind::kRadio &&
+      spec->value >= core_config_->device_menu_radio_limit(spec->field)) return false;
+  std::int32_t current = 0;
+  return core_config_->read_core_config_int(spec->field, &current);
+}
+
 bool MacMenuActions::checked(const std::string& command) const {
   MacMenuConfigPort port(const_cast<MacMenuConfig*>(&config_), core_config_);
   return engine_.checked(command, port);
 }
 
+bool MacMenuActions::floppy_option_enabled(const std::string& command) const {
+  const auto* spec = engine_.find(command);
+  std::int32_t value = 0;
+  return mac_is_floppy_option(command) && spec != nullptr && core_config_ != nullptr &&
+         core_config_->read_core_config_int(spec->field, &value);
+}
+
 neo::Status MacMenuActions::click(const std::string& command, MacMenuActionTarget* target) {
+  if (mac_is_floppy_option(command) && !floppy_option_enabled(command)) {
+    return {Status::Unsupported, "Floppy option is unavailable: " + command};
+  }
+  const bool device = mac_is_device_menu_action(command);
+  if (device && !device_command_enabled(command)) {
+    return {Status::Unsupported, "Device command is unavailable in this machine: " + command};
+  }
   MacMenuConfigPort port(&config_, core_config_);
   const neo::MenuClickResult result = engine_.click(command, &port);
   if (!result.status.ok()) return result.status;
-  if (result.config_changed && !config_path_.empty()) {
+  const bool disk_state = command.rfind("ID_WRITE_PROTECT_FD", 0) == 0;
+  if (!device && !disk_state && result.config_changed && !config_path_.empty()) {
     const Status status = save();
     if (!status.ok()) return status;
   }
@@ -212,6 +223,12 @@ neo::Status MacMenuActions::click(const std::string& command, MacMenuActionTarge
         break;
     }
     if (!status.ok()) return status;
+  }
+  // Device updates can normalize related core bits. Persist the resulting state,
+  // rather than saving the pre-update mask; reset-only selections have no effect.
+  if (device && result.config_changed && !config_path_.empty()) {
+    const auto saved = save();
+    if (!saved.ok()) return saved;
   }
   const neo::MenuActionSpec* spec = engine_.find(command);
   if (spec == nullptr || spec->kind != neo::MenuActionKind::kCommand) return result.status;

@@ -1,5 +1,6 @@
 #include "mac_icons_wallpaper.hpp"
 
+#include "mac_board_view.hpp"
 #include "osd_screen.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -60,15 +61,6 @@ Result<ByteBuffer> load_icon_png(const std::filesystem::path& path) {
   return {Status{}, std::move(pixels)};
 }
 
-gui::OverlayOrientationLock to_overlay_lock(MacOrientationLock lock) {
-  switch (lock) {
-    case MacOrientationLock::Auto: return gui::OverlayOrientationLock::Auto;
-    case MacOrientationLock::Portrait: return gui::OverlayOrientationLock::Portrait;
-    case MacOrientationLock::Landscape: return gui::OverlayOrientationLock::Landscape;
-    case MacOrientationLock::PortraitInverted: return gui::OverlayOrientationLock::PortraitInverted;
-  }
-  return gui::OverlayOrientationLock::Auto;
-}
 
 gui::OverlayPointerPhase to_overlay_phase(MacPointerPhase phase) {
   switch (phase) {
@@ -217,23 +209,45 @@ void MacIconsWallpaperLayer::set_surface_policy(const MacSurfacePolicy& surface_
 Result<std::shared_ptr<const gui::OverlayLayout>> MacIconsWallpaperLayer::update_layout(
     std::uint32_t surface_width_px, std::uint32_t surface_height_px,
     std::uint32_t vm_width, std::uint32_t vm_height) {
-  gui::OverlaySurfaceInput input;
-  input.surface_width_px = surface_width_px;
-  input.surface_height_px = surface_height_px;
-  input.retina_scale = surface_policy_.retina_scale > 0 ? surface_policy_.retina_scale : 1u;
-  input.orientation_lock = to_overlay_lock(surface_policy_.orientation_lock);
-  input.profile_rejects_portrait_inverted = surface_policy_.profile_rejects_portrait_inverted;
-  if (surface_policy_.safe_inset_left != 0 || surface_policy_.safe_inset_top != 0 ||
-      surface_policy_.safe_inset_right != 0 || surface_policy_.safe_inset_bottom != 0) {
-    const std::int64_t sw = static_cast<std::int64_t>(surface_width_px) -
-                            surface_policy_.safe_inset_left - surface_policy_.safe_inset_right;
-    const std::int64_t sh = static_cast<std::int64_t>(surface_height_px) -
-                            surface_policy_.safe_inset_top - surface_policy_.safe_inset_bottom;
-    input.safe_rect_px = Rect{surface_policy_.safe_inset_left, surface_policy_.safe_inset_top,
-                              static_cast<std::int32_t>(sw > 0 ? sw : 0),
-                              static_cast<std::int32_t>(sh > 0 ? sh : 0)};
+  const auto computed=calculate_mac_layout_px(surface_width_px,surface_height_px,vm_width,vm_height,
+      controller_.policy(),surface_policy_,controller_.media_icons().size(),controller_.system_icons().size());
+  if (!computed.status.ok() || !computed.value) return {computed.status,std::nullopt};
+  const auto& state=*computed.value;
+  gui::OverlayLayout layout;
+  layout.surface_width_px=surface_width_px; layout.surface_height_px=surface_height_px;
+  layout.retina_scale=state.retina_scale; layout.safe_rect_px=state.safe_rect_px;
+  layout.vm_width=vm_width; layout.vm_height=vm_height;
+  layout.is_landscape=state.is_landscape; layout.orientation=state.orientation;
+  layout.screen_rate=state.screen_rate; layout.composite_rect=state.viewport_rect;
+  layout.vm_screen_rect=state.screen_area_rect; layout.progress_bar_rect=state.progress_bar_rect;
+  layout.snapshot=state.snapshot;
+  const auto copy_band=[](const MacIconBandMetrics& b, gui::IconBandKind kind) {
+    gui::OverlayBandMetrics out; out.kind=kind; out.band_px=b.band_px;
+    out.icon_width_px=out.icon_height_px=b.icon_size_px; out.icon_pitch_px=b.icon_pitch_px;
+    switch(b.side) {
+      case MacIconBandSide::Left: out.side=gui::IconBandSide::Left; break;
+      case MacIconBandSide::Right: out.side=gui::IconBandSide::Right; break;
+      case MacIconBandSide::Top: out.side=gui::IconBandSide::Top; break;
+      case MacIconBandSide::Bottom: out.side=gui::IconBandSide::Bottom; break;
+    }
+    return out;
+  };
+  layout.media_band=copy_band(state.file_band,gui::IconBandKind::Media);
+  layout.system_band=copy_band(state.system_band,gui::IconBandKind::System);
+  for (const auto& icon:state.icons) {
+    gui::OverlayIconPlacement p;
+    p.index=icon.index;
+    p.band=icon.kind==MacIconBandKind::File?gui::IconBandKind::Media:gui::IconBandKind::System;
+    switch(icon.side) {
+      case MacIconBandSide::Left: p.side=gui::IconBandSide::Left; break;
+      case MacIconBandSide::Right: p.side=gui::IconBandSide::Right; break;
+      case MacIconBandSide::Top: p.side=gui::IconBandSide::Top; break;
+      case MacIconBandSide::Bottom: p.side=gui::IconBandSide::Bottom; break;
+    }
+    p.rect=icon.rect; p.clipped_rect=icon.clipped_rect; p.visible=icon.visible_in_viewport;
+    layout.icons.push_back(std::move(p));
   }
-  return controller_.update_layout(input, vm_width, vm_height);
+  return controller_.adopt_layout(std::move(layout));
 }
 
 Result<std::optional<gui::OverlayHitResult>> MacIconsWallpaperLayer::hit_test(
@@ -357,26 +371,25 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
     vm_cmd.texture = vm_texture;
     vm_cmd.source = Rect{0, 0, static_cast<std::int32_t>(vm_width),
                          static_cast<std::int32_t>(vm_height)};
-    if (screen.fullscreen_stretch() == FullscreenStretch::Stretch) {
-      vm_cmd.destination = mac_layout->vm_screen_rect;
+    const Rect available=mac_layout->screen_area_rect;
+    if (board_view_ != nullptr && board_view_->ready()) {
+      const auto tr = board_view_->update_transform(metrics, available);
+      if (tr.status.ok() && tr.value.has_value()) {
+        vm_cmd.destination = tr.value->viewport;
+      } else {
+        vm_cmd.destination = mac_layout->vm_screen_rect;
+      }
+      vm_cmd.sampling = MacBoardViewLayer::select_board_sampling(
+          vm_cmd.destination, vm_width, vm_height, vm_sampling,
+          screen.backend_capabilities().bilinear);
     } else {
       const auto& geom = screen.geometry();
-      const Rect available{
-          mac_layout->safe_rect_px.x,
-          mac_layout->safe_rect_px.y +
-              static_cast<std::int32_t>(mac_layout->top_offset_system),
-          mac_layout->safe_rect_px.width,
-          std::max<std::int32_t>(
-              1, mac_layout->safe_rect_px.height -
-                     static_cast<std::int32_t>(mac_layout->top_offset_system) -
-                     static_cast<std::int32_t>(mac_layout->bottom_offset_system))};
       vm_cmd.destination = compute_stretched_vm_rect(
           available, geom.window_width, geom.window_height,
           geom.window_width_aspect, geom.window_height_aspect,
           screen.fullscreen_stretch());
     }
     screen.set_last_vm_screen_rect(vm_cmd.destination);
-    vm_cmd.sampling = vm_sampling;
     list.commands.push_back(std::move(vm_cmd));
     return {Status{}, std::make_shared<const DrawList>(std::move(list))};
   }
@@ -423,36 +436,35 @@ Result<std::shared_ptr<const DrawList>> MacIconsWallpaperLayer::compose_frame(
       (void)override_system_icon_color(*layout, entry.first, color, &list);
     }
   }
-  // TEM-0195: apply the selected stretch mode to the VM quad and record the
-  // effective destination rectangle for measurement/observation.
-  const auto mac_layout = screen.layout_state();
+  // TEM-0195 / TEM-0308: apply board_view's single affine BoardTransform for
+  // one-board machines, or the selected stretch mode for generic machines, and
+  // record the effective destination rectangle for measurement/observation.
   for (DrawCommand& cmd : list.commands) {
     if (cmd.kind == DrawKind::Image && cmd.texture.slot == vm_texture.slot) {
-      if (screen.fullscreen_stretch() != FullscreenStretch::Stretch && mac_layout) {
-        const auto& geom = screen.geometry();
-        const std::int32_t left_inset =
-            mac_layout->is_landscape ? static_cast<std::int32_t>(mac_layout->file_band.band_px) : 0;
-        const std::int32_t right_inset =
-            mac_layout->is_landscape ? static_cast<std::int32_t>(mac_layout->system_band.band_px) : 0;
-        const std::int32_t top_inset =
-            static_cast<std::int32_t>(mac_layout->top_offset_system) +
-            (mac_layout->is_landscape ? 0
-                                      : static_cast<std::int32_t>(mac_layout->system_band.band_px));
-        const std::int32_t bottom_inset =
-            static_cast<std::int32_t>(mac_layout->bottom_offset_system) +
-            (mac_layout->is_landscape ? 0
-                                      : static_cast<std::int32_t>(mac_layout->file_band.band_px));
-        const Rect available{
-            mac_layout->safe_rect_px.x + left_inset,
-            mac_layout->safe_rect_px.y + top_inset,
-            std::max<std::int32_t>(
-                1, mac_layout->safe_rect_px.width - left_inset - right_inset),
-            std::max<std::int32_t>(
-                1, mac_layout->safe_rect_px.height - top_inset - bottom_inset)};
-        cmd.destination = compute_stretched_vm_rect(
-            available, geom.window_width, geom.window_height,
-            geom.window_width_aspect, geom.window_height_aspect,
-            screen.fullscreen_stretch());
+      if (layout) {
+        const Rect available=layout->vm_screen_rect;
+        if (board_view_ != nullptr && board_view_->ready()) {
+          // Use the overlay layout's actual non-overlapping VM rect (which
+          // accounts for both media_band and system_band widths on Retina).
+          const Rect board_available =
+              (layout && layout->vm_screen_rect.width > 0 &&
+               layout->vm_screen_rect.height > 0)
+                  ? layout->vm_screen_rect
+                  : available;
+          const auto tr = board_view_->update_transform(metrics, board_available);
+          if (tr.status.ok() && tr.value.has_value()) {
+            cmd.destination = tr.value->viewport;
+          }
+          cmd.sampling = MacBoardViewLayer::select_board_sampling(
+              cmd.destination, vm_width, vm_height, vm_sampling,
+              screen.backend_capabilities().bilinear);
+        } else {
+          const auto& geom = screen.geometry();
+          cmd.destination = compute_stretched_vm_rect(
+              available, geom.window_width, geom.window_height,
+              geom.window_width_aspect, geom.window_height_aspect,
+              screen.fullscreen_stretch());
+        }
       }
       screen.set_last_vm_screen_rect(cmd.destination);
       break;
@@ -477,12 +489,25 @@ bool MacIconsWallpaperLayer::pointer(const MacPointerEvent& event,
   pe.phase = to_overlay_phase(event.phase);
   pe.layout_generation = gen;
 
+  const auto keyboard_before =
+      controller_.system_state(gui::SystemIconKind::Keyboard);
+
   const auto outcome = controller_.handle_pointer(pe);
   if (!outcome.status.ok() || !outcome.value.has_value()) return false;
   if (outcome.value->action.has_value()) {
-    action_history_.push_back(*outcome.value->action);
+    gui::OverlayActionEvent action = *outcome.value->action;
+    // TEM-0323: Keyboard is not yet implemented on Mac; tapping it must not
+    // flip its toggle state in the controller or in the emitted action.
+    if (action.band == gui::IconBandKind::System &&
+        action.system_kind == gui::SystemIconKind::Keyboard &&
+        keyboard_before.has_value() && keyboard_before->is_toggle) {
+      (void)controller_.set_system_toggle(gui::SystemIconKind::Keyboard,
+                                          keyboard_before->toggle_on);
+      action.toggle_on = keyboard_before->toggle_on;
+    }
+    action_history_.push_back(action);
     if (action_target_ != nullptr) {
-      action_target_->on_icon_action(*outcome.value->action);
+      action_target_->on_icon_action(action);
     }
   }
   return outcome.value->consumed;

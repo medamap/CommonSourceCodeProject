@@ -1,0 +1,74 @@
+{
+  "schema": "neocscp-allexecute/2",
+  "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261207",
+  "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261207-093015",
+  "platform": "mac",
+  "stamp": "mac_20261207",
+  "artifact_stamp": "mac_20261207",
+  "works_stamp": "mac_20261207-093015",
+  "machines": [
+    "mz700"
+  ],
+  "machine_count": 1,
+  "started_at": "2026-12-07T09:30:15",
+  "duration_seconds": 101.67,
+  "stages": {
+    "generation": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "mz700"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "run_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261207-093015/generation",
+      "out_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/src/wasm",
+      "started_at": "2026-12-07T09:30:15",
+      "duration_seconds": 0.36,
+      "targets": 132
+    },
+    "precheck": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "mz700"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "work_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261207-093015/precheck",
+      "started_at": "2026-12-07T09:30:41",
+      "duration_seconds": 26.02
+    },
+    "build": {
+      "total": 1,
+      "succeeded": 1,
+      "failed": 0,
+      "succeeded_machines": [
+        "mz700"
+      ],
+      "failed_machines": [],
+      "reason_histogram": {},
+      "artifact_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261207",
+      "works_dir": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/works/mac_20261207-093015",
+      "platform": "mac",
+      "started_at": "2026-12-07T09:30:41",
+      "duration_seconds": 75.28,
+      "artifact_checksums": {
+        "checksum_file": "/Volumes/PoppoSSD2T/Projects/MuseProjects/CommonSourceCodeProjectMuse/NeoCSCP/BuildBatch/mac_20261207/SHA256SUMS",
+        "bundles": [
+          "mz700.app"
+        ]
+      }
+    }
+  },
+  "total": 1,
+  "succeeded": 1,
+  "failed": 0,
+  "succeeded_machines": [
+    "mz700"
+  ],
+  "failed_machines": [],
+  "reason_histogram": {}
+}

@@ -1,0 +1,316 @@
+{
+  "schema": "neocscp-mac-font-catalog/1",
+  "google_fonts_commit": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+  "candidates": [
+    {
+      "id": "atkinsonhyperlegiblenext",
+      "family": "Atkinson Hyperlegible Next",
+      "description": "Latin legibility-oriented comparator",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "AtkinsonHyperlegibleNext[wght].ttf",
+      "retrieved_at": "2026-12-12T02:23:57.646159+09:00",
+      "assets": {
+        "AtkinsonHyperlegibleNext[wght].ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext%5Bwght%5D.ttf",
+          "sha256": "5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745",
+          "bytes": 114552
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/atkinsonhyperlegiblenext/OFL.txt",
+          "sha256": "aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030",
+          "bytes": 4431
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/atkinsonhyperlegiblenext/METADATA.pb",
+          "sha256": "9d0050e8a74b976099f69ba23a25063b60deeb91eae89388bb20dffb5b4a5669",
+          "bytes": 1639
+        }
+      },
+      "font_path": "font/candidates/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext[wght].ttf",
+      "license_path": "font/candidates/atkinsonhyperlegiblenext/OFL.txt",
+      "sha256": "5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745",
+      "license_sha256": "aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "bizudgothic",
+      "family": "BIZ UDGothic",
+      "description": "Japanese universal-design comparator",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "BIZUDGothic-Regular.ttf",
+      "retrieved_at": "2026-12-12T02:24:00.126962+09:00",
+      "assets": {
+        "BIZUDGothic-Regular.ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/bizudgothic/BIZUDGothic-Regular.ttf",
+          "sha256": "709fcd41e3209fb765da750472f55ccdf925653e9fa7e1eb007cb65c8f749c75",
+          "bytes": 4667376
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/bizudgothic/OFL.txt",
+          "sha256": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "bytes": 4408
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/bizudgothic/METADATA.pb",
+          "sha256": "1c8439c4e5d46815101822db0946c8a937b77064f5b37e8b77aa4a12061fbe37",
+          "bytes": 1277
+        }
+      },
+      "font_path": "font/candidates/bizudgothic/BIZUDGothic-Regular.ttf",
+      "license_path": "font/candidates/bizudgothic/OFL.txt",
+      "sha256": "709fcd41e3209fb765da750472f55ccdf925653e9fa7e1eb007cb65c8f749c75",
+      "license_sha256": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "dotgothic16",
+      "family": "DotGothic16",
+      "description": "Existing Japanese pixel style / baseline",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "DotGothic16-Regular.ttf",
+      "retrieved_at": "2026-12-12T02:23:46.635259+09:00",
+      "assets": {
+        "DotGothic16-Regular.ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/dotgothic16/DotGothic16-Regular.ttf",
+          "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1",
+          "bytes": 2069236
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/dotgothic16/OFL.txt",
+          "sha256": "b6630c61ea078cacd7fabe37d14ffe557a0b45b06683374a9aa9e24262993e33",
+          "bytes": 4492
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/dotgothic16/METADATA.pb",
+          "sha256": "504829d311bb5410365d30ec7ece66e5338b79965c281ab33e3e48d27a3ce48b",
+          "bytes": 982
+        }
+      },
+      "font_path": "font/DotGothic16-Regular.ttf",
+      "license_path": "font/OFL.txt",
+      "sha256": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1",
+      "license_sha256": "b6630c61ea078cacd7fabe37d14ffe557a0b45b06683374a9aa9e24262993e33",
+      "spdx": "OFL-1.1",
+      "default": true
+    },
+    {
+      "id": "inter",
+      "family": "Inter",
+      "description": "Latin UI sans with extended accents",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "Inter[opsz,wght].ttf",
+      "retrieved_at": "2026-12-12T02:23:56.782419+09:00",
+      "assets": {
+        "Inter[opsz,wght].ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+          "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+          "bytes": 876576
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter/OFL.txt",
+          "sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+          "bytes": 4377
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter/METADATA.pb",
+          "sha256": "4779e99019ec27729ee584a0ff8ba16586a363bc98fee88316d3726adaabf0a4",
+          "bytes": 1345
+        }
+      },
+      "font_path": "font/candidates/inter/Inter[opsz,wght].ttf",
+      "license_path": "font/candidates/inter/OFL.txt",
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "license_sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "notosans",
+      "family": "Noto Sans",
+      "description": "Latin UI / English, French, Spanish",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "NotoSans[wdth,wght].ttf",
+      "retrieved_at": "2026-12-12T02:23:54.557692+09:00",
+      "assets": {
+        "NotoSans[wdth,wght].ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf",
+          "sha256": "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+          "bytes": 2049096
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosans/OFL.txt",
+          "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+          "bytes": 4396
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosans/METADATA.pb",
+          "sha256": "9fd9566184e9833ae3a33b8950e2782a8abb1f0a9d6fb2c51b3fb615f2d78cfe",
+          "bytes": 32340
+        }
+      },
+      "font_path": "font/candidates/notosans/NotoSans[wdth,wght].ttf",
+      "license_path": "font/candidates/notosans/OFL.txt",
+      "sha256": "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+      "license_sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "notosansjp",
+      "family": "Noto Sans JP",
+      "description": "Japanese CJK, broad Han coverage",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "NotoSansJP[wght].ttf",
+      "retrieved_at": "2026-12-12T02:23:48.292872+09:00",
+      "assets": {
+        "NotoSansJP[wght].ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
+          "sha256": "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f",
+          "bytes": 9589900
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosansjp/OFL.txt",
+          "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+          "bytes": 4388
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosansjp/METADATA.pb",
+          "sha256": "5aa23f70fba3eb1afa6d92cb89de3b5c4690018caddbdded678b5e595e56825b",
+          "bytes": 983
+        }
+      },
+      "font_path": "font/candidates/notosansjp/NotoSansJP[wght].ttf",
+      "license_path": "font/candidates/notosansjp/OFL.txt",
+      "sha256": "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f",
+      "license_sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "notosanskr",
+      "family": "Noto Sans KR",
+      "description": "Korean Hangul and CJK",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "NotoSansKR[wght].ttf",
+      "retrieved_at": "2026-12-12T02:23:53.081004+09:00",
+      "assets": {
+        "NotoSansKR[wght].ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf",
+          "sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+          "bytes": 10414588
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanskr/OFL.txt",
+          "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+          "bytes": 4388
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanskr/METADATA.pb",
+          "sha256": "9b8b27c0dd1adbb0057d1fbe9534207ab3606114ace6755453d14668912471a1",
+          "bytes": 767
+        }
+      },
+      "font_path": "font/candidates/notosanskr/NotoSansKR[wght].ttf",
+      "license_path": "font/candidates/notosanskr/OFL.txt",
+      "sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+      "license_sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "notosanssc",
+      "family": "Noto Sans SC",
+      "description": "Simplified Chinese CJK",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "NotoSansSC[wght].ttf",
+      "retrieved_at": "2026-12-12T02:23:50.903746+09:00",
+      "assets": {
+        "NotoSansSC[wght].ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+          "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+          "bytes": 17772300
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanssc/OFL.txt",
+          "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+          "bytes": 4388
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanssc/METADATA.pb",
+          "sha256": "c6c4bdb785793b2de1da177caeeffcd0c90d7680bdab2de8f88ab45007bc59bc",
+          "bytes": 1296
+        }
+      },
+      "font_path": "font/candidates/notosanssc/NotoSansSC[wght].ttf",
+      "license_path": "font/candidates/notosanssc/OFL.txt",
+      "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+      "license_sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "notoserif",
+      "family": "Noto Serif",
+      "description": "Latin serif comparator",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "NotoSerif[wdth,wght].ttf",
+      "retrieved_at": "2026-12-12T02:23:55.851198+09:00",
+      "assets": {
+        "NotoSerif[wdth,wght].ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notoserif/NotoSerif%5Bwdth%2Cwght%5D.ttf",
+          "sha256": "4d8e6761424656867019081a1a01336f3cb086982682698714054fc33f782713",
+          "bytes": 1887192
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notoserif/OFL.txt",
+          "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+          "bytes": 4396
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notoserif/METADATA.pb",
+          "sha256": "659cf6a2475eabfa3e3bbb92e3ed15c604e6fb035b3b1057d469cc88e67357bb",
+          "bytes": 29397
+        }
+      },
+      "font_path": "font/candidates/notoserif/NotoSerif[wdth,wght].ttf",
+      "license_path": "font/candidates/notoserif/OFL.txt",
+      "sha256": "4d8e6761424656867019081a1a01336f3cb086982682698714054fc33f782713",
+      "license_sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+      "spdx": "OFL-1.1",
+      "default": false
+    },
+    {
+      "id": "zenkakugothicnew",
+      "family": "Zen Kaku Gothic New",
+      "description": "Japanese modern gothic comparator",
+      "source_ref": "97b86ff6f36da243cc5de16185f9e82eebec2970",
+      "upstream_font": "ZenKakuGothicNew-Regular.ttf",
+      "retrieved_at": "2026-12-12T02:23:58.795536+09:00",
+      "assets": {
+        "ZenKakuGothicNew-Regular.ttf": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/zenkakugothicnew/ZenKakuGothicNew-Regular.ttf",
+          "sha256": "b840cd07a67d89cacca44249ae49aa99ee7640eb5ce623be8d8983d6aabac801",
+          "bytes": 2360248
+        },
+        "OFL.txt": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/zenkakugothicnew/OFL.txt",
+          "sha256": "0fac78a235c98d640cb06332eb5362c211d86fa03c011df438c35005d22ad2c7",
+          "bytes": 4401
+        },
+        "METADATA.pb": {
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/zenkakugothicnew/METADATA.pb",
+          "sha256": "d1bd43c475dd673a67c210a6277fea8e61c4fcd29c546ac274791617da5c6473",
+          "bytes": 2631
+        }
+      },
+      "font_path": "font/candidates/zenkakugothicnew/ZenKakuGothicNew-Regular.ttf",
+      "license_path": "font/candidates/zenkakugothicnew/OFL.txt",
+      "sha256": "b840cd07a67d89cacca44249ae49aa99ee7640eb5ce623be8d8983d6aabac801",
+      "license_sha256": "0fac78a235c98d640cb06332eb5362c211d86fa03c011df438c35005d22ad2c7",
+      "spdx": "OFL-1.1",
+      "default": false
+    }
+  ]
+}
