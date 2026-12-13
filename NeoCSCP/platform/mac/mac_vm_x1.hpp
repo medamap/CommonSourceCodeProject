@@ -103,9 +103,16 @@ class MacX1Vm final : public IMacVm,
   // without modifying protected core code (TEM-0096).
   Generation memory_generation() const override;
   std::vector<MacVmMemoryTarget> list_memory_targets() const override;
+  std::vector<MacVmRawDevice> list_raw_devices() const override;
   MacVmRawReadResult read_raw_memory(const std::string& target_key,
                                      std::uint64_t offset_bytes,
                                      std::uint64_t length_bytes) const override;
+  MacVmRawReadResult read_raw_memory_with_options(
+      const std::string& target_key, std::uint64_t offset_bytes,
+      std::uint64_t length_bytes, bool permit_side_effects) const override;
+  MacVmNamedStateReadResult read_named_state_value(
+      const std::string& device_key,
+      const std::string& variable_name) const override;
 
   // Operation commands (key delivery and resets) through the core EMU
   // without modifying protected core code (TEM-0097).

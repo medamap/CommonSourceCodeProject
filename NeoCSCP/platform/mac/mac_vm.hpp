@@ -3,6 +3,7 @@
 #include <array>
 
 #include "mac_switch.hpp"
+#include "mac_vm_raw_state.hpp"
 #include "osd_screen.hpp"
 #include "osd_sound.hpp"
 #include "neo/media.hpp"
@@ -179,6 +180,19 @@ struct MacVmMemoryTarget {
   std::int32_t device_id = -1;
   std::uint64_t size_bytes = 0;
   bool is_cpu = false;
+  std::string address_space = "data";
+  bool read_requires_side_effects = false;
+};
+
+// One mechanically enumerated VM_TEMPLATE device registration.
+struct MacVmRawDevice {
+  std::string instance_key;
+  std::string device_name;
+  std::int32_t device_id = -1;
+  bool is_cpu = false;
+  std::vector<MacVmMemoryTarget> memory_spaces;
+  std::vector<MacVmNamedStateValue> state_values;
+  std::string no_readable_state_reason;
 };
 
 // Outcome of a raw memory read from a Mac VM backend.
@@ -193,6 +207,16 @@ struct MacVmRawReadResult {
   std::string resolved_target_key;
   std::string resolved_device_name;
   std::uint64_t target_size_bytes = 0;
+  Generation generation = 0;
+};
+
+// Outcome of reading a named value exposed by a DEVICE debugger.
+struct MacVmNamedStateReadResult {
+  Status status;
+  std::string device_key;
+  std::string device_name;
+  std::string variable_name;
+  std::string value;
   Generation generation = 0;
 };
 
@@ -214,11 +238,36 @@ class IMacVmMemory {
   // CPU memory bus, VRAM, sound chip register files).
   virtual std::vector<MacVmMemoryTarget> list_memory_targets() const = 0;
 
+  // Enumerates every VM_TEMPLATE registration, including devices with no
+  // debugger-readable state. The no-state reason is explicit when no readable
+  // surface is exposed by the core APIs.
+  virtual std::vector<MacVmRawDevice> list_raw_devices() const { return {}; }
+
   // Reads raw bytes from `target_key` (empty selects the primary CPU memory
-  // space `"main"`) starting at `offset_bytes` for `length_bytes`.
+  // space "main") starting at `offset_bytes` for `length_bytes`.
   virtual MacVmRawReadResult read_raw_memory(const std::string& target_key,
                                              std::uint64_t offset_bytes,
                                              std::uint64_t length_bytes) const = 0;
+
+  // Allows a backend to gate register reads that may update handshake state.
+  // Existing backends remain compatible by delegating to the original read.
+  virtual MacVmRawReadResult read_raw_memory_with_options(
+      const std::string& target_key, std::uint64_t offset_bytes,
+      std::uint64_t length_bytes, bool permit_side_effects) const {
+    (void)permit_side_effects;
+    return read_raw_memory(target_key, offset_bytes, length_bytes);
+  }
+
+  // Reads one state value by the exact name returned by list_raw_devices().
+  virtual MacVmNamedStateReadResult read_named_state_value(
+      const std::string& device_key, const std::string& variable_name) const {
+    MacVmNamedStateReadResult result;
+    result.device_key = device_key;
+    result.variable_name = variable_name;
+    result.status = Status{Status::Unavailable,
+                           "named debugger state is unavailable for this VM backend"};
+    return result;
+  }
 };
 
 // The mouse state of the core OSD (TEM-0233).

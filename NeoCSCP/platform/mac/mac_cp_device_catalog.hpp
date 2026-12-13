@@ -45,6 +45,7 @@ struct MacCatalogDumpRequest {
   std::string device_key;
   std::string target_key;
   SemanticTargetKind target_kind = SemanticTargetKind::Region;
+  bool named_state_value = false;
   std::uint64_t offset_bytes = 0;
   // 0 means full declared target length (bounded by max_read_bytes).
   std::uint64_t length_bytes = 0;
@@ -157,6 +158,7 @@ class MacDeviceCatalogController final : public IMacStepHooks,
   void process_bridge_queues();
 
   IMacVmSemantic* vm_semantic_ = nullptr;
+  const IMacVmMemory* vm_memory_ = nullptr;
   const ISemanticProvider* explicit_provider_ = nullptr;
   ISemanticProvider* explicit_mutable_provider_ = nullptr;
   MachineKey fallback_machine_{"mac", "x1turbo", "default"};

@@ -90,6 +90,7 @@ struct MacMemoryReadRequest {
   // Semantic region or register key (optional; empty or undeclared triggers raw fallback).
   std::string target_key;
   SemanticTargetKind target_kind = SemanticTargetKind::Region;
+  bool named_state_value = false;
   std::uint64_t offset_bytes = 0;
   std::uint64_t length_bytes = 0;
   // 0 means accept current generation; non-zero enforces StaleGeneration check.
@@ -112,6 +113,8 @@ struct MacMemoryReadReply {
   std::string device_key;
   std::string target_key;
   SemanticTargetKind target_kind = SemanticTargetKind::Region;
+  bool named_state_value = false;
+  std::string state_value;
   std::string resolved_target;
   std::string resolved_device_name;
   Generation generation = 0;

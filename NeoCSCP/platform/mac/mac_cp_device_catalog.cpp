@@ -1,4 +1,5 @@
 #include "mac_cp_device_catalog.hpp"
+#include "mac_cp_observe.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -339,6 +340,7 @@ MacDeviceCatalogController::MacDeviceCatalogController(
     IMacVmSemantic* vm_semantic,
     const MacDeviceCatalogOptions& options)
     : vm_semantic_(vm_semantic),
+      vm_memory_(dynamic_cast<const IMacVmMemory*>(vm_semantic)),
       explicit_provider_(options.provider != nullptr ? options.provider
                                                      : options.mutable_provider),
       explicit_mutable_provider_(options.mutable_provider),
@@ -360,7 +362,7 @@ Result<std::unique_ptr<MacDeviceCatalogController>> MacDeviceCatalogController::
   auto ctrl = std::unique_ptr<MacDeviceCatalogController>(
       new MacDeviceCatalogController(vm_semantic, options));
   const Status st = ctrl->refresh_catalog();
-  if (!st.ok()) {
+  if (!st.ok() && ctrl->vm_memory_ == nullptr) {
     return {st, std::nullopt};
   }
   return {Status{}, std::move(ctrl)};
@@ -473,12 +475,213 @@ MacCatalogDumpReply MacDeviceCatalogController::dump_and_decode(
   MacCatalogDumpReply reply;
   reply.request_id = request.request_id;
 
+  auto raw_fallback = [&]() -> MacCatalogDumpReply {
+    MacCatalogDumpReply raw_reply;
+    raw_reply.request_id = request.request_id;
+    raw_reply.generation = vm_memory_ != nullptr ? vm_memory_->memory_generation() : 0u;
+    raw_reply.catalog_digest = catalog_ != nullptr ? catalog_->digest : std::string();
+    auto fail = [&](const Status& status) {
+      raw_reply.status = status;
+      raw_reply.decoded.status = status;
+      raw_reply.json_payload = build_error_json("device.dump", request.request_id, status);
+    };
+    if (vm_memory_ == nullptr) {
+      fail(Status{Status::Unavailable,
+                  "no IMacVmMemory backend is available for raw device dump"});
+      return raw_reply;
+    }
+    if (request.expected_generation != 0u &&
+        request.expected_generation != raw_reply.generation) {
+      fail(Status{Status::StaleGeneration, "VM memory generation mismatch"});
+      return raw_reply;
+    }
+
+    if (request.named_state_value) {
+      const MacVmNamedStateReadResult state = vm_memory_->read_named_state_value(
+          request.device_key, request.target_key);
+      raw_reply.generation = state.generation;
+      raw_reply.status = state.status;
+      raw_reply.decoded.status = state.status;
+      std::ostringstream os;
+      os << "{\"protocol_version\":1,\"command\":\"device.dump\""
+         << ",\"request_id\":" << json_string(request.request_id)
+         << ",\"status\":" << json_string(state.status.ok() ? "ok" : "error")
+         << ",\"source\":\"raw_named_state\",\"semantic_declared\":false"
+         << ",\"device_key\":" << json_string(state.device_key)
+         << ",\"device_name\":" << json_string(state.device_name)
+         << ",\"variable_name\":" << json_string(state.variable_name)
+         << ",\"value\":" << json_string(state.value)
+         << ",\"generation\":" << state.generation
+         << ",\"catalog_digest\":"
+         << (raw_reply.catalog_digest.empty() ? "null" : json_string(raw_reply.catalog_digest))
+         << ",\"error\":";
+      if (state.status.ok()) {
+        os << "null";
+      } else {
+        os << "{\"code\":" << json_string(status_code_name(state.status.code))
+           << ",\"detail\":" << json_string(state.status.detail) << "}";
+      }
+      os << "}";
+      raw_reply.json_payload = os.str();
+      return raw_reply;
+    }
+
+    const std::vector<MacVmMemoryTarget> targets = vm_memory_->list_memory_targets();
+    auto find_target = [&](const std::string& key) -> const MacVmMemoryTarget* {
+      for (const MacVmMemoryTarget& target : targets) {
+        if (target.key == key) return &target;
+      }
+      return nullptr;
+    };
+    std::string raw_target_key;
+    const std::string target_lower = to_lower_ascii(request.target_key);
+    const std::string device_lower = to_lower_ascii(request.device_key);
+    if ((target_lower == "io" || target_lower == "state") &&
+        !request.device_key.empty()) {
+      raw_target_key = request.device_key + "." + target_lower;
+    } else if (!request.target_key.empty() && find_target(request.target_key) != nullptr) {
+      raw_target_key = request.target_key;
+    } else if (find_target(request.device_key) != nullptr) {
+      raw_target_key = request.device_key;
+    } else if (request.target_key.empty() && device_lower.rfind("dev:", 0) == 0) {
+      const char* id_text = request.device_key.c_str() + 4;
+      char* end = nullptr;
+      const long id = std::strtol(id_text, &end, 10);
+      if (end != id_text && *end == '\0') {
+        const MacVmMemoryTarget* only_target = nullptr;
+        for (const MacVmMemoryTarget& target : targets) {
+          if (target.device_id == id) {
+            if (only_target != nullptr) {
+              only_target = nullptr;
+              break;
+            }
+            only_target = &target;
+          }
+        }
+        if (only_target != nullptr) raw_target_key = only_target->key;
+      }
+    }
+    if (raw_target_key.empty()) {
+      fail(Status{Status::Unavailable,
+                  "raw device dump requires a known raw target key"});
+      return raw_reply;
+    }
+
+    const MacVmMemoryTarget* target = find_target(raw_target_key);
+    std::uint64_t length = request.length_bytes;
+    if (length == 0u) {
+      if (target == nullptr || request.offset_bytes >= target->size_bytes) {
+        fail(invalid("raw device dump requires a valid target range"));
+        return raw_reply;
+      }
+      length = std::min<std::uint64_t>(
+          target->size_bytes - request.offset_bytes, max_read_bytes_);
+    }
+    if (length > max_read_bytes_) {
+      fail(invalid("raw device dump length exceeds max_read_bytes"));
+      return raw_reply;
+    }
+    MacVmRawReadResult raw = vm_memory_->read_raw_memory_with_options(
+        raw_target_key, request.offset_bytes, length, request.permit_side_effects);
+    if (raw.byte_count == 0u && raw.status.code == Status::Unavailable &&
+        !request.device_key.empty() && request.device_key != raw_target_key) {
+      raw = vm_memory_->read_raw_memory_with_options(
+          request.device_key, request.offset_bytes, length, request.permit_side_effects);
+    }
+    raw_reply.status = raw.byte_count == 0u && raw.status.ok()
+                           ? Status{Status::Unavailable, "raw device dump returned zero bytes"}
+                           : raw.status;
+    raw_reply.decoded.status = raw_reply.status;
+    raw_reply.generation = raw.generation;
+    raw_reply.raw_data = std::move(raw.data);
+    if (raw_reply.raw_data.empty()) {
+      fail(raw_reply.status);
+      return raw_reply;
+    }
+
+    std::string rel_bin;
+    std::string stem = request.artifact_stem;
+    const bool write_artifact = !artifact_dir_.empty() && request.write_artifact;
+    if (write_artifact) {
+      if (stem.empty()) {
+        ++artifact_counter_;
+        stem = "raw_" + std::to_string(artifact_counter_) + "_" +
+               sanitize_stem_token(request.request_id.empty()
+                                       ? raw.resolved_target_key : request.request_id);
+      } else if (!is_safe_artifact_stem(stem)) {
+        fail(invalid("unsafe artifact_stem rejected"));
+        raw_reply.raw_data.clear();
+        return raw_reply;
+      }
+      rel_bin = stem + ".bin";
+      raw_reply.bin_path = join_path(artifact_dir_, rel_bin);
+      raw_reply.sidecar_path = join_path(artifact_dir_, stem + ".json");
+      const Status wrote = write_file_bytes(
+          raw_reply.bin_path,
+          Bytes{raw_reply.raw_data.data(), raw_reply.raw_data.size()});
+      if (!wrote.ok()) {
+        fail(wrote);
+        raw_reply.raw_data.clear();
+        return raw_reply;
+      }
+    }
+
+    const std::string digest = sha256_hex(
+        Bytes{raw_reply.raw_data.data(), raw_reply.raw_data.size()});
+    const bool partial = raw_reply.status.code == Status::InvalidArgument;
+    std::ostringstream os;
+    os << "{\"protocol_version\":1,\"command\":\"device.dump\""
+       << ",\"request_id\":" << json_string(request.request_id)
+       << ",\"status\":" << json_string(partial ? "partial" : (raw_reply.status.ok() ? "ok" : "error"))
+       << ",\"source\":\"raw_fallback\",\"semantic_declared\":false"
+       << ",\"device_key\":" << json_string(request.device_key)
+       << ",\"target_key\":" << json_string(raw_target_key)
+       << ",\"resolved_target\":" << json_string(raw.resolved_target_key)
+       << ",\"resolved_device_name\":" << json_string(raw.resolved_device_name)
+       << ",\"generation\":" << raw.generation
+       << ",\"catalog_digest\":"
+       << (raw_reply.catalog_digest.empty() ? "null" : json_string(raw_reply.catalog_digest))
+       << ",\"offset_bytes\":" << request.offset_bytes
+       << ",\"logical_length_bytes\":" << length
+       << ",\"byte_count\":" << raw_reply.raw_data.size()
+       << ",\"sha256\":" << json_string(digest)
+       << ",\"data_base64\":"
+       << json_string(base64_encode(Bytes{raw_reply.raw_data.data(), raw_reply.raw_data.size()}))
+       << ",\"data_ref\":";
+    if (rel_bin.empty()) {
+      os << "null";
+    } else {
+      os << "{\"path\":" << json_string(rel_bin)
+         << ",\"sha256\":" << json_string(digest)
+         << ",\"byte_count\":" << raw_reply.raw_data.size() << "}";
+    }
+    os << ",\"sidecar_path\":"
+       << (raw_reply.sidecar_path.empty() ? "null" : json_string(raw_reply.sidecar_path))
+       << ",\"error\":";
+    if (raw_reply.status.ok()) {
+      os << "null";
+    } else {
+      os << "{\"code\":" << json_string(status_code_name(raw_reply.status.code))
+         << ",\"detail\":" << json_string(raw_reply.status.detail) << "}";
+    }
+    os << "}";
+    raw_reply.json_payload = os.str();
+    if (write_artifact) {
+      const Status wrote_json = write_file_string(raw_reply.sidecar_path,
+                                                  raw_reply.json_payload + "\n");
+      if (!wrote_json.ok()) {
+        fail(wrote_json);
+        raw_reply.raw_data.clear();
+      }
+    }
+    return raw_reply;
+  };
+
+  if (request.named_state_value) return raw_fallback();
+
   const ISemanticProvider* prov = active_provider();
   if (prov == nullptr || catalog_ == nullptr) {
-    reply.status = Status{Status::Unavailable, "no semantic catalog or provider is active"};
-    reply.decoded.status = reply.status;
-    reply.json_payload = build_error_json("catalog.dump", request.request_id, reply.status);
-    return reply;
+    return raw_fallback();
   }
 
   // Keep generation synchronized with live VM resets/state loads.
@@ -505,11 +708,7 @@ MacCatalogDumpReply MacDeviceCatalogController::dump_and_decode(
     }
   }
   if (device == nullptr) {
-    reply.status = Status{Status::Unavailable,
-                          "unknown declared device_key: " + request.device_key};
-    reply.decoded.status = reply.status;
-    reply.json_payload = build_error_json("catalog.dump", request.request_id, reply.status);
-    return reply;
+    return raw_fallback();
   }
 
   const RegionDescriptor* region = nullptr;
@@ -531,11 +730,7 @@ MacCatalogDumpReply MacDeviceCatalogController::dump_and_decode(
   }
 
   if (region == nullptr && reg == nullptr) {
-    reply.status = Status{Status::Unavailable,
-                          "unknown declared target " + request.device_key + "." + request.target_key};
-    reply.decoded.status = reply.status;
-    reply.json_payload = build_error_json("catalog.dump", request.request_id, reply.status);
-    return reply;
+    return raw_fallback();
   }
 
   const bool readable = region != nullptr ? region->readable : reg->readable;
@@ -775,22 +970,66 @@ MacControlMessage MacDeviceCatalogController::dispatch_message(
       (void)refresh_catalog();
     }
     const std::string dev_key = get_param("device_key", "device");
-    if (catalog_ == nullptr || dev_key.empty()) {
+    if (dev_key.empty()) {
       return MacControlMessage{
           "catalog.describe.reply",
           build_error_json("catalog.describe", req_id,
                            invalid("catalog.describe requires device_key"))};
     }
-    for (const DeviceDescriptor& d : catalog_->devices) {
-      if (d.instance_key == dev_key) {
+    if (catalog_ != nullptr) {
+      for (const DeviceDescriptor& d : catalog_->devices) {
+        if (d.instance_key == dev_key) {
+          std::ostringstream os;
+          os << "{\"protocol_version\":1,\"command\":\"catalog.describe\""
+             << ",\"request_id\":" << json_string(req_id)
+             << ",\"status\":\"ok\""
+             << ",\"generation\":" << catalog_->generation
+             << ",\"catalog_digest\":" << json_string(catalog_->digest)
+             << ",\"device\":" << serialize_device_descriptor_json(d)
+             << ",\"error\":null}";
+          return MacControlMessage{"catalog.describe.reply", os.str()};
+        }
+      }
+    }
+    if (vm_memory_ != nullptr) {
+      const std::string requested_lower = to_lower_ascii(dev_key);
+      for (const MacVmRawDevice& raw : vm_memory_->list_raw_devices()) {
+        if (raw.instance_key != dev_key &&
+            to_lower_ascii(raw.device_name) != requested_lower) {
+          continue;
+        }
         std::ostringstream os;
-        os << "{\"protocol_version\":1,\"command\":\"catalog.describe\""
+        os << "{\"protocol_version\":1,\"command\":\"device.describe\""
            << ",\"request_id\":" << json_string(req_id)
-           << ",\"status\":\"ok\""
-           << ",\"generation\":" << catalog_->generation
-           << ",\"catalog_digest\":" << json_string(catalog_->digest)
-           << ",\"device\":" << serialize_device_descriptor_json(d)
-           << ",\"error\":null}";
+           << ",\"status\":\"ok\",\"source\":\"raw_inventory\""
+           << ",\"semantic_declared\":false"
+           << ",\"generation\":" << vm_memory_->memory_generation()
+           << ",\"catalog_digest\":"
+           << (catalog_ == nullptr ? "null" : json_string(catalog_->digest))
+           << ",\"device\":{\"instance_key\":" << json_string(raw.instance_key)
+           << ",\"device_name\":" << json_string(raw.device_name)
+           << ",\"device_id\":" << raw.device_id
+           << ",\"is_cpu\":" << (raw.is_cpu ? "true" : "false")
+           << ",\"memory_spaces\":[";
+        for (std::size_t i = 0; i < raw.memory_spaces.size(); ++i) {
+          if (i > 0) os << ",";
+          const MacVmMemoryTarget& space = raw.memory_spaces[i];
+          os << "{\"key\":" << json_string(space.key)
+             << ",\"address_space\":" << json_string(space.address_space)
+             << ",\"size_bytes\":" << space.size_bytes
+             << ",\"read_requires_side_effects\":"
+             << (space.read_requires_side_effects ? "true" : "false") << "}";
+        }
+        os << "],\"state_values\":[";
+        for (std::size_t i = 0; i < raw.state_values.size(); ++i) {
+          if (i > 0) os << ",";
+          os << "{\"name\":" << json_string(raw.state_values[i].name)
+             << ",\"value\":" << json_string(raw.state_values[i].value) << "}";
+        }
+        os << "],\"no_readable_state_reason\":"
+           << (raw.no_readable_state_reason.empty()
+                   ? "null" : json_string(raw.no_readable_state_reason))
+           << "},\"error\":null}";
         return MacControlMessage{"catalog.describe.reply", os.str()};
       }
     }
@@ -811,6 +1050,8 @@ MacControlMessage MacDeviceCatalogController::dispatch_message(
     req.request_id = req_id;
     req.device_key = get_param("device_key", "device");
     req.target_key = get_param("target_key", "target");
+    const std::string state_str = get_param("named_state_value", "state_value");
+    if (!state_str.empty()) (void)parse_bool_flag(state_str, &req.named_state_value);
     const std::string kind_str = to_lower_ascii(get_param("target_kind", "kind"));
     if (kind_str == "register" || kind_str == "reg") {
       req.target_kind = SemanticTargetKind::Register;

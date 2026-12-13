@@ -492,6 +492,9 @@ std::string format_memory_reply_json(const MacMemoryReadReply& r,
   os << "\"device_key\":" << json_string(r.device_key) << ",";
   os << "\"target_kind\":" << json_string(to_string(r.target_kind)) << ",";
   os << "\"target_key\":" << json_string(r.target_key) << ",";
+  os << "\"named_state_value\":" << (r.named_state_value ? "true" : "false") << ",";
+  os << "\"state_value\":"
+     << (r.named_state_value ? json_string(r.state_value) : "null") << ",";
   os << "\"resolved_target\":" << json_string(r.resolved_target) << ",";
   os << "\"resolved_device_name\":" << json_string(r.resolved_device_name) << ",";
   os << "\"generation\":" << r.generation << ",";
@@ -1241,11 +1244,24 @@ MacMemoryReadReply MacObserveController::execute_raw_read(
     return reply;
   }
 
-  MacVmRawReadResult raw =
-      vm_memory_->read_raw_memory(request.device_key, request.offset_bytes, request.length_bytes);
-  if (raw.status.code == Status::Unavailable && !request.target_key.empty()) {
-    MacVmRawReadResult by_target =
-        vm_memory_->read_raw_memory(request.target_key, request.offset_bytes, request.length_bytes);
+  std::string raw_target_key = request.device_key;
+  const std::string requested_target = to_lower_ascii(request.target_key);
+  if (requested_target == "state" || requested_target == "io") {
+    raw_target_key += "." + requested_target;
+  } else if (requested_target.size() >= 6u &&
+             (requested_target.compare(requested_target.size() - 6u, 6u, ".state") == 0 ||
+              (requested_target.size() >= 3u &&
+               requested_target.compare(requested_target.size() - 3u, 3u, ".io") == 0))) {
+    raw_target_key = request.target_key;
+  }
+  MacVmRawReadResult raw = vm_memory_->read_raw_memory_with_options(
+      raw_target_key, request.offset_bytes, request.length_bytes,
+      request.permit_side_effects);
+  if (raw.status.code == Status::Unavailable && !request.target_key.empty() &&
+      raw_target_key != request.target_key) {
+    MacVmRawReadResult by_target = vm_memory_->read_raw_memory_with_options(
+        request.target_key, request.offset_bytes, request.length_bytes,
+        request.permit_side_effects);
     if (by_target.status.ok() || by_target.byte_count > 0) {
       raw = std::move(by_target);
     }
@@ -1317,6 +1333,48 @@ MacMemoryReadReply MacObserveController::execute_raw_read(
 MacMemoryReadReply MacObserveController::read_memory(const MacMemoryReadRequest& request) {
   ++handled_memory_reads_;
 
+  if (request.named_state_value) {
+    MacMemoryReadReply reply;
+    reply.request_id = request.request_id;
+    reply.source = MacMemoryReadSource::ExplicitRaw;
+    reply.device_key = request.device_key.empty() ? "main" : request.device_key;
+    reply.target_key = request.target_key;
+    reply.named_state_value = true;
+    reply.generation = vm_memory_ != nullptr ? vm_memory_->memory_generation() : 0;
+    if (vm_memory_ == nullptr) {
+      reply.status = Status{Status::Unavailable,
+                            "no IMacVmMemory backend is available for named state reads"};
+    } else if (request.expected_generation != 0 &&
+               request.expected_generation != reply.generation) {
+      reply.status = Status{Status::StaleGeneration, "VM memory generation mismatch"};
+    } else {
+      const MacVmNamedStateReadResult raw = vm_memory_->read_named_state_value(
+          request.device_key, request.target_key);
+      reply.device_key = raw.device_key.empty() ? reply.device_key : raw.device_key;
+      reply.resolved_device_name = raw.device_name;
+      reply.resolved_target = raw.device_key + "." + raw.variable_name;
+      reply.target_key = raw.variable_name.empty() ? request.target_key : raw.variable_name;
+      reply.state_value = raw.value;
+      reply.generation = raw.generation;
+      reply.status = raw.status;
+    }
+    reply.json_payload = format_memory_reply_json(reply, false, std::string());
+    return reply;
+  }
+
+  if (request.force_raw) {
+    if (request.length_bytes == 0 || request.length_bytes > max_read_bytes_) {
+      MacMemoryReadReply reply;
+      reply.request_id = request.request_id;
+      reply.device_key = request.device_key;
+      reply.target_key = request.target_key;
+      reply.status = invalid("memory read length must be in [1, max_read_bytes]");
+      reply.json_payload = format_memory_reply_json(reply, false, std::string());
+      return reply;
+    }
+    return execute_raw_read(request, MacMemoryReadSource::ExplicitRaw, std::string());
+  }
+
   const Status refreshed = refresh_semantic_catalog_if_needed();
   if (!refreshed.ok()) {
     MacMemoryReadReply reply;
@@ -1345,10 +1403,6 @@ MacMemoryReadReply MacObserveController::read_memory(const MacMemoryReadRequest&
     reply.status = invalid("memory read length must be in [1, max_read_bytes]");
     reply.json_payload = format_memory_reply_json(reply, false, std::string());
     return reply;
-  }
-
-  if (request.force_raw) {
-    return execute_raw_read(request, MacMemoryReadSource::ExplicitRaw, std::string());
   }
 
   if (semantic_provider_ != nullptr && catalog_ != nullptr) {
@@ -1535,9 +1589,10 @@ std::string MacObserveController::build_targets_json() {
   os << "{";
   os << "\"protocol_version\":1,";
   os << "\"command\":\"observe.targets\",";
-  os << "\"status\":\"" << (refreshed.ok() ? "ok" : "error") << "\",";
+  os << "\"status\":\""
+     << ((refreshed.ok() || vm_memory_ != nullptr) ? "ok" : "error") << "\",";
   if (!refreshed.ok()) {
-    os << "\"error\":{\"code\":" << json_string(status_code_name(refreshed.code))
+    os << "\"semantic_error\":{\"code\":" << json_string(status_code_name(refreshed.code))
        << ",\"detail\":" << json_string(refreshed.detail) << "},";
   }
   os << "\"raw_generation\":" << (vm_memory_ != nullptr ? vm_memory_->memory_generation() : 0) << ",";
@@ -1548,7 +1603,42 @@ std::string MacObserveController::build_targets_json() {
        << ",\"device_name\":" << json_string(raw_targets[i].device_name)
        << ",\"device_id\":" << raw_targets[i].device_id
        << ",\"size_bytes\":" << raw_targets[i].size_bytes
-       << ",\"is_cpu\":" << (raw_targets[i].is_cpu ? "true" : "false") << "}";
+       << ",\"is_cpu\":" << (raw_targets[i].is_cpu ? "true" : "false")
+       << ",\"address_space\":" << json_string(raw_targets[i].address_space)
+       << ",\"read_requires_side_effects\":"
+       << (raw_targets[i].read_requires_side_effects ? "true" : "false") << "}";
+  }
+  os << "],";
+  const std::vector<MacVmRawDevice> raw_devices =
+      vm_memory_ != nullptr ? vm_memory_->list_raw_devices()
+                            : std::vector<MacVmRawDevice>{};
+  os << "\"raw_devices\":[";
+  for (std::size_t i = 0; i < raw_devices.size(); ++i) {
+    if (i > 0) os << ",";
+    const MacVmRawDevice& device = raw_devices[i];
+    os << "{\"instance_key\":" << json_string(device.instance_key)
+       << ",\"device_name\":" << json_string(device.device_name)
+       << ",\"device_id\":" << device.device_id
+       << ",\"is_cpu\":" << (device.is_cpu ? "true" : "false")
+       << ",\"memory_spaces\":[";
+    for (std::size_t j = 0; j < device.memory_spaces.size(); ++j) {
+      if (j > 0) os << ",";
+      const MacVmMemoryTarget& space = device.memory_spaces[j];
+      os << "{\"key\":" << json_string(space.key)
+         << ",\"address_space\":" << json_string(space.address_space)
+         << ",\"size_bytes\":" << space.size_bytes
+         << ",\"read_requires_side_effects\":"
+         << (space.read_requires_side_effects ? "true" : "false") << "}";
+    }
+    os << "],\"state_values\":[";
+    for (std::size_t j = 0; j < device.state_values.size(); ++j) {
+      if (j > 0) os << ",";
+      os << "{\"name\":" << json_string(device.state_values[j].name)
+         << ",\"value\":" << json_string(device.state_values[j].value) << "}";
+    }
+    os << "],\"no_readable_state_reason\":"
+       << (device.no_readable_state_reason.empty()
+               ? "null" : json_string(device.no_readable_state_reason)) << "}";
   }
   os << "],";
   if (catalog_ != nullptr) {
@@ -1685,6 +1775,8 @@ MacControlMessage MacObserveController::dispatch_message(const MacControlMessage
     }
     req.device_key = get_param("device_key", "device");
     req.target_key = get_param("target_key", "target");
+    const std::string state_str = get_param("named_state_value", "state_value");
+    if (!state_str.empty()) (void)parse_bool_flag(state_str, &req.named_state_value);
     const std::string kind_str = to_lower_ascii(get_param("target_kind", "kind"));
     if (kind_str == "register" || kind_str == "reg") {
       req.target_kind = SemanticTargetKind::Register;
@@ -1704,7 +1796,8 @@ MacControlMessage MacObserveController::dispatch_message(const MacControlMessage
       return MacControlMessage{"observe.memory.reply", err.json_payload};
     }
     const std::string len_str = get_param("length_bytes", "length");
-    if (len_str.empty() || !parse_u64(len_str, &req.length_bytes)) {
+    if ((!len_str.empty() && !parse_u64(len_str, &req.length_bytes)) ||
+        (len_str.empty() && !req.named_state_value)) {
       MacMemoryReadReply err;
       err.request_id = req.request_id;
       err.status = invalid("missing or invalid length value: " + len_str);

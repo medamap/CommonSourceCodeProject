@@ -14,6 +14,8 @@
 #pragma clang diagnostic ignored "-Wsign-compare"
 #include "vm/device.h"
 #include "vm/disk.h"
+#include "vm/i8255.h"
+#include "fileio.h"
 #if defined(NEO_MACHINE_DEVICE_AY_3_891X)
 #include "vm/ay_3_891x.h"
 #endif
@@ -36,7 +38,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <limits>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <utility>
 
 namespace neo::mac {
@@ -2839,6 +2843,55 @@ bool device_matches_key(DEVICE* device,
   return false;
 }
 
+Status capture_serialized_device_state(DEVICE* device, ByteBuffer* out) {
+  if (device == nullptr || out == nullptr) {
+    return Status{Status::InvalidArgument, "device state capture requires a device and output"};
+  }
+  out->clear();
+  char path[] = "/tmp/neocscp-device-state-XXXXXX";
+  const int fd = ::mkstemp(path);
+  if (fd < 0) {
+    return Status{Status::Unavailable, "failed to create temporary device state file"};
+  }
+  ::close(fd);
+
+  FILEIO writer;
+  if (!writer.Fopen(path, FILEIO_WRITE_BINARY)) {
+    std::remove(path);
+    return Status{Status::Unavailable, "failed to open temporary device state file for writing"};
+  }
+  const bool saved = device->process_state(&writer, false);
+  writer.Fclose();
+  if (!saved) {
+    std::remove(path);
+    return Status{Status::Unavailable, "DEVICE::process_state failed while saving device state"};
+  }
+
+  FILEIO reader;
+  if (!reader.Fopen(path, FILEIO_READ_BINARY)) {
+    std::remove(path);
+    return Status{Status::Unavailable, "failed to open temporary device state file for reading"};
+  }
+  const long length = reader.FileLength();
+  if (length < 0 || static_cast<unsigned long long>(length) >
+                        static_cast<unsigned long long>(std::numeric_limits<std::size_t>::max())) {
+    reader.Fclose();
+    std::remove(path);
+    return Status{Status::Unavailable, "serialized device state has an invalid length"};
+  }
+  out->resize(static_cast<std::size_t>(length));
+  const std::size_t read_count = length > 0
+                                     ? reader.Fread(out->data(), 1u, out->size())
+                                     : 0u;
+  reader.Fclose();
+  std::remove(path);
+  if (read_count != out->size()) {
+    out->clear();
+    return Status{Status::Unavailable, "failed to read complete serialized device state"};
+  }
+  return Status{};
+}
+
 } // namespace
 
 Generation MacX1Vm::memory_generation() const {
@@ -2869,6 +2922,18 @@ std::vector<MacVmMemoryTarget> MacX1Vm::list_memory_targets() const {
   }
   for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
     if (dev == primary_cpu) continue;
+    if (dynamic_cast<I8255*>(dev) != nullptr) {
+      MacVmMemoryTarget io;
+      io.key = "dev:" + std::to_string(dev->this_device_id) + ".io";
+      io.device_name = dev->get_device_name() != nullptr
+                           ? std::string(dev->get_device_name())
+                           : std::string("8255 PIO");
+      io.device_id = dev->this_device_id;
+      io.size_bytes = 4;
+      io.address_space = "io";
+      io.read_requires_side_effects = true;
+      targets.push_back(std::move(io));
+    }
     if (!dev->is_debugger_available()) continue;
     const std::uint64_t space = dev->get_debug_data_addr_space();
     // Devices that do not override get_debug_data_addr_mask/space report 1.
@@ -2884,12 +2949,134 @@ std::vector<MacVmMemoryTarget> MacX1Vm::list_memory_targets() const {
     targets.push_back(std::move(t));
   }
 #endif
+  if (impl_->emu != nullptr && impl_->emu->get_vm() != nullptr) {
+    VM_TEMPLATE* vm = impl_->emu->get_vm();
+    for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+      ByteBuffer state;
+      const Status captured = capture_serialized_device_state(dev, &state);
+      if (!captured.ok() || state.empty()) continue;
+      MacVmMemoryTarget target;
+      target.key = "dev:" + std::to_string(dev->this_device_id) + ".state";
+      target.device_name = dev->get_device_name() != nullptr
+                               ? std::string(dev->get_device_name())
+                               : std::string("DEVICE");
+      target.device_id = dev->this_device_id;
+      target.size_bytes = state.size();
+      target.address_space = "serialized_state";
+      targets.push_back(std::move(target));
+    }
+  }
   return targets;
+}
+
+std::vector<MacVmRawDevice> MacX1Vm::list_raw_devices() const {
+  std::vector<MacVmRawDevice> devices;
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) return devices;
+
+  VM_TEMPLATE* vm = impl_->emu->get_vm();
+  const std::vector<MacVmMemoryTarget> targets = list_memory_targets();
+  for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+    MacVmRawDevice raw;
+    raw.instance_key = "dev:" + std::to_string(dev->this_device_id);
+    raw.device_name = dev->get_device_name() != nullptr
+                          ? std::string(dev->get_device_name())
+                          : std::string("DEVICE");
+    raw.device_id = dev->this_device_id;
+#ifdef USE_DEBUGGER
+    raw.is_cpu = dev->is_cpu();
+    std::array<_TCHAR, 8192> state_text{};
+    if (dev->get_debug_regs_info(state_text.data(), state_text.size())) {
+      raw.state_values =
+          parse_mac_debug_state_values(std::string(state_text.data()));
+    }
+#endif
+    for (const MacVmMemoryTarget& target : targets) {
+      if (target.device_id == dev->this_device_id) {
+        raw.memory_spaces.push_back(target);
+      }
+    }
+    if (raw.memory_spaces.empty() && raw.state_values.empty()) {
+      ByteBuffer state;
+      const Status captured = capture_serialized_device_state(dev, &state);
+      raw.no_readable_state_reason =
+          captured.ok()
+              ? "Core exposes no readable raw address space or named debugger state, and device process_state produced no bytes."
+              : "Core exposes no readable raw address space or named debugger state; device process_state serialization failed: " +
+                    captured.detail;
+    }
+    devices.push_back(std::move(raw));
+  }
+  return devices;
+}
+
+MacVmNamedStateReadResult MacX1Vm::read_named_state_value(
+    const std::string& device_key, const std::string& variable_name) const {
+  MacVmNamedStateReadResult result;
+  result.device_key = device_key;
+  result.variable_name = variable_name;
+  result.generation = impl_->memory_generation;
+  if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) {
+    result.status = Status{Status::Unavailable, "the core X1 VM is not built"};
+    return result;
+  }
+#ifdef USE_DEBUGGER
+  VM_TEMPLATE* vm = impl_->emu->get_vm();
+  DEVICE* primary_cpu = vm->get_cpu(0);
+  DEVICE* selected = nullptr;
+  const std::string requested_device = to_lower_ascii(device_key);
+  for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+    const bool is_primary_cpu = dev == primary_cpu;
+    if (device_matches_key(dev, is_primary_cpu,
+                           canonical_device_key(dev, is_primary_cpu),
+                           requested_device)) {
+      selected = dev;
+      break;
+    }
+  }
+  if (selected == nullptr) {
+    result.status = Status{Status::Unavailable,
+                           "unknown raw device instance: " + device_key};
+    return result;
+  }
+  result.device_name = selected->get_device_name() != nullptr
+                           ? std::string(selected->get_device_name())
+                           : std::string("DEVICE");
+  std::array<_TCHAR, 8192> state_text{};
+  if (!selected->get_debug_regs_info(state_text.data(), state_text.size())) {
+    result.status = Status{Status::Unavailable,
+                           "device exposes no named debugger state values"};
+    return result;
+  }
+  const std::vector<MacVmNamedStateValue> values =
+      parse_mac_debug_state_values(std::string(state_text.data()));
+  const std::string requested_name = to_lower_ascii(variable_name);
+  for (const MacVmNamedStateValue& value : values) {
+    if (to_lower_ascii(value.name) == requested_name) {
+      result.variable_name = value.name;
+      result.value = value.value;
+      result.status = Status{};
+      return result;
+    }
+  }
+  result.status = Status{Status::Unavailable,
+                         "named debugger state value not found: " + variable_name};
+  return result;
+#else
+  result.status = Status{Status::Unsupported,
+                         "the core VM was built without USE_DEBUGGER"};
+  return result;
+#endif
 }
 
 MacVmRawReadResult MacX1Vm::read_raw_memory(const std::string& target_key,
                                             std::uint64_t offset_bytes,
                                             std::uint64_t length_bytes) const {
+  return read_raw_memory_with_options(target_key, offset_bytes, length_bytes, false);
+}
+
+MacVmRawReadResult MacX1Vm::read_raw_memory_with_options(
+    const std::string& target_key, std::uint64_t offset_bytes,
+    std::uint64_t length_bytes, bool permit_side_effects) const {
   MacVmRawReadResult out;
   out.logical_length_bytes = length_bytes;
   out.generation = impl_->memory_generation;
@@ -2897,15 +3084,123 @@ MacVmRawReadResult MacX1Vm::read_raw_memory(const std::string& target_key,
     out.status = invalid("raw memory read length must be greater than zero");
     return out;
   }
-#ifdef USE_DEBUGGER
   if (impl_->emu == nullptr || impl_->emu->get_vm() == nullptr) {
     out.status = Status{Status::Unavailable, "the core X1 VM is not built"};
     return out;
   }
+
   VM_TEMPLATE* vm = impl_->emu->get_vm();
   DEVICE* primary_cpu = vm->get_cpu(0);
   const std::string requested_lower = to_lower_ascii(target_key);
 
+  constexpr char kStateSuffix[] = ".state";
+  std::string state_device_key;
+  if (requested_lower.size() >= sizeof(kStateSuffix) - 1u &&
+      requested_lower.compare(requested_lower.size() - (sizeof(kStateSuffix) - 1u),
+                              sizeof(kStateSuffix) - 1u, kStateSuffix) == 0) {
+    state_device_key = requested_lower.substr(
+        0, requested_lower.size() - (sizeof(kStateSuffix) - 1u));
+  }
+  if (!state_device_key.empty()) {
+    for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+      const bool is_primary_cpu = dev == primary_cpu;
+      if (!device_matches_key(dev, is_primary_cpu,
+                              canonical_device_key(dev, is_primary_cpu),
+                              state_device_key)) {
+        continue;
+      }
+      out.resolved_target_key = "dev:" + std::to_string(dev->this_device_id) + ".state";
+      out.resolved_device_name = dev->get_device_name() != nullptr
+                                     ? std::string(dev->get_device_name())
+                                     : std::string("DEVICE");
+      ByteBuffer state;
+      const Status captured = capture_serialized_device_state(dev, &state);
+      if (!captured.ok()) {
+        out.status = captured;
+        return out;
+      }
+      out.target_size_bytes = state.size();
+      if (state.empty()) {
+        out.status = Status{Status::Unavailable,
+                            "device process_state exposes no serialized bytes"};
+        return out;
+      }
+      if (offset_bytes >= state.size()) {
+        out.status = invalid("serialized device state offset exceeds target size");
+        return out;
+      }
+      const std::uint64_t available = state.size() - offset_bytes;
+      const bool partial = length_bytes > available;
+      const std::uint64_t to_read = partial ? available : length_bytes;
+      const std::size_t begin = static_cast<std::size_t>(offset_bytes);
+      const std::size_t end = begin + static_cast<std::size_t>(to_read);
+      out.data.assign(state.begin() + static_cast<std::ptrdiff_t>(begin),
+                      state.begin() + static_cast<std::ptrdiff_t>(end));
+      out.byte_count = to_read;
+      out.status = partial
+                       ? Status{Status::InvalidArgument,
+                                "raw serialized-state read clamped to target end (partial read; no zero-fill)"}
+                       : Status{};
+      return out;
+    }
+    out.status = Status{Status::Unavailable,
+                        "unknown raw serialized-state target: " + target_key};
+    return out;
+  }
+
+  // The Core has no generic I/O-space bounds API. Publish only the explicitly
+  // recognized I8255's four addresses, and require opt-in because its mode 1/2
+  // A/B reads can update handshake state.
+  constexpr char kIoSuffix[] = ".io";
+  std::string io_device_key;
+  if (requested_lower.size() >= sizeof(kIoSuffix) - 1u &&
+      requested_lower.compare(requested_lower.size() - (sizeof(kIoSuffix) - 1u),
+                              sizeof(kIoSuffix) - 1u, kIoSuffix) == 0) {
+    io_device_key = requested_lower.substr(
+        0, requested_lower.size() - (sizeof(kIoSuffix) - 1u));
+  }
+  if (!io_device_key.empty()) {
+    for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+      auto* pio = dynamic_cast<I8255*>(dev);
+      const bool is_primary_cpu = dev == primary_cpu;
+      if (pio == nullptr ||
+          !device_matches_key(dev, is_primary_cpu,
+                              canonical_device_key(dev, is_primary_cpu),
+                              io_device_key)) {
+        continue;
+      }
+      out.resolved_target_key = "dev:" + std::to_string(dev->this_device_id) + ".io";
+      out.resolved_device_name = dev->get_device_name() != nullptr
+                                     ? std::string(dev->get_device_name())
+                                     : std::string("8255 PIO");
+      out.target_size_bytes = 4u;
+      if (!permit_side_effects) {
+        out.status = Status{Status::Unsupported,
+                           "8255 I/O reads require permit_side_effects=true"};
+        return out;
+      }
+      if (offset_bytes >= out.target_size_bytes) {
+        out.status = invalid("raw I/O read offset exceeds target address space");
+        return out;
+      }
+      const std::uint64_t available = out.target_size_bytes - offset_bytes;
+      const bool partial = length_bytes > available;
+      const std::uint64_t to_read = partial ? available : length_bytes;
+      out.data.resize(static_cast<std::size_t>(to_read));
+      for (std::uint64_t i = 0; i < to_read; ++i) {
+        out.data[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(
+            pio->read_io8(static_cast<std::uint32_t>(offset_bytes + i)) & 0xFFu);
+      }
+      out.byte_count = to_read;
+      out.status = partial
+                       ? Status{Status::InvalidArgument,
+                                "raw I/O read clamped to target address space end (partial read; no zero-fill)"}
+                       : Status{};
+      return out;
+    }
+  }
+
+#ifdef USE_DEBUGGER
   ResolvedCoreMemoryDevice resolved;
   if (primary_cpu != nullptr && primary_cpu->is_debugger_available()) {
     const std::uint64_t space = primary_cpu->get_debug_data_addr_space();
@@ -2947,16 +3242,14 @@ MacVmRawReadResult MacX1Vm::read_raw_memory(const std::string& target_key,
   out.resolved_target_key = resolved.key;
   out.resolved_device_name = resolved.device_name;
   out.target_size_bytes = resolved.size_bytes;
-
   if (offset_bytes >= resolved.size_bytes) {
     out.status = invalid("raw memory read offset exceeds target address space");
     return out;
   }
 
   const std::uint64_t max_available = resolved.size_bytes - offset_bytes;
-  const bool partial = (length_bytes > max_available);
+  const bool partial = length_bytes > max_available;
   const std::uint64_t to_read = partial ? max_available : length_bytes;
-
   out.data.resize(static_cast<std::size_t>(to_read));
   for (std::uint64_t i = 0; i < to_read; ++i) {
     const std::uint32_t addr = static_cast<std::uint32_t>(offset_bytes + i);
@@ -2964,16 +3257,14 @@ MacVmRawReadResult MacX1Vm::read_raw_memory(const std::string& target_key,
         static_cast<std::uint8_t>(resolved.device->read_debug_data8(addr) & 0xFFu);
   }
   out.byte_count = to_read;
-  if (partial) {
-    out.status = Status{Status::InvalidArgument,
-                        "raw memory read clamped to target address space end (partial read; no zero-fill)"};
-  } else {
-    out.status = Status{};
-  }
+  out.status = partial
+                   ? Status{Status::InvalidArgument,
+                            "raw memory read clamped to target address space end (partial read; no zero-fill)"}
+                   : Status{};
   return out;
 #else
-  (void)target_key;
   (void)offset_bytes;
+  (void)permit_side_effects;
   out.status = Status{Status::Unsupported, "the core VM was built without USE_DEBUGGER"};
   return out;
 #endif
