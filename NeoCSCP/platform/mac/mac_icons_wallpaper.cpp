@@ -223,7 +223,8 @@ Result<std::shared_ptr<const gui::OverlayLayout>> MacIconsWallpaperLayer::update
   layout.snapshot=state.snapshot;
   const auto copy_band=[](const MacIconBandMetrics& b, gui::IconBandKind kind) {
     gui::OverlayBandMetrics out; out.kind=kind; out.band_px=b.band_px;
-    out.icon_width_px=out.icon_height_px=b.icon_size_px; out.icon_pitch_px=b.icon_pitch_px;
+    out.icon_width_px=b.icon_width_px; out.icon_height_px=b.icon_height_px;
+    out.icon_pitch_px=b.icon_pitch_px;
     switch(b.side) {
       case MacIconBandSide::Left: out.side=gui::IconBandSide::Left; break;
       case MacIconBandSide::Right: out.side=gui::IconBandSide::Right; break;

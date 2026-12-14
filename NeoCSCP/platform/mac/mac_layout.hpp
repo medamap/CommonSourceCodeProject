@@ -107,7 +107,13 @@ struct MacIconBandMetrics {
   MacIconBandKind kind = MacIconBandKind::File;
   MacIconBandSide side = MacIconBandSide::Left;
   std::uint32_t band_px = 0;
+  // Kept as the smaller pixel edge for existing observers; use the explicit
+  // width/height below when reproducing Android's NDC-square geometry.
   std::int32_t icon_size_px = 0;
+  // Android draws NDC-square quads; their pixel width and height differ when
+  // the composite viewport is not square.
+  std::int32_t icon_width_px = 0;
+  std::int32_t icon_height_px = 0;
   std::int32_t icon_pitch_px = 0;
   // TEM-0284: the number of icons in the band and the vertical (landscape) or
   // horizontal (portrait) extent the band needs: the icon sizes plus the
@@ -161,12 +167,13 @@ struct MacLayoutState {
   std::uint32_t emu_width = 0;
   std::uint32_t emu_height = 0;
   Rational screen_rate{};
+  // Physical-pixel size of the complete Android-scaled composite viewport.
   std::uint32_t real_screen_width = 0;
   std::uint32_t real_screen_height = 0;
 
   // Surface-pixel rectangles (origin top-left, x right, y down).
-  Rect viewport_rect{};
-  Rect screen_area_rect{}; // Margin and band deductions complete; all modes fit here.
+  Rect viewport_rect{}; // VM + bands + progress, centered and top-anchored.
+  Rect screen_area_rect{}; // VM viewport after Android band deductions.
   Rect vm_screen_rect{};
   Rect progress_bar_rect{};
 

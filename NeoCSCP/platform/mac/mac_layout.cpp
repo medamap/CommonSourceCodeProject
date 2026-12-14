@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -143,6 +144,28 @@ bool contains_half_open(const Rect& r, std::int32_t x, std::int32_t y) {
   return r.width > 0 && r.height > 0 && x >= r.x && y >= r.y &&
          static_cast<I64>(x) < static_cast<I64>(r.x) + r.width &&
          static_cast<I64>(y) < static_cast<I64>(r.y) + r.height;
+}
+
+// Android's LookAt + Ortho matrices map the supplied NDC x/y coordinates to
+// top-left surface pixels after the host viewport is applied.
+Rect android_quad_to_rect(long double x0, long double y0,
+                          long double x1, long double y1,
+                          I64 viewport_x, I64 viewport_y,
+                          I64 viewport_width, I64 viewport_height) {
+  const auto px_x = [viewport_x, viewport_width](long double x) {
+    return viewport_x + static_cast<I64>(std::llround((1.0L + x) * viewport_width / 2.0L));
+  };
+  const auto px_y = [viewport_y, viewport_height](long double y) {
+    return viewport_y + static_cast<I64>(std::llround((1.0L + y) * viewport_height / 2.0L));
+  };
+  const I64 xa = px_x(x0), xb = px_x(x1);
+  const I64 ya = px_y(y0), yb = px_y(y1);
+  const I64 left = std::min(xa, xb), top = std::min(ya, yb);
+  const I64 width = std::max<I64>(0, std::max(xa, xb) - left);
+  const I64 height = std::max<I64>(0, std::max(ya, yb) - top);
+  if (!fits_i32(left) || !fits_i32(top) || !fits_i32(width) || !fits_i32(height)) return {};
+  return Rect{static_cast<std::int32_t>(left), static_cast<std::int32_t>(top),
+              static_cast<std::int32_t>(width), static_cast<std::int32_t>(height)};
 }
 
 // Canonical system icon order (TEM-0033 §6.1).
@@ -376,28 +399,54 @@ Result<MacLayoutState> compute_layout_core_stepped(
     return {status(Status::InvalidArgument, "screen rate is not representable"), std::nullopt};
   }
 
-  // TEM-0352: margins are outside the bands. The composite occupies ALL of
-  // the remaining interior; only the VM is fitted within screen_area_rect.
-  const U64 real_w = scr_w, real_h = scr_h;
-  const I64 vp_x = safe_rect.x, vp_y = static_cast<I64>(safe_rect.y) + om;
-  const Rect viewport_rect{static_cast<std::int32_t>(vp_x), static_cast<std::int32_t>(vp_y),
-                           static_cast<std::int32_t>(real_w), static_cast<std::int32_t>(real_h)};
+  // Android scales the VM + icon bands + progress reservation as one
+  // composite, centers that composite horizontally, and anchors it directly
+  // below the top margin. Extra window height remains below the composite.
   const auto scaled = [&](U64 value) -> I64 {
     return value ? std::max<U64>(1u, value * rate_num / rate_den) : 0;
   };
-  const I64 left = scaled(bl), right = scaled(br);
-  const I64 top = scaled(bt), bottom = scaled(bb), progress = scaled(pb);
-  if (left + right >= static_cast<I64>(real_w) ||
-      top + bottom + progress >= static_cast<I64>(real_h)) {
-    return {status(Status::InvalidArgument, "bands consume emulator view"), std::nullopt};
+  const I64 real_w = scaled(emu_w), real_h = scaled(emu_h);
+  if (real_w <= 0 || real_h <= 0 || !fits_i32(real_w) || !fits_i32(real_h)) {
+    return {status(Status::InvalidArgument, "composite viewport is not representable"), std::nullopt};
   }
-  const Rect vm_screen_rect{static_cast<std::int32_t>(vp_x + left),
-                            static_cast<std::int32_t>(vp_y + top),
-                            static_cast<std::int32_t>(real_w - left - right),
-                            static_cast<std::int32_t>(real_h - top - bottom - progress)};
-  const Rect progress_bar_rect = maximized ? Rect{} : Rect{
-      vm_screen_rect.x, static_cast<std::int32_t>(vp_y + real_h - progress),
-      vm_screen_rect.width, static_cast<std::int32_t>(progress)};
+  const I64 vp_x = static_cast<I64>(safe_rect.x) + (scr_w - real_w) / 2;
+  const I64 vp_y = static_cast<I64>(safe_rect.y) + om;
+  if (!fits_i32(vp_x) || !fits_i32(vp_y)) {
+    return {status(Status::InvalidArgument, "composite viewport origin is not representable"), std::nullopt};
+  }
+  const Rect viewport_rect{static_cast<std::int32_t>(vp_x), static_cast<std::int32_t>(vp_y),
+                           static_cast<std::int32_t>(real_w), static_cast<std::int32_t>(real_h)};
+  const I64 left = scaled(bl), right = scaled(br);
+  const I64 top = scaled(bt), bottom = scaled(bb);
+  const long double half_emu_w = static_cast<long double>(emu_w) / 2.0L;
+  const long double half_emu_h = static_cast<long double>(emu_h) / 2.0L;
+  const long double android_left_input = -1.0L +
+      static_cast<long double>(bl) / (half_emu_w + bl);
+  const long double android_right_input = 1.0L -
+      static_cast<long double>(br) / (half_emu_w + br);
+  // The Android names are coordinate-oriented: topOffsetIcon reserves the
+  // lower media row, and bottomOffsetIcon reserves the upper system row.
+  const U64 android_top_icon = is_landscape ? 0u : bb;
+  const U64 android_bottom_icon = is_landscape ? 0u : bt;
+  const long double android_top_screen_input = 1.0L -
+      static_cast<long double>(android_top_icon + pb) /
+          (half_emu_h + android_top_icon + pb);
+  const long double android_bottom_screen_input = -1.0L +
+      static_cast<long double>(android_bottom_icon) /
+          (half_emu_h + android_bottom_icon);
+  const long double android_progress_input = 1.0L -
+      static_cast<long double>(pb) / (half_emu_h + android_top_icon + pb);
+  const Rect vm_screen_rect = android_quad_to_rect(
+      android_left_input, android_bottom_screen_input,
+      android_right_input, android_top_screen_input,
+      vp_x, vp_y, real_w, real_h);
+  const Rect progress_bar_rect = maximized ? Rect{} : android_quad_to_rect(
+      android_left_input, android_progress_input,
+      android_right_input, 1.0L, vp_x, vp_y, real_w, real_h);
+  if (vm_screen_rect.width <= 0 || vm_screen_rect.height <= 0 ||
+      (!maximized && pb > 0 && progress_bar_rect.height <= 0)) {
+    return {status(Status::InvalidArgument, "Android coordinates consume emulator view"), std::nullopt};
+  }
   MacIconBandMetrics file_band{}, system_band{};
   std::vector<MacIconPlacement> icons;
   bool landscape_column_overflow = false;
@@ -405,32 +454,71 @@ Result<MacLayoutState> compute_layout_core_stepped(
   const auto band = [&](MacIconBandKind kind, MacIconBandSide side,
                         std::uint32_t emu_band, I64 thickness, std::uint32_t count,
                         std::uint32_t steps, MacIconBandMetrics& out) {
-    // Keep the Android column pitch while keeping icons square and inside
-    // their band. Using the band width as pitch would force even a normal
-    // X1 window to portrait merely because the display is wide.
-    const I64 pitch = is_landscape && thickness
-        ? std::max<I64>(1, static_cast<U64>(emu_band) * real_h /
-                             (emu_w + 2u * emu_band))
-        : thickness;
-    const I64 size = thickness ? std::max<I64>(1, std::min(thickness, pitch) * 90 / 100) : 0;
-    const U64 extent = count ? static_cast<U64>(pitch) * (count - 1u) + size : 0;
-    out = {kind, side, emu_band, static_cast<std::int32_t>(size),
-           static_cast<std::int32_t>(pitch), count,
-           static_cast<std::uint32_t>(std::min<U64>(extent, UINT32_MAX)), steps};
-    if (is_landscape) landscape_column_overflow |= extent > real_h - progress;
-    else if (kind == MacIconBandKind::System) portrait_row_overflow_system = extent > real_w;
-    else portrait_row_overflow_file = extent > real_w;
-    for (std::uint32_t i=0; thickness && i<count; ++i) {
-      I64 x=vp_x, y=vp_y;
-      switch(side) {
-        case MacIconBandSide::Left: y += pitch*i; break;
-        case MacIconBandSide::Right: x += real_w-size; y += pitch*i; break;
-        case MacIconBandSide::Top: x += static_cast<I64>(real_w)-size-pitch*i; break;
-        case MacIconBandSide::Bottom: x += pitch*i; y += real_h-progress-size; break;
+    long double distance = 0.0L;
+    if (is_landscape) {
+      distance = 1.0L - std::fabs(kind == MacIconBandKind::File
+                                      ? android_left_input : android_right_input);
+    } else if (kind == MacIconBandKind::System) {
+      distance = 1.0L - std::fabs(android_bottom_screen_input);
+    } else {
+      distance = android_progress_input - std::fabs(android_top_screen_input);
+    }
+    distance = std::max(0.0L, distance);
+    const long double size_ndc = distance * (is_landscape ? 0.95L : 0.9L);
+    const long double pitch_ndc = distance * (is_landscape ? 1.15L : 1.0L);
+    const auto to_extent = [](long double ndc, I64 span) -> I64 {
+      if (ndc <= 0.0L || span <= 0) return 0;
+      return std::max<I64>(1, static_cast<I64>(std::llround(ndc * span / 2.0L)));
+    };
+    const I64 icon_width = thickness ? to_extent(size_ndc, real_w) : 0;
+    const I64 icon_height = thickness ? to_extent(size_ndc, real_h) : 0;
+    const I64 pitch = thickness
+        ? to_extent(pitch_ndc, is_landscape ? real_h : real_w) : 0;
+    const I64 axis_size = is_landscape ? icon_height : icon_width;
+    const U64 extent = count && pitch > 0 && axis_size > 0
+        ? static_cast<U64>(pitch) * (count - 1u) + static_cast<U64>(axis_size)
+        : 0u;
+    out = {};
+    out.kind = kind;
+    out.side = side;
+    out.band_px = emu_band;
+    out.icon_size_px = static_cast<std::int32_t>(std::min(icon_width, icon_height));
+    out.icon_width_px = static_cast<std::int32_t>(icon_width);
+    out.icon_height_px = static_cast<std::int32_t>(icon_height);
+    out.icon_pitch_px = static_cast<std::int32_t>(pitch);
+    out.icon_count = count;
+    out.required_extent_px = static_cast<std::uint32_t>(std::min<U64>(extent, UINT32_MAX));
+    out.step_down = steps;
+    if (is_landscape) {
+      const I64 available_h = std::max<I64>(0, real_h - progress_bar_rect.height);
+      landscape_column_overflow |= extent > static_cast<U64>(available_h);
+    } else if (kind == MacIconBandKind::System) {
+      portrait_row_overflow_system = extent > static_cast<U64>(real_w);
+    } else {
+      portrait_row_overflow_file = extent > static_cast<U64>(real_w);
+    }
+    for (std::uint32_t i = 0; thickness && size_ndc > 0.0L && i < count; ++i) {
+      long double x0 = 0.0L, x1 = 0.0L, y0 = 0.0L, y1 = 0.0L;
+      if (is_landscape) {
+        const long double y_offset = -1.0L + pitch_ndc * i;
+        x0 = kind == MacIconBandKind::File ? -1.0L : 1.0L - size_ndc;
+        x1 = kind == MacIconBandKind::File ? -1.0L + size_ndc : 1.0L;
+        y0 = y_offset;
+        y1 = y_offset + size_ndc;
+      } else if (kind == MacIconBandKind::System) {
+        const long double x_offset = 1.0L - distance * (i + 1u);
+        x0 = x_offset;
+        x1 = x_offset + size_ndc;
+        y0 = -1.0L;
+        y1 = -1.0L + size_ndc;
+      } else {
+        const long double x_offset = -1.0L + distance * i;
+        x0 = x_offset;
+        x1 = x_offset + size_ndc;
+        y0 = android_progress_input - size_ndc;
+        y1 = android_progress_input;
       }
-      if (!fits_i32(x) || !fits_i32(y)) continue;
-      Rect r{static_cast<std::int32_t>(x),static_cast<std::int32_t>(y),
-             static_cast<std::int32_t>(size),static_cast<std::int32_t>(size)};
+      Rect r = android_quad_to_rect(x0, y0, x1, y1, vp_x, vp_y, real_w, real_h);
       const Rect clip=intersect_rect(r,viewport_rect);
       icons.push_back({i,kind,side,make_icon_id(kind,i),r,clip,clip.width>0 && clip.height>0});
     }

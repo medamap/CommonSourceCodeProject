@@ -35,6 +35,10 @@ int main() { try {
     require(canonical.status.ok() && canonical.value,"canonical layout");
     require(same(lay->vm_screen_rect,canonical.value->screen_area_rect),"VM geometry matches canonical");
     require(same(lay->progress_bar_rect,canonical.value->progress_bar_rect),"progress matches canonical");
+    require(lay->media_band.icon_width_px==canonical.value->file_band.icon_width_px &&
+      lay->media_band.icon_height_px==canonical.value->file_band.icon_height_px,"media icon aspect matches Android geometry");
+    require(lay->system_band.icon_width_px==canonical.value->system_band.icon_width_px &&
+      lay->system_band.icon_height_px==canonical.value->system_band.icon_height_px,"system icon aspect matches Android geometry");
     require(lay->icons.size()==canonical.value->icons.size(),"all icons preserved");
     for(size_t i=0;i<lay->icons.size();++i) {
       const auto& icon=lay->icons[i];
@@ -48,12 +52,26 @@ int main() { try {
     gui::IconsWallpaperController::DrawInputs inputs;
     inputs.surface_generation=1; inputs.vm_texture={11,1}; inputs.icon_atlas_texture={12,1};
     inputs.vm_source_width=640; inputs.vm_source_height=400;
+    inputs.vm_sampling=Sampling::Bilinear;
     auto draw=layer.controller().build_draw_list(inputs);
     require(draw.status.ok() && draw.value,"progress draw list");
     bool green=false;
     for(const auto& cmd:draw.value->commands) if(cmd.kind==DrawKind::FillRect && cmd.destination.y==lay->progress_bar_rect.y &&
        cmd.destination.height==lay->progress_bar_rect.height) green=true;
     require(green,"visible progress has a real draw command");
+    size_t glyph_runs=0;
+    for(const auto& cmd:draw.value->commands) if(cmd.kind==DrawKind::GlyphRun) {
+      ++glyph_runs;
+      require(cmd.sampling==Sampling::Bilinear,"icon glyph uses configured bilinear sampling");
+      require(cmd.glyphs.size()==1,"one glyph per icon draw command");
+      if(!cmd.glyphs.empty()) {
+        const auto& glyph=cmd.glyphs.front();
+        bool shared_rect=false;
+        for(const auto& icon:lay->icons) if(icon.visible && same(icon.clipped_rect,glyph.destination)) shared_rect=true;
+        require(shared_rect,"drawn icon and hit-test icon share the same clipped rectangle");
+      }
+    }
+    require(glyph_runs>0,"visible icon glyphs are drawn");
   }
   for(auto raw:{"stretch","stretch_aspect","aspect_stretch","fill","stretch_full","dot_by_dot"}) {
     std::string canonical; require(normalize_mac_stretch_mode(raw,&canonical),"legacy INI accepted");

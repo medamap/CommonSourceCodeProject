@@ -1401,7 +1401,7 @@ Result<DrawList> IconsWallpaperController::build_draw_list(const DrawInputs& inp
 
           DrawCommand gr;
           gr.kind = DrawKind::GlyphRun;
-          gr.sampling = Sampling::Nearest;
+          gr.sampling = inputs.vm_sampling;
           gr.premultiplied_rgba = tint;
           gr.glyphs.push_back(Glyph{*inputs.icon_atlas_texture, glyph_src,
                                     icon.clipped_rect, tint});
