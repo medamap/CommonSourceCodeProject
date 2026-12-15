@@ -1,6 +1,7 @@
 #include "mac_vm_device_catalog.hpp"
 
 #include "mac_core_bridge.hpp"
+#include "mac_x1_text_layout.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
@@ -135,6 +136,82 @@ SemanticField make_field(const std::string& key,
   f.bias = bias;
   f.enumeration = std::move(enumeration);
   return f;
+}
+
+bool is_x1_family_machine(const MachineKey& machine) {
+  if (machine.platform != "mac") return false;
+  return machine.variant == "x1" || machine.variant == "x1turbo" ||
+         machine.variant == "x1twin" || machine.variant == "x1turboz";
+}
+
+void append_x1_text_region(DeviceDescriptor& descriptor,
+                           const std::string& key,
+                           const std::string& meaning,
+                           const std::string& field_key,
+                           const std::string& field_meaning) {
+  RegionDescriptor region;
+  region.key = key;
+  region.meaning = meaning;
+  region.byte_length = kX1TextVramBytes;
+  region.base_bit = 0;
+  region.endian = Endian::Little;
+  region.read_effect = ReadEffect::None;
+  region.readable = true;
+  region.writable = false;
+  region.axes.push_back(Axis{"byte", kX1TextVramBytes, 8u});
+  region.fields.push_back(make_field(field_key, field_meaning, "hex", 0, 8, "byte"));
+  descriptor.regions.push_back(std::move(region));
+}
+
+void append_x1_text_regions(DeviceDescriptor& descriptor) {
+  append_x1_text_region(
+      descriptor,
+      "text.characters",
+      "X1 2 KiB character-code plane at CPU 0x3000..0x37ff. Read offset 0 follows the current CRTC R12/R13 display start and wraps at 0x7ff; visible columns/rows/character height follow R1/R6/R9 at read time.",
+      "code",
+      "Raw X1 character-code byte for the corresponding displayed cell");
+  append_x1_text_region(
+      descriptor,
+      "text.attributes",
+      "X1 2 KiB attribute plane at CPU 0x2000..0x27ff, paired by cell with text.characters. Read offset 0 follows the current CRTC R12/R13 display start and wraps at 0x7ff; visible columns/rows/character height follow R1/R6/R9 at read time.",
+      "attribute",
+      "Raw X1 attribute byte for the corresponding displayed cell");
+}
+
+void append_x1_crtc_register_details(DeviceDescriptor& descriptor) {
+  static const char* const meanings[] = {
+      "Horizontal total character periods minus one. X1 usual 40-column value: 55; 80-column value: 111.",
+      "Horizontal displayed characters per line. X1 usual values: 40 columns = 40; 80 columns = 80.",
+      "Horizontal sync position in character periods minus one. X1 usual 40/80-column values: 45/89.",
+      "Sync pulse widths: low nibble is horizontal width in characters; high nibble is vertical width in rasters. X1 40/80-column table values: 0x34/0x38; the reference gives 8 rasters for turbo high-resolution mode.",
+      "Vertical total character rows minus one. X1 usual value: 31 in both 40- and 80-column modes.",
+      "Vertical total adjustment in raster lines. X1 usual value: 2 in both 40- and 80-column modes.",
+      "Vertical displayed character rows. X1 usual value: 25 in both 40- and 80-column modes.",
+      "Vertical sync position in character rows minus one. X1 usual value: 28 in both 40- and 80-column modes.",
+      "Interlace/raster-scan selection and DISPTMG/CUDISP signal skew. X1 ordinary 40/80-column setting: 0.",
+      "Maximum raster address: scanlines per character row minus one. Standard X1 uses 8 rasters (7); turbo supports 7 or 15, and underline modes 9 or 19.",
+      "Cursor start raster and cursor shape/display mode. The X1 reference states that R10 and R11 are not used by X1.",
+      "Cursor end raster. The X1 reference states that R10 and R11 are not used by X1.",
+      "High byte of the display start address, paired with R13. X1 text VRAM is 2 KiB, so only the low three bits of R12 affect its address.",
+      "Low byte of the display start address, paired with R12; this selects the character shown at screen coordinate (0,0).",
+      "High byte of the cursor display address. The X1 reference states that R14 and R15 are not used by X1.",
+      "Low byte of the cursor display address. The X1 reference states that R14 and R15 are not used by X1.",
+      "High byte of the latched light-pen address. The X1 reference states that R16 and R17 are not used by X1.",
+      "Low byte of the latched light-pen address. The X1 reference states that R16 and R17 are not used by X1.",
+  };
+
+  for (std::uint32_t index = 0; index < 18u; ++index) {
+    RegisterDescriptor reg;
+    reg.key = "r" + std::to_string(index);
+    reg.meaning = meanings[index];
+    reg.width_bits = 8;
+    reg.endian = Endian::Little;
+    reg.read_effect = ReadEffect::None;
+    reg.readable = true;
+    reg.writable = false;
+    reg.fields.push_back(make_field("value", "Raw HD46505 register byte", "hex", 0, 8));
+    descriptor.registers.push_back(std::move(reg));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1064,9 +1141,96 @@ class Hd46505Declarator final : public ICoreDeviceDeclarator {
           static_cast<std::uint16_t>((static_cast<std::uint16_t>(regs[12]) << 8u) | regs[13]);
       return ok_u16_be(packed_output, addr_be);
     }
+    if (req.target.kind == SemanticTargetKind::Register) {
+      for (std::uint32_t index = 0; index < 18u; ++index) {
+        if (req.target.target_key == "r" + std::to_string(index)) {
+          return ok_u8(packed_output, regs[index]);
+        }
+      }
+    }
     return fail_read(Status{Status::Unavailable, "unknown CRTC register: " + req.target.target_key});
   }
 };
+#endif
+
+#if defined(NEO_MACHINE_DEVICE_Z80) && defined(NEO_MACHINE_DEVICE_HD46505) && defined(USE_DEBUGGER)
+ReadOutcome read_x1_text_region(VM_TEMPLATE* vm,
+                                HD46505* crtc,
+                                const ReadRequest& request,
+                                MutableBytes packed_output) {
+  if (vm == nullptr || crtc == nullptr) {
+    return fail_read(Status{Status::Unavailable, "X1 text region requires a VM and HD46505"});
+  }
+  const std::uint8_t* registers = crtc->get_regs();
+  const auto layout = derive_x1_text_layout(registers, 18u);
+  if (!layout.has_value()) {
+    return fail_read(Status{Status::Unavailable, "X1 CRTC has no visible text rectangle"});
+  }
+
+  const bool attributes = request.target.target_key == "text.attributes";
+  if (!attributes && request.target.target_key != "text.characters") {
+    return fail_read(Status{Status::Unavailable, "unknown X1 text region: " + request.target.target_key});
+  }
+  const std::uint64_t visible_extent =
+      layout->visible_cells < kX1TextVramBytes ? layout->visible_cells : kX1TextVramBytes;
+  if (request.target.offset_bytes > visible_extent ||
+      request.target.length_bytes > visible_extent - request.target.offset_bytes ||
+      packed_output.size < request.target.length_bytes ||
+      (request.target.length_bytes != 0u && packed_output.data == nullptr)) {
+    return fail_read(invalid("X1 text region read exceeds the current CRTC-visible extent"));
+  }
+
+  const char* raw_region_name = attributes ? "attribute_vram" : "text_vram";
+  const std::uint64_t raw_generation = vm->get_raw_catalog_generation();
+  std::uint32_t raw_slot_count = 0;
+  if (vm->get_raw_slot_count(raw_generation, &raw_slot_count) != RAW_TRANSFER_OK) {
+    return fail_read(Status{Status::Unavailable, "X1 Display raw catalog is unavailable"});
+  }
+
+  std::string raw_slot_id;
+  for (std::uint32_t index = 0; index < raw_slot_count; ++index) {
+    raw_region_metadata_t metadata{};
+    if (vm->get_raw_header(raw_generation, index, &metadata) != RAW_TRANSFER_OK) continue;
+    if (metadata.readable != 0u && std::strcmp(metadata.device_name, "Display") == 0 &&
+        std::strcmp(metadata.region_name, raw_region_name) == 0 &&
+        metadata.size_bytes >= kX1TextVramBytes) {
+      raw_slot_id = metadata.slot_id;
+      break;
+    }
+  }
+  if (raw_slot_id.empty()) {
+    return fail_read(Status{Status::Unavailable,
+                            std::string("X1 Display raw region is unavailable: ") + raw_region_name});
+  }
+
+  std::uint64_t copied = 0;
+  while (copied < request.target.length_bytes) {
+    const std::uint64_t logical_offset = request.target.offset_bytes + copied;
+    const std::uint16_t raw_offset = x1_text_vram_offset(*layout, logical_offset);
+    const std::uint64_t bytes_to_boundary =
+        static_cast<std::uint64_t>(kX1TextVramBytes - raw_offset);
+    const std::uint64_t chunk_bytes =
+        std::min(request.target.length_bytes - copied, bytes_to_boundary);
+    const std::size_t chunk_size = static_cast<std::size_t>(chunk_bytes);
+    const std::size_t output_offset = static_cast<std::size_t>(copied);
+    const raw_transfer_result_t result = vm->copy_raw_out(
+        raw_generation, raw_slot_id.c_str(), raw_offset,
+        packed_output.data + output_offset, chunk_size,
+        packed_output.size - output_offset);
+    if (result.status != RAW_TRANSFER_OK || result.bytes_transferred != chunk_bytes) {
+      return fail_read(Status{Status::Unavailable,
+                              "X1 Display raw region read failed (status " +
+                                  std::to_string(static_cast<int>(result.status)) + ")"});
+    }
+    copied += chunk_bytes;
+  }
+
+  ReadOutcome out;
+  out.status = Status{};
+  out.byte_count = request.target.length_bytes;
+  out.valid_ranges = {ValidRange{0u, request.target.length_bytes}};
+  return out;
+}
 #endif
 
 // ---------------------------------------------------------------------------
@@ -1462,6 +1626,7 @@ Status VmTemplateDeviceCatalog::collect_from_vm(VM_TEMPLATE* vm,
   if (vm == nullptr) {
     return invalid("VM_TEMPLATE pointer is null");
   }
+  vm_ = vm;
   machine_key_ = machine;
   generation_ = generation > 0u ? generation : 1u;
   bound_devices_.clear();
@@ -1508,6 +1673,10 @@ Status VmTemplateDeviceCatalog::collect_from_vm(VM_TEMPLATE* vm,
       DeviceDescriptor desc;
       const Status st = matched->declare(dev, instance_key, &desc);
       if (!st.ok()) return st;
+      if (is_x1_family_machine(machine_key_)) {
+        if (desc.type_key == "chip.z80") append_x1_text_regions(desc);
+        if (desc.type_key == "chip.hd46505") append_x1_crtc_register_details(desc);
+      }
       const Status added = builder.declare_device(desc);
       if (!added.ok()) return added;
 
@@ -1565,6 +1734,21 @@ ReadOutcome VmTemplateDeviceCatalog::read(const ReadRequest& request,
                             "unknown declared device_key: " + request.target.device_key});
   }
   const BoundDevice& bound = bound_devices_[it->second];
+#if defined(NEO_MACHINE_DEVICE_Z80) && defined(NEO_MACHINE_DEVICE_HD46505) && defined(USE_DEBUGGER)
+  if (is_x1_family_machine(machine_key_) && bound.descriptor.type_key == "chip.z80" &&
+      request.target.kind == SemanticTargetKind::Region &&
+      (request.target.target_key == "text.characters" ||
+       request.target.target_key == "text.attributes")) {
+    HD46505* crtc = nullptr;
+    for (const BoundDevice& candidate : bound_devices_) {
+      if (auto* candidate_crtc = dynamic_cast<HD46505*>(candidate.device)) {
+        crtc = candidate_crtc;
+        break;
+      }
+    }
+    return read_x1_text_region(vm_, crtc, request, packed_output);
+  }
+#endif
   if (bound.native_device != nullptr) {
     return bound.native_device->read_semantic_target(request, packed_output);
   }

@@ -91,6 +91,7 @@ class VmTemplateDeviceCatalog final : public ISemanticProvider {
 
   void register_builtin_declarators();
 
+  VM_TEMPLATE* vm_ = nullptr;
   std::vector<std::shared_ptr<const ICoreDeviceDeclarator>> declarators_;
   std::vector<BoundDevice> bound_devices_;
   std::unordered_map<std::string, std::size_t> index_by_key_;
