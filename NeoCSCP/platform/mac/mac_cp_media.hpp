@@ -12,8 +12,8 @@
 //      - `on_frame_end`: emits buffered replies onto `outbox`.
 //   2. Same operation layer as the menu:
 //      Both menu actions (`MacMediaController::handle_menu_command`) and
-//      mailbox topics (`media.mount` / `media.eject` / `media.status` /
-//      `media.list`) route through the exact same `MacMediaController` ->
+//      mailbox topics (`media.create` / `media.mount` / `media.eject` /
+//      `media.status` / `media.list`) route through `MacMediaController` ->
 //      `neo::media::MediaManager` -> `neo::media::IMediaPort`.
 //   3. Supported topics & aliases:
 //      - `media.mount` (`media.open`, `media.insert`, `control.media.mount`)
@@ -22,6 +22,7 @@
 //        -> `media.eject.reply`
 //      - `media.status` (`media.query`, `media.state`)
 //        -> `media.status.reply`
+//      - `media.create` -> `media.create.reply`
 //      - `media.list` (`media.slots`, `media.recent`)
 //        -> `media.list.reply`
 //
@@ -67,6 +68,17 @@ struct MacMediaStatusRequest {
   std::uint32_t slot = 0;
 };
 
+struct MacMediaCreateRequest {
+  std::string request_id;
+  media::MediaKind kind = media::MediaKind::Floppy;
+  std::uint32_t slot = 0;
+  std::string path;
+  std::uint8_t d88_type = 0;
+  MacBlankHardDiskGeometry hard_disk_geometry{};
+  bool mount = false;
+  bool overwrite = false;
+};
+
 struct MacMediaCommandReply {
   Status status;
   std::string command;
@@ -78,6 +90,9 @@ struct MacMediaCommandReply {
   bool vm_inserted = false;
   std::string path;
   std::string label;
+  std::string created_path;
+  std::uint64_t file_size_bytes = 0;
+  bool has_file_size = false;
   std::vector<std::string> recent;
   std::uint64_t frame_index = 0;
   std::string json_payload;
@@ -104,6 +119,8 @@ class MacMediaControlController final : public IMacStepHooks {
                                    std::uint64_t frame_index = 0);
   MacMediaCommandReply query_status(const MacMediaStatusRequest& request,
                                     std::uint64_t frame_index = 0);
+  MacMediaCommandReply create_media(const MacMediaCreateRequest& request,
+                                    std::uint64_t frame_index = 0);
   MacControlMessage list_slots(const std::string& request_id,
                                std::optional<media::MediaKind> kind_filter,
                                std::uint64_t frame_index = 0);
@@ -128,6 +145,7 @@ class MacMediaControlController final : public IMacStepHooks {
   std::uint64_t handled_eject_commands() const { return handled_eject_commands_; }
   std::uint64_t handled_status_commands() const { return handled_status_commands_; }
   std::uint64_t handled_list_commands() const { return handled_list_commands_; }
+  std::uint64_t handled_create_commands() const { return handled_create_commands_; }
 
  private:
   explicit MacMediaControlController(MacMediaController* media);
@@ -138,6 +156,7 @@ class MacMediaControlController final : public IMacStepHooks {
   std::uint64_t handled_eject_commands_ = 0;
   std::uint64_t handled_status_commands_ = 0;
   std::uint64_t handled_list_commands_ = 0;
+  std::uint64_t handled_create_commands_ = 0;
 };
 
 } // namespace neo::mac

@@ -1629,7 +1629,7 @@ Status MacMainHost::initialize() {
                                     "control.mouse.state", "mouse.state",
                                     "control.mouse.toggle", "mouse.toggle",
                                     "control.mouse.capture", "mouse.capture",
-                                    "control.psg.port", "psg.port.state"});
+                                    "control.psg.port", "psg.state"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->common_ops(),
         std::array<const char*, 31>{
@@ -1670,6 +1670,10 @@ Status MacMainHost::initialize() {
       if (!icons_ok.ok()) return icons_ok;
     }
   }
+  // TEM-0409: enable_media() above creates the media_control controller.
+  register_mailbox_topics(
+      impl_->state.shell->control_plane(), impl_->state.shell->media_control(),
+      std::array<const char*, 1>{"media.create"});
   if (impl_->event_root) {
     std::uint32_t w = impl_->state.shell->window_width();
     std::uint32_t h = impl_->state.shell->window_height();

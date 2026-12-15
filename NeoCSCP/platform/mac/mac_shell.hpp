@@ -718,8 +718,8 @@ class MacShell {
   MacControlController* control() { return control_.get(); }
   const MacControlController* control() const { return control_.get(); }
 
-  // Control-plane media mailbox controller (`media.mount`, `media.eject`,
-  // `media.status`, `media.list`) backed by the shell's MacMediaController
+  // Control-plane media mailbox controller (`media.create`, `media.mount`,
+  // `media.eject`, `media.status`, `media.list`) backed by MacMediaController
   // (TEM-0126). Active whenever `enable_media(...)` has succeeded.
   MacMediaControlController* media_control() { return media_control_.get(); }
   const MacMediaControlController* media_control() const { return media_control_.get(); }

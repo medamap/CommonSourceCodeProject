@@ -3,8 +3,11 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <limits>
 #include <map>
 #include <sstream>
+#include <system_error>
 
 namespace neo::mac {
 namespace {
@@ -94,6 +97,55 @@ bool parse_u32(const std::string& raw, std::uint32_t* out) {
   if (end == s.c_str() || *end != '\0' || val > 0xFFFFFFFFULL) return false;
   *out = static_cast<std::uint32_t>(val);
   return true;
+}
+
+bool parse_i32(const std::string& raw, std::int32_t* out) {
+  if (out == nullptr) return false;
+  const std::string s = trim_ascii(raw);
+  if (s.empty()) return false;
+  char* end = nullptr;
+  const long long value = std::strtoll(s.c_str(), &end, 10);
+  if (end == s.c_str() || *end != '\0' ||
+      value < std::numeric_limits<std::int32_t>::min() ||
+      value > std::numeric_limits<std::int32_t>::max()) {
+    return false;
+  }
+  *out = static_cast<std::int32_t>(value);
+  return true;
+}
+
+bool parse_d88_type(const std::string& raw, std::uint8_t* out) {
+  if (out == nullptr) return false;
+  std::string s = trim_ascii(raw);
+  if (s.empty() || s[0] == '-') return false;
+  int base = 10;
+  if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+    s.erase(0, 2);
+    base = 16;
+  }
+  if (s.empty()) return false;
+  char* end = nullptr;
+  const unsigned long long value = std::strtoull(s.c_str(), &end, base);
+  if (end == s.c_str() || *end != '\0' || value > 0xFFu ||
+      (value != 0x00u && value != 0x10u && value != 0x20u)) {
+    return false;
+  }
+  *out = static_cast<std::uint8_t>(value);
+  return true;
+}
+
+bool parse_bool(const std::string& raw, bool* out) {
+  if (out == nullptr) return false;
+  const std::string value = to_lower_ascii(trim_ascii(raw));
+  if (value == "true" || value == "1") {
+    *out = true;
+    return true;
+  }
+  if (value == "false" || value == "0") {
+    *out = false;
+    return true;
+  }
+  return false;
 }
 
 // Parses either whitespace-separated `key=value` pairs (with double-quoted
@@ -235,6 +287,12 @@ std::string format_media_reply_json(const MacMediaCommandReply& r,
   os << "\"vm_inserted\":" << (r.vm_inserted ? "true" : "false") << ",";
   os << "\"path\":" << (r.path.empty() ? "null" : json_string(r.path)) << ",";
   os << "\"label\":" << (r.label.empty() ? "null" : json_string(r.label)) << ",";
+  if (r.command == "media.create") {
+    os << "\"created_path\":"
+       << (r.created_path.empty() ? "null" : json_string(r.created_path)) << ",";
+    os << "\"file_size_bytes\":"
+       << (r.has_file_size ? std::to_string(r.file_size_bytes) : "null") << ",";
+  }
   os << "\"operation_layer\":\"MacMediaController/MediaManager/IMediaPort\",";
   if (include_recent) {
     os << "\"recent\":[";
@@ -361,6 +419,96 @@ MacMediaCommandReply MacMediaControlController::mount_media(
   return reply;
 }
 
+MacMediaCommandReply MacMediaControlController::create_media(
+    const MacMediaCreateRequest& request, std::uint64_t frame_index) {
+  ++handled_create_commands_;
+  MacMediaCommandReply reply;
+  reply.command = "media.create";
+  reply.request_id = request.request_id;
+  reply.kind = request.kind;
+  reply.slot = request.slot;
+  reply.path = request.path;
+  reply.frame_index = frame_index;
+
+  auto finish = [&]() {
+    reply.json_payload = format_media_reply_json(reply, false);
+    return reply;
+  };
+  if (media_ == nullptr) {
+    reply.status = Status{Status::Unavailable, "media controller is not attached"};
+    return finish();
+  }
+  if (request.kind != media::MediaKind::Floppy &&
+      request.kind != media::MediaKind::HardDisk) {
+    reply.status = invalid("media.create kind must be floppy or hard_disk");
+    return finish();
+  }
+  if (request.path.empty() || !std::filesystem::path(request.path).is_absolute()) {
+    reply.status = invalid("media.create requires an absolute path");
+    return finish();
+  }
+  if (request.kind == media::MediaKind::Floppy &&
+      request.d88_type != 0x00u && request.d88_type != 0x10u &&
+      request.d88_type != 0x20u) {
+    reply.status = invalid("media.create d88_type must be 0x00, 0x10, or 0x20");
+    return finish();
+  }
+  if (request.mount &&
+      request.slot >= media_->manager().profile().slot_count(request.kind)) {
+    reply.status = invalid("the machine has no such media drive");
+    return finish();
+  }
+  auto* blank_port = dynamic_cast<IMacBlankMediaPort*>(media_->port());
+  if (blank_port == nullptr) {
+    reply.status = Status{Status::Unsupported,
+                          "the active media port cannot create blank disks"};
+    return finish();
+  }
+
+  std::error_code filesystem_error;
+  const bool target_exists = std::filesystem::exists(
+      std::filesystem::path(request.path), filesystem_error);
+  if (filesystem_error) {
+    reply.status = Status{Status::Unavailable,
+                          "cannot inspect media.create target: " + filesystem_error.message()};
+    return finish();
+  }
+  if (target_exists && !request.overwrite) {
+    reply.status = invalid(
+        "media.create target already exists; set overwrite=true to replace it");
+    return finish();
+  }
+
+  if (request.kind == media::MediaKind::Floppy) {
+    reply.status = blank_port->create_blank_floppy(
+        request.path, request.d88_type, request.overwrite);
+  } else {
+    reply.status = blank_port->create_blank_hard_disk(
+        request.path, request.hard_disk_geometry, request.overwrite);
+  }
+  if (!reply.status.ok()) return finish();
+
+  reply.created_path = request.path;
+  reply.path = request.path;
+  filesystem_error.clear();
+  const std::uintmax_t file_size = std::filesystem::file_size(
+      std::filesystem::path(request.path), filesystem_error);
+  if (filesystem_error) {
+    reply.status = Status{Status::Unavailable,
+                          "blank media was created but its file size could not be read: " +
+                              filesystem_error.message()};
+  } else {
+    reply.file_size_bytes = static_cast<std::uint64_t>(file_size);
+    reply.has_file_size = true;
+  }
+  if (request.mount) {
+    const Status mounted = media_->open_media(request.kind, request.slot, request.path, 0u);
+    populate_slot_snapshot(media_, request.kind, request.slot, &reply);
+    if (!mounted.ok()) reply.status = mounted;
+  }
+  return finish();
+}
+
 MacMediaCommandReply MacMediaControlController::eject_media(
     const MacMediaEjectRequest& request, std::uint64_t frame_index) {
   ++handled_eject_commands_;
@@ -473,7 +621,7 @@ MacControlMessage MacMediaControlController::list_slots(
 }
 
 bool MacMediaControlController::is_media_topic(const std::string& topic) {
-  return topic == "media.mount" || topic == "media.open" ||
+  return topic == "media.create" || topic == "media.mount" || topic == "media.open" ||
          topic == "media.insert" || topic == "control.media.mount" ||
          topic == "media.eject" || topic == "media.close" ||
          topic == "media.unmount" || topic == "control.media.eject" ||
@@ -499,6 +647,74 @@ MacControlMessage MacMediaControlController::dispatch_message(
     }
     return std::string();
   };
+
+  if (message.topic == "media.create") {
+    MacMediaCreateRequest req;
+    req.request_id = get_param("request_id", "id");
+    auto make_err = [&](const Status& st) -> MacControlMessage {
+      MacMediaCommandReply err;
+      err.command = "media.create";
+      err.request_id = req.request_id;
+      err.kind = req.kind;
+      err.slot = req.slot;
+      err.path = req.path;
+      err.frame_index = frame_index;
+      err.status = st;
+      err.json_payload = format_media_reply_json(err, false);
+      return MacControlMessage{"media.create.reply", err.json_payload};
+    };
+    if (!parsed.ok()) return make_err(parsed);
+
+    const std::string kind_str = to_lower_ascii(trim_ascii(get_param("kind")));
+    if (kind_str == "floppy") {
+      req.kind = media::MediaKind::Floppy;
+    } else if (kind_str == "hard_disk") {
+      req.kind = media::MediaKind::HardDisk;
+    } else {
+      return make_err(invalid("media.create kind must be floppy or hard_disk"));
+    }
+    req.path = get_param("path");
+    if (req.path.empty()) return make_err(invalid("media.create requires non-empty path"));
+
+    const std::string slot_str = get_param("slot");
+    if (!slot_str.empty() && !parse_u32(slot_str, &req.slot)) {
+      return make_err(invalid("invalid media slot index: " + slot_str));
+    }
+    const std::string mount_str = get_param("mount");
+    if (!mount_str.empty() && !parse_bool(mount_str, &req.mount)) {
+      return make_err(invalid("media.create mount must be a boolean"));
+    }
+    const std::string overwrite_str = get_param("overwrite");
+    if (!overwrite_str.empty() && !parse_bool(overwrite_str, &req.overwrite)) {
+      return make_err(invalid("media.create overwrite must be a boolean"));
+    }
+
+    if (req.kind == media::MediaKind::Floppy) {
+      const std::string d88_type_str = get_param("d88_type");
+      if (d88_type_str.empty() || !parse_d88_type(d88_type_str, &req.d88_type)) {
+        return make_err(invalid("media.create floppy requires d88_type 0x00, 0x10, or 0x20"));
+      }
+    } else {
+      const std::string sector_size = get_param("sector_size");
+      const std::string sectors = get_param("sectors");
+      const std::string surfaces = get_param("surfaces");
+      const std::string cylinders = get_param("cylinders");
+      if (sector_size.empty() || !parse_i32(sector_size, &req.hard_disk_geometry.sector_size)) {
+        return make_err(invalid("media.create hard_disk requires integer sector_size"));
+      }
+      if (sectors.empty() || !parse_i32(sectors, &req.hard_disk_geometry.sectors)) {
+        return make_err(invalid("media.create hard_disk requires integer sectors"));
+      }
+      if (surfaces.empty() || !parse_i32(surfaces, &req.hard_disk_geometry.surfaces)) {
+        return make_err(invalid("media.create hard_disk requires integer surfaces"));
+      }
+      if (cylinders.empty() || !parse_i32(cylinders, &req.hard_disk_geometry.cylinders)) {
+        return make_err(invalid("media.create hard_disk requires integer cylinders"));
+      }
+    }
+    const MacMediaCommandReply reply = create_media(req, frame_index);
+    return MacControlMessage{"media.create.reply", reply.json_payload};
+  }
 
   if (message.topic == "media.mount" || message.topic == "media.open" ||
       message.topic == "media.insert" || message.topic == "control.media.mount") {
