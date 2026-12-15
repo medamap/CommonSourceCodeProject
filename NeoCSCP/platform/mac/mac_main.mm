@@ -1618,7 +1618,10 @@ Status MacMainHost::initialize() {
         std::array<const char*, 1>{"control.wait_vblank"});
     register_mailbox_topics(
         control_plane, impl_->state.shell->control(),
-        std::array<const char*, 17>{"control.key", "key.send", "control.key_send",
+        std::array<const char*, 20>{"control.key", "key.send", "control.key_send",
+                                    // TEM-0411: text streams through native AutoKey.
+                                    "control.text_send", "control.text_status",
+                                    "control.text_stop",
                                     "control.reset", "vm.reset",
                                     // TEM-0291: the injection of a pad event.
                                     "control.joystick", "joystick.inject",

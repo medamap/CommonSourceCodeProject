@@ -228,22 +228,92 @@ void OSD::key_up(int code, bool extended) {
 }
 
 void OSD::key_down_native(int code, bool repeat) {
-  (void)repeat;
   if (code < 0 || code >= 256) return;
+  bool keep_frames = false;
+  if (now_auto_key) {
+    if (code == 0xf0) {
+      code = VK_CAPITAL;
+      keep_frames = true;
+    } else if (code == 0xf1 || code == 0xf2) {
+      code = VK_KANA;
+      keep_frames = true;
+    } else if (code == 0xf3 || code == 0xf4) {
+      code = VK_KANJI;
+      keep_frames = true;
+    }
+  }
   if (!(code == VK_LSHIFT || code == VK_RSHIFT || code == VK_LCONTROL ||
         code == VK_RCONTROL || code == VK_LMENU || code == VK_RMENU)) {
     code = keycode_conv[code];
   }
+  if (key_status[code] == 0 || keep_frames) repeat = false;
   key_status[code] = 0x80;
+  if (!now_auto_key) return;
+
+  const uint8_t previous_shift = key_status[VK_SHIFT];
+  const uint8_t previous_control = key_status[VK_CONTROL];
+  const uint8_t previous_menu = key_status[VK_MENU];
+  key_status[VK_SHIFT] = key_status[VK_LSHIFT] | key_status[VK_RSHIFT];
+  key_status[VK_CONTROL] = key_status[VK_LCONTROL] | key_status[VK_RCONTROL];
+  key_status[VK_MENU] = key_status[VK_LMENU] | key_status[VK_RMENU];
+
+  if (vm != nullptr) {
+    if ((code == VK_LSHIFT || code == VK_RSHIFT) && previous_shift == 0 &&
+        key_status[VK_SHIFT] != 0) {
+      vm->key_down(VK_SHIFT, repeat);
+    } else if ((code == VK_LCONTROL || code == VK_RCONTROL) &&
+               previous_control == 0 && key_status[VK_CONTROL] != 0) {
+      vm->key_down(VK_CONTROL, repeat);
+    } else if ((code == VK_LMENU || code == VK_RMENU) && previous_menu == 0 &&
+               key_status[VK_MENU] != 0) {
+      vm->key_down(VK_MENU, repeat);
+    }
+    vm->key_down(code, repeat);
+  }
 }
 
 void OSD::key_up_native(int code) {
   if (code < 0 || code >= 256) return;
+  if (now_auto_key) {
+    if (code == 0xf0) {
+      code = VK_CAPITAL;
+    } else if (code == 0xf1 || code == 0xf2) {
+      code = VK_KANA;
+    } else if (code == 0xf3 || code == 0xf4) {
+      code = VK_KANJI;
+    }
+  }
   if (!(code == VK_LSHIFT || code == VK_RSHIFT || code == VK_LCONTROL ||
         code == VK_RCONTROL || code == VK_LMENU || code == VK_RMENU)) {
     code = keycode_conv[code];
   }
-  key_status[code] &= 0x7f;
+  if (!now_auto_key) {
+    key_status[code] &= 0x7f;
+    return;
+  }
+  if (key_status[code] == 0) return;
+  if ((key_status[code] &= 0x7f) != 0) return;
+  if (vm != nullptr) vm->key_up(code);
+
+  const uint8_t previous_shift = key_status[VK_SHIFT];
+  const uint8_t previous_control = key_status[VK_CONTROL];
+  const uint8_t previous_menu = key_status[VK_MENU];
+  key_status[VK_SHIFT] = key_status[VK_LSHIFT] | key_status[VK_RSHIFT];
+  key_status[VK_CONTROL] = key_status[VK_LCONTROL] | key_status[VK_RCONTROL];
+  key_status[VK_MENU] = key_status[VK_LMENU] | key_status[VK_RMENU];
+
+  if (vm != nullptr) {
+    if ((code == VK_LSHIFT || code == VK_RSHIFT) && previous_shift != 0 &&
+        key_status[VK_SHIFT] == 0) {
+      vm->key_up(VK_SHIFT);
+    } else if ((code == VK_LCONTROL || code == VK_RCONTROL) &&
+               previous_control != 0 && key_status[VK_CONTROL] == 0) {
+      vm->key_up(VK_CONTROL);
+    } else if ((code == VK_LMENU || code == VK_RMENU) && previous_menu != 0 &&
+               key_status[VK_MENU] == 0) {
+      vm->key_up(VK_MENU);
+    }
+  }
 }
 
 void OSD::key_lost_focus() { lost_focus = true; }

@@ -119,6 +119,10 @@ class MacX1Vm final : public IMacVm,
   // without modifying protected core code (TEM-0097).
   Status vm_key_down(int legacy_code, bool repeat) override;
   Status vm_key_up(int legacy_code) override;
+  Status vm_auto_key_send(const std::string& text) override;
+  Status vm_auto_key_stop() override;
+  Status vm_auto_key_status(bool* running,
+                            std::uint32_t* pending_events) const override;
   Status vm_reset() override;
   Status vm_special_reset() override;
   bool vm_key_pressed(int legacy_code) const override;

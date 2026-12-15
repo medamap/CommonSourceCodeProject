@@ -1,4 +1,5 @@
 #include "mac_cp_control.hpp"
+#include "mac_autokey_text.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -91,6 +92,29 @@ std::string json_escape(const std::string& input) {
 
 std::string json_string(const std::string& value) {
   return "\"" + json_escape(value) + "\"";
+}
+
+std::string format_auto_key_reply_json(const std::string& request_id,
+                                       const Status& status,
+                                       bool has_queued_bytes,
+                                       std::size_t queued_bytes,
+                                       bool has_state,
+                                       bool running,
+                                       std::uint32_t pending_events) {
+  std::ostringstream out;
+  out << "{\"status\":\"" << (status.ok() ? "ok" : "error")
+      << "\",\"request_id\":" << json_string(request_id);
+  if (!status.ok()) {
+    out << ",\"error\":" << json_string(status.detail);
+  } else {
+    if (has_queued_bytes) out << ",\"queued_bytes\":" << queued_bytes;
+    if (has_state) {
+      out << ",\"running\":" << (running ? "true" : "false")
+          << ",\"pending_events\":" << pending_events;
+    }
+  }
+  out << "}";
+  return out.str();
 }
 
 bool parse_u64(const std::string& raw, std::uint64_t* out) {
@@ -1099,6 +1123,8 @@ MacResetCommandReply MacControlController::reset_vm(const MacResetCommandRequest
 
 bool MacControlController::is_control_topic(const std::string& topic) {
   return topic == "control.key" || topic == "key.send" || topic == "control.key_send" ||
+         topic == "control.text_send" || topic == "control.text_stop" ||
+         topic == "control.text_status" ||
          topic == "control.reset" || topic == "vm.reset" ||
          // TEM-0291: the injection of a pad event.
          topic == "control.joystick" || topic == "joystick.inject" ||
@@ -1205,6 +1231,56 @@ MacControlMessage MacControlController::dispatch_message(const MacControlMessage
 
     const MacKeyCommandReply reply = send_key(req, frame_index, defer_tap_release);
     return MacControlMessage{"control.key.reply", reply.json_payload};
+  }
+
+  if (message.topic == "control.text_send") {
+    const std::string request_id = get_param("request_id", "id");
+    if (!parsed.ok()) {
+      return MacControlMessage{
+          "control.text_send.reply",
+          format_auto_key_reply_json(request_id, parsed, false, 0, false, false, 0)};
+    }
+    std::string normalized;
+    std::string error;
+    if (!normalize_auto_key_text(get_param("text"), &normalized, &error)) {
+      const Status invalid_text = invalid(error);
+      return MacControlMessage{
+          "control.text_send.reply",
+          format_auto_key_reply_json(request_id, invalid_text, false, 0,
+                                     false, false, 0)};
+    }
+    const Status sent = vm_control_->vm_auto_key_send(normalized);
+    return MacControlMessage{
+        "control.text_send.reply",
+        format_auto_key_reply_json(request_id, sent, sent.ok(), normalized.size(),
+                                   false, false, 0)};
+  }
+
+  if (message.topic == "control.text_stop") {
+    const std::string request_id = get_param("request_id", "id");
+    const Status stopped = parsed.ok() ? vm_control_->vm_auto_key_stop() : parsed;
+    bool running = false;
+    std::uint32_t pending_events = 0;
+    const Status queried = stopped.ok()
+                               ? vm_control_->vm_auto_key_status(&running, &pending_events)
+                               : stopped;
+    return MacControlMessage{
+        "control.text_stop.reply",
+        format_auto_key_reply_json(request_id, stopped, false, 0, queried.ok(),
+                                   running, pending_events)};
+  }
+
+  if (message.topic == "control.text_status") {
+    const std::string request_id = get_param("request_id", "id");
+    bool running = false;
+    std::uint32_t pending_events = 0;
+    const Status queried = parsed.ok()
+                              ? vm_control_->vm_auto_key_status(&running, &pending_events)
+                              : parsed;
+    return MacControlMessage{
+        "control.text_status.reply",
+        format_auto_key_reply_json(request_id, queried, false, 0, queried.ok(),
+                                   running, pending_events)};
   }
 
   if (message.topic == "control.joystick" || message.topic == "joystick.inject") {

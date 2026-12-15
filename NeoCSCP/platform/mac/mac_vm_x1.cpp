@@ -4,6 +4,7 @@
 #include "mac_key_aggregate.hpp"
 #include "mac_media.hpp"
 
+#include "mac_autokey_text.hpp"
 #include "mac_core_bridge.hpp"
 #include "mac_vm_device_catalog.hpp"
 
@@ -20,6 +21,7 @@
 #include "vm/disk.h"
 #include "vm/i8255.h"
 #include "fileio.h"
+#include "fifo.h"
 #if defined(NEO_MACHINE_DEVICE_AY_3_891X)
 #include "vm/ay_3_891x.h"
 #endif
@@ -1599,6 +1601,52 @@ Status MacX1Vm::vm_key_up(int legacy_code) {
   }
   refresh_joystick_status();
   return Status{};
+}
+
+Status MacX1Vm::vm_auto_key_send(const std::string& text) {
+#ifdef USE_AUTO_KEY
+  if (impl_->emu == nullptr) return invalid("the core X1 VM is not built");
+  std::string normalized;
+  std::string error;
+  if (!normalize_auto_key_text(text, &normalized, &error)) {
+    return invalid(error.c_str());
+  }
+  std::string mutable_text = normalized;
+  impl_->emu->stop_auto_key();
+  impl_->emu->set_auto_key_list(mutable_text.data(), static_cast<int>(mutable_text.size()));
+  impl_->emu->start_auto_key();
+  return Status{};
+#else
+  (void)text;
+  return Status{Status::Unsupported, "the core X1 build has no AutoKey support"};
+#endif
+}
+
+Status MacX1Vm::vm_auto_key_stop() {
+#ifdef USE_AUTO_KEY
+  if (impl_->emu == nullptr) return invalid("the core X1 VM is not built");
+  impl_->emu->stop_auto_key();
+  return Status{};
+#else
+  return Status{Status::Unsupported, "the core X1 build has no AutoKey support"};
+#endif
+}
+
+Status MacX1Vm::vm_auto_key_status(bool* running,
+                                   std::uint32_t* pending_events) const {
+  if (running == nullptr || pending_events == nullptr) {
+    return invalid("AutoKey status needs running and pending-event outputs");
+  }
+#ifdef USE_AUTO_KEY
+  if (impl_->emu == nullptr) return invalid("the core X1 VM is not built");
+  FIFO* buffer = impl_->emu->get_auto_key_buffer();
+  if (buffer == nullptr) return invalid("the core X1 VM has no AutoKey FIFO");
+  *running = impl_->emu->is_auto_key_running();
+  *pending_events = static_cast<std::uint32_t>(std::max(0, buffer->count()));
+  return Status{};
+#else
+  return Status{Status::Unsupported, "the core X1 build has no AutoKey support"};
+#endif
 }
 
 // ---------------------------------------------------------------------------

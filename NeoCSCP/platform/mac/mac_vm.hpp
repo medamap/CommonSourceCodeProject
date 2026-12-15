@@ -353,6 +353,23 @@ class IMacVmControl {
   // Monotonic count of resets performed through this interface.
   virtual std::uint64_t vm_reset_count() const = 0;
 
+  // Queues text through the VM's existing AUTOKEY FIFO and starts its native
+  // frame-paced delivery. This is not a second key/text input mechanism.
+  virtual Status vm_auto_key_send(const std::string& text) {
+    (void)text;
+    return Status{Status::Unsupported, "the VM backend has no AutoKey text input"};
+  }
+  // Stops core AUTOKEY delivery using the VM's existing stop operation.
+  virtual Status vm_auto_key_stop() {
+    return Status{Status::Unsupported, "the VM backend has no AutoKey stop operation"};
+  }
+  // Reports whether native AUTOKEY delivery is active and the FIFO event count.
+  virtual Status vm_auto_key_status(bool* running, std::uint32_t* pending_events) const {
+    (void)running;
+    (void)pending_events;
+    return Status{Status::Unsupported, "the VM backend has no AutoKey status"};
+  }
+
   // The mode of the joystick system icon (TEM-0255).
   //
   // The backend applies the mode to the joypad path of the core: the
