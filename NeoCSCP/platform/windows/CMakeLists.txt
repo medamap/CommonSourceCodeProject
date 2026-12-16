@@ -1,9 +1,10 @@
-# NeoCSCP Windows port: MSVC build entry (TEM-0420 slice 1).
+# NeoCSCP Windows port: MSVC build entry (TEM-0420 slice 2).
 #
-# Slice 1 compiles, for one machine target, the portable CSCP core plus
-# the platform-independent part of NeoCSCP.  There is no link step yet:
-# the OSD implementation and the entry point arrive in step 2, so both
-# libraries below are OBJECT libraries (compile only).
+# For one machine target, this builds the console executable
+# neowin_<machine>: the portable CSCP core, the platform-independent part
+# of NeoCSCP, and the Windows-only frontend (the OSD backend, the VM owner,
+# the mailbox, the native Win32 backends, the entry point).  The four
+# groups below are OBJECT libraries; the executable links them together.
 #
 # The source composition and the preprocessor definitions are NOT
 # written here.  They are derived mechanically from
@@ -87,3 +88,49 @@ target_compile_options(neowin_common PRIVATE
   /std:c++17 /EHsc /W3 /nologo /utf-8)
 # NOTE: /utf-8 here because the shared headers carry UTF-8 text
 # without a BOM; without it MSVC would misread them (C4828).
+
+# --- front: the core-facing translation units of the Windows frontend ---
+# (OSD backend + VM owner + entry point; win_plan.py WIN_NEUTRAL_SOURCES).
+# Compiled with the same neutral conditions as the core: _WIN32 stays
+# undefined, the machine comes from the bridge defines, and the OSD
+# prelude, the generated config prelude and the device set header are
+# force-included (the mac -include device_header equivalent).  No /utf-8:
+# these units include the CP932 core headers, like the core itself.
+# They never include windows.h (see win_core_bridge.hpp).
+set(_front_abs "")
+foreach(_s IN LISTS NEOWIN_NEUTRAL_SOURCES)
+  list(APPEND _front_abs "${NEOWIN_ROOT}/${_s}")
+endforeach()
+add_library(neowin_front OBJECT ${_front_abs})
+target_include_directories(neowin_front PRIVATE
+  "${NEOWIN_ROOT}/${NEOWIN_CONFIG_INCLUDE_DIR}"
+  "${NEOWIN_ROOT}/src"
+  "${NEOWIN_ROOT}/${NEOWIN_COMPAT_INCLUDE}"
+  "${NEOWIN_ROOT}/NeoCSCP/include"
+  "${NEOWIN_ROOT}/NeoCSCP"
+  "${NEOWIN_ROOT}/NeoCSCP/render"
+  "${NEOWIN_ROOT}/NeoCSCP/platform/windows")
+target_compile_options(neowin_front PRIVATE
+  /std:c++17 /EHsc /W3 /nologo
+  ${NEOWIN_BRIDGE_DEFINES} ${NEOWIN_UNDEFINES}
+  /FI${NEOWIN_ROOT}/${NEOWIN_OSD_PRELUDE}
+  /FI${NEOWIN_CONFIG_PRELUDE}
+  /FI${NEOWIN_ROOT}/${NEOWIN_DEVICE_HEADER})
+
+# --- native: the real Win32 translation units of the frontend ---
+# (mailbox spool + console/thread/window backends; WIN_NATIVE_SOURCES).
+# Compiled with the compiler _WIN32.  They include no core header.
+set(_native_abs "")
+foreach(_s IN LISTS NEOWIN_NATIVE_SOURCES)
+  list(APPEND _native_abs "${NEOWIN_ROOT}/${_s}")
+endforeach()
+add_library(neowin_native OBJECT ${_native_abs})
+target_include_directories(neowin_native PRIVATE
+  "${NEOWIN_ROOT}/NeoCSCP/platform/windows")
+target_compile_options(neowin_native PRIVATE
+  /std:c++17 /EHsc /W3 /nologo /utf-8)
+
+# --- the executable: a console main (no .rc, no WinMain) ---
+add_executable(neowin_${NEOWIN_MACHINE})
+target_link_libraries(neowin_${NEOWIN_MACHINE} PRIVATE
+  neowin_core neowin_common neowin_front neowin_native)

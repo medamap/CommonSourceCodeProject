@@ -49,8 +49,30 @@ WIN_COMMON_SOURCES = tuple(
     if not source.startswith("NeoCSCP/platform/")
 )
 
-# Windows-only frontend sources (window, input, sound, main).  Empty
-# until step 2 fills it.
+# Windows-only frontend sources (step 2).  Two groups with different
+# compile conditions (see CMakeLists.txt):
+# - neutral: core-facing translation units, compiled with the same neutral
+#   conditions as the core (/U_WIN32, the OSD prelude, the generated config
+#   prelude and the device set header force-included, the bridge defines).
+#   They reach into the core through win_core_bridge.hpp and never include
+#   windows.h (the native backends hide behind win_os_api.hpp).
+# - native: real Win32 translation units, compiled with the compiler _WIN32.
+#   They include no core header.
+WIN_NEUTRAL_SOURCES = (
+    "NeoCSCP/platform/windows/win_core_osd.cpp",
+    "NeoCSCP/platform/windows/win_vm.cpp",
+    "NeoCSCP/platform/windows/win_main.cpp",
+)
+WIN_NATIVE_SOURCES = (
+    "NeoCSCP/platform/windows/win_mailbox.cpp",
+    "NeoCSCP/platform/windows/win_os_console.cpp",
+    "NeoCSCP/platform/windows/win_os_thread.cpp",
+    "NeoCSCP/platform/windows/win_os_window.cpp",
+)
+
+# Kept for plan compatibility: the frontend_sources of the plan stay the
+# platform-independent part only (rendered into NEOWIN_COMMON_SOURCES).
+# The Windows-only groups above travel as their own plan keys.
 WIN_PLATFORM_SOURCES: tuple = ()
 
 # Same override as the mac build (MAC_CORE_DEFINES): the neutral core
@@ -172,6 +194,8 @@ def plan_dict(plan, config_prelude: str) -> Dict[str, object]:
         "config_include_dir": config.include_dir if config else None,
         "device_header": config.device_header if config else None,
         "common_sources": list(plan.frontend_sources),
+        "neutral_sources": list(WIN_NEUTRAL_SOURCES),
+        "native_sources": list(WIN_NATIVE_SOURCES),
         "frontend_excluded": dict(plan.frontend_excluded),
         "compat_include": WIN_COMPAT_INCLUDE,
         "osd_prelude": WIN_OSD_PRELUDE,
@@ -193,7 +217,7 @@ def write_cmake_fragment(record: Dict[str, object], path: Path) -> None:
         f"set(NEOWIN_CONFIG_NAME {_cmake_str(record['config_name'])})",
     ]
     for key in ("defines", "undefines", "bridge_defines", "core_sources",
-                "common_sources"):
+                "common_sources", "neutral_sources", "native_sources"):
         values = " ".join(_cmake_str(item) for item in record[key])  # type: ignore[union-attr]
         lines.append(f"set(NEOWIN_{key.upper()} {values})")
     for key in ("config_source", "config_include_dir", "device_header",
