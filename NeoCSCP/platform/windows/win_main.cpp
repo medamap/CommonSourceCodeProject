@@ -36,19 +36,30 @@
 //
 // Neutral translation unit (through `win_core_bridge.hpp`): the window is
 // opened through the opaque `win_os_api.hpp` backend.
+//
+// Slice 7 adds the gRPC control plane (`--grpc-port`): the same command
+// surface as the spool, served through the shared `dispatch_command`.
+// Every RPC runs at a frame boundary (the server threads only enqueue;
+// the poll step drains). Without `--grpc-port` the behavior is exactly
+// the slice 6 one: no socket, no extra thread, no log line changes.
 
 #include "win_core_bridge.hpp"
+#include "win_grpc_queue.hpp"
+#include "win_grpc_server.hpp"
 #include "win_mailbox.hpp"
 #include "win_os_api.hpp"
 #include "win_vm.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -59,13 +70,20 @@ struct WinOptions {
   bool realtime = false;  // --speed 1x; default is no-wait (full speed)
   std::string home;
   std::string config_path;
+  // Slice 7: 0 means the gRPC plane is off (the exact slice 6 behavior).
+  std::uint16_t grpc_port = 0;
+  std::string grpc_bind = "127.0.0.1";
+  std::string grpc_token;
 };
 
 int usage(const char* prog) {
   std::fprintf(stderr,
                "usage: %s [--headless --mailbox-dir <dir>] [--speed 1x|no-wait]\n"
                "       [--home <dir>] [--config <path>]\n"
-               "  --headless requires --mailbox-dir and opens no window.\n",
+               "       [--grpc-port <n> [--grpc-bind <addr>] [--grpc-token <t>]]\n"
+               "  --headless requires --mailbox-dir and opens no window.\n"
+               "  --grpc-bind defaults to 127.0.0.1; 0.0.0.0 is not accepted;\n"
+               "  a non-loopback bind requires --grpc-token.\n",
                prog);
   return 2;
 }
@@ -76,6 +94,10 @@ struct WinHost {
   bool quit_requested = false;
   std::uint64_t commands_served = 0;
   std::uint64_t next_sequence = 1;
+  // Slice 7: the in-memory gRPC queue (thread-free on its own) and the
+  // separate gRPC command count reported on the exit line.
+  neo::win::GrpcQueue grpc_queue;
+  std::uint64_t grpc_commands = 0;
 };
 
 neo::win::MailEnvelope make_reply(const neo::win::MailEnvelope& request,
@@ -111,79 +133,83 @@ std::string normalize_command(const std::string& command) {
   return out;
 }
 
+// Slice 7: the single command surface. Both the file spool (`dispatch_one`)
+// and the gRPC plane (`poll_grpc`) execute commands through this function,
+// so the `WinVm::handle_*` handlers are never duplicated or branched.
+// Returns the envelope status name (e.g. "ok") and the reply payload JSON.
+// Must run on the emulation thread at a frame boundary.
+std::pair<std::string, std::string> dispatch_command(
+    WinHost& host, const std::string& command, const std::string& payload_json,
+    const std::string& request_id) {
+  const std::string dotted = normalize_command(command);
+  const std::uint64_t frame_index =
+      host.vm != nullptr ? host.vm->frame_count() : 0;
+  const char* ok = neo::win::mail_status_name(neo::win::MailStatus::Ok);
+  if (dotted == "device.catalog" ||
+      dotted == "catalog.devices" ||
+      dotted == "catalog.list") {
+    return {ok, host.vm != nullptr ? host.vm->catalog_json() : "{}"};
+  } else if (dotted == "device.dump" || dotted == "catalog.dump" ||
+             dotted == "catalog.decode") {
+    return {ok, host.vm != nullptr
+                      ? host.vm->handle_device_dump(payload_json, request_id)
+                      : "{}"};
+  } else if (dotted == "control.reset" || dotted == "vm.reset") {
+    return {ok, host.vm != nullptr
+                      ? host.vm->handle_reset(payload_json, frame_index,
+                                              request_id)
+                      : "{}"};
+  } else if (dotted == "observe.memory" || dotted == "memory.read") {
+    return {ok, host.vm != nullptr
+                      ? host.vm->handle_observe_memory(payload_json, request_id)
+                      : "{}"};
+  } else if (dotted == "observe.targets" || dotted == "observe.list") {
+    return {ok,
+            host.vm != nullptr ? host.vm->handle_observe_targets() : "{}"};
+  } else if (dotted == "observe.sound" || dotted == "sound.stats") {
+    return {ok,
+            host.vm != nullptr ? host.vm->handle_observe_sound() : "{}"};
+  } else if (dotted == "observe.input" || dotted == "input.state") {
+    return {ok,
+            host.vm != nullptr ? host.vm->handle_observe_input() : "{}"};
+  } else if (dotted == "control.key" || dotted == "key.send" ||
+             dotted == "control.key_send") {
+    return {ok, host.vm != nullptr
+                      ? host.vm->handle_key(dotted, payload_json, frame_index)
+                      : "{}"};
+  } else if (dotted == "control.text_send") {
+    return {ok, host.vm != nullptr ? host.vm->handle_text_send(payload_json)
+                                   : "{}"};
+  } else if (dotted == "control.text_stop") {
+    return {ok, host.vm != nullptr ? host.vm->handle_text_stop(payload_json)
+                                   : "{}"};
+  } else if (dotted == "control.text_status") {
+    return {ok, host.vm != nullptr ? host.vm->handle_text_status(payload_json)
+                                   : "{}"};
+  } else if (neo::mailbox::MailboxOpsDispatcher::is_media_topic(dotted)) {
+    return {ok, host.vm != nullptr
+                      ? host.vm->handle_media(dotted, payload_json, frame_index)
+                      : "{}"};
+  } else if (dotted == "control.quit") {
+    host.quit_requested = true;
+    return {ok, "{\"status\":\"ok\",\"command\":\"control.quit\"}"};
+  }
+  const char* invalid = neo::win::mail_status_name(
+      neo::win::MailStatus::InvalidArgument);
+  return {invalid, "{\"status\":\"error\",\"command\":\"" +
+                       neo::win::json_escape(command) + "\"}"};
+}
+
 void dispatch_one(WinHost& host, const neo::win::MailEnvelope& request) {
   neo::win::MailEnvelope reply = make_reply(request, host);
   ++host.next_sequence;
-  const std::string command = normalize_command(request.command);
-  const std::uint64_t frame_index =
-      host.vm != nullptr ? host.vm->frame_count() : 0;
-  if (command == "device.catalog" ||
-      command == "catalog.devices" ||
-      command == "catalog.list") {
-    reply.payload = host.vm != nullptr ? host.vm->catalog_json() : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "device.dump" || command == "catalog.dump" ||
-             command == "catalog.decode") {
-    reply.payload = host.vm != nullptr
-                        ? host.vm->handle_device_dump(request.payload, request.request_id)
-                        : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "control.reset" || command == "vm.reset") {
-    reply.payload = host.vm != nullptr
-                        ? host.vm->handle_reset(request.payload, frame_index,
-                                                request.request_id)
-                        : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "observe.memory" || command == "memory.read") {
-    reply.payload = host.vm != nullptr
-                        ? host.vm->handle_observe_memory(request.payload, request.request_id)
-                        : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "observe.targets" || command == "observe.list") {
-    reply.payload =
-        host.vm != nullptr ? host.vm->handle_observe_targets() : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "observe.sound" || command == "sound.stats") {
-    reply.payload =
-        host.vm != nullptr ? host.vm->handle_observe_sound() : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "observe.input" || command == "input.state") {
-    reply.payload =
-        host.vm != nullptr ? host.vm->handle_observe_input() : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "control.key" || command == "key.send" ||
-             command == "control.key_send") {
-    reply.payload = host.vm != nullptr
-                        ? host.vm->handle_key(command, request.payload, frame_index)
-                        : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "control.text_send") {
-    reply.payload = host.vm != nullptr ? host.vm->handle_text_send(request.payload)
-                                       : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "control.text_stop") {
-    reply.payload = host.vm != nullptr ? host.vm->handle_text_stop(request.payload)
-                                       : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "control.text_status") {
-    reply.payload = host.vm != nullptr ? host.vm->handle_text_status(request.payload)
-                                       : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (neo::mailbox::MailboxOpsDispatcher::is_media_topic(command)) {
-    reply.payload = host.vm != nullptr
-                        ? host.vm->handle_media(command, request.payload, frame_index)
-                        : "{}";
-    reply.status = neo::win::MailStatus::Ok;
-  } else if (command == "control.quit") {
-    reply.payload = "{\"status\":\"ok\",\"command\":\"control.quit\"}";
-    reply.status = neo::win::MailStatus::Ok;
-    host.quit_requested = true;
-  } else {
-    reply.status = neo::win::MailStatus::InvalidArgument;
+  const std::pair<std::string, std::string> result = dispatch_command(
+      host, request.command, request.payload, request.request_id);
+  reply.status = neo::win::mail_status_from_name(result.first);
+  if (reply.status != neo::win::MailStatus::Ok) {
     reply.status_detail = "unknown command: " + request.command;
-    reply.payload = "{\"status\":\"error\",\"command\":\"" +
-                    neo::win::json_escape(request.command) + "\"}";
   }
+  reply.payload = result.second;
   std::string error;
   if (host.spool != nullptr && !host.spool->send(reply, &error)) {
     std::fprintf(stderr, "win_main: outbox send failed: %s\n", error.c_str());
@@ -205,6 +231,31 @@ bool poll_mailbox(WinHost& host) {
     if (host.quit_requested) break;
   }
   return true;
+}
+
+// Slice 7: drains the in-memory gRPC queue through the same
+// `dispatch_command` the spool uses, then hands each reply back to its
+// waiting RPC. Without `--grpc-port` the queue is always empty and this
+// is a silent no-op.
+void poll_grpc(WinHost& host) {
+  std::vector<std::shared_ptr<neo::win::GrpcPending>> batch;
+  host.grpc_queue.drain(&batch);
+  for (const auto& pending : batch) {
+    if (pending == nullptr) continue;
+    const std::pair<std::string, std::string> result = dispatch_command(
+        host, pending->command, pending->payload_json, pending->request_id);
+    pending->fulfill(result.first, result.second);
+    ++host.grpc_commands;
+  }
+}
+
+bool is_loopback_bind(const std::string& address) {
+  return address == "127.0.0.1" || address == "::1" ||
+         address == "localhost";
+}
+
+bool is_wildcard_bind(const std::string& address) {
+  return address == "0.0.0.0" || address == "::";
 }
 
 void on_key_down(void* user, int code, bool extended, bool repeat) {
@@ -255,6 +306,7 @@ int run_headless(WinHost& host, const WinOptions& options) {
   std::fflush(stdout);
   while (!host.quit_requested) {
     if (!poll_mailbox(host)) return 1;
+    poll_grpc(host);
     if (host.quit_requested) break;
     if (host.vm != nullptr && !host.vm->run_frame()) {
       std::fprintf(stderr, "win_main: the core frame failed\n");
@@ -306,6 +358,7 @@ int run_windowed(WinHost& host, const WinOptions& options) {
       neo::win::window_close(window);
       return 1;
     }
+    poll_grpc(host);
     if (host.quit_requested) break;
     if (!host.vm->run_frame()) {
       std::fprintf(stderr, "win_main: the core frame failed\n");
@@ -394,12 +447,61 @@ int main(int argc, char** argv) {
       options.config_path = argv[i];
       continue;
     }
+    if (arg == "--grpc-port") {
+      if (++i >= argc || argv[i][0] == '\0') {
+        std::fprintf(stderr, "win_main: --grpc-port requires a port\n");
+        return 2;
+      }
+      char* end = nullptr;
+      const long port = std::strtol(argv[i], &end, 10);
+      if (end == nullptr || *end != '\0' || port < 1 || port > 65535) {
+        std::fprintf(stderr,
+                     "win_main: --grpc-port requires a port in [1, 65535]\n");
+        return 2;
+      }
+      options.grpc_port = static_cast<std::uint16_t>(port);
+      continue;
+    }
+    if (arg == "--grpc-bind") {
+      if (++i >= argc || argv[i][0] == '\0') {
+        std::fprintf(stderr, "win_main: --grpc-bind requires an address\n");
+        return 2;
+      }
+      options.grpc_bind = argv[i];
+      continue;
+    }
+    if (arg == "--grpc-token") {
+      if (++i >= argc || argv[i][0] == '\0') {
+        std::fprintf(stderr, "win_main: --grpc-token requires a token\n");
+        return 2;
+      }
+      options.grpc_token = argv[i];
+      continue;
+    }
     std::fprintf(stderr, "win_main: unknown argument: %s\n", arg.c_str());
     return usage(prog);
   }
   if (options.headless && options.mailbox_dir.empty()) {
     std::fprintf(stderr, "win_main: --headless requires --mailbox-dir\n");
     return 2;
+  }
+  // A token or bind without a port leaves the plane off (the exact
+  // slice 6 behavior); only the validation below runs when enabled.
+  if (options.grpc_port != 0) {
+    if (is_wildcard_bind(options.grpc_bind)) {
+      std::fprintf(stderr,
+                   "win_main: --grpc-bind %s is not accepted (wildcard binds "
+                   "are disabled)\n",
+                   options.grpc_bind.c_str());
+      return 2;
+    }
+    if (!is_loopback_bind(options.grpc_bind) && options.grpc_token.empty()) {
+      std::fprintf(stderr,
+                   "win_main: --grpc-bind %s requires --grpc-token "
+                   "(non-loopback binds need a token)\n",
+                   options.grpc_bind.c_str());
+      return 2;
+    }
   }
 
   // Shared initialization path (headless and windowed alike).
@@ -452,15 +554,42 @@ int main(int argc, char** argv) {
                                              outbox_spool.string()));
   }
 
+  std::unique_ptr<neo::win::GrpcServer> grpc_server;
+  if (options.grpc_port != 0) {
+    neo::win::GrpcServerOptions grpc_options;
+    grpc_options.bind_address = options.grpc_bind;
+    grpc_options.port = options.grpc_port;
+    grpc_options.token = options.grpc_token;
+    std::string grpc_error;
+    grpc_server = neo::win::GrpcServer::create(grpc_options, &host.grpc_queue,
+                                               &grpc_error);
+    if (grpc_server == nullptr) {
+      std::fprintf(stderr, "win_main: %s\n", grpc_error.c_str());
+      return 1;
+    }
+    std::printf("win_main: grpc listening on %s:%u (auth=%s)\n",
+                options.grpc_bind.c_str(), options.grpc_port,
+                options.grpc_token.empty() ? "none" : "token");
+    std::fflush(stdout);
+  }
+
   int rc = 0;
   if (options.headless) {
     rc = run_headless(host, options);
   } else {
     rc = run_windowed(host, options);
   }
-  std::printf("win_main: exit frames=%llu commands=%llu rc=%d\n",
-              static_cast<unsigned long long>(host.vm->frame_count()),
-              static_cast<unsigned long long>(host.commands_served), rc);
+  if (grpc_server != nullptr) grpc_server->shutdown();
+  if (options.grpc_port != 0) {
+    std::printf("win_main: exit frames=%llu commands=%llu grpc_commands=%llu rc=%d\n",
+                static_cast<unsigned long long>(host.vm->frame_count()),
+                static_cast<unsigned long long>(host.commands_served),
+                static_cast<unsigned long long>(host.grpc_commands), rc);
+  } else {
+    std::printf("win_main: exit frames=%llu commands=%llu rc=%d\n",
+                static_cast<unsigned long long>(host.vm->frame_count()),
+                static_cast<unsigned long long>(host.commands_served), rc);
+  }
   std::fflush(stdout);
   host.vm.reset();
   return rc;

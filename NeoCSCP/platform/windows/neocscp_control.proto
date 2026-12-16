@@ -1,0 +1,35 @@
+// NeoCSCP Windows control plane over gRPC (TEM-0420 slice 7).
+//
+// Newly written for this port.  It carries only the mailbox-envelope
+// vocabulary (dotted command names plus a JSON payload string) and copies
+// no implementation from the GPL core: the server dispatches every RPC
+// through the same `dispatch_command` path as the file spool, so there is
+// exactly one command surface.
+
+syntax = "proto3";
+
+package neocscp.control.v1;
+
+// Mailbox-envelope-equivalent generic surface. One RPC carries any
+// mailbox command; the server dispatches it through the same path as
+// the file spool (no dual command surface).
+service NeoCscpControl {
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+// One mailbox command. `command` is the dotted canonical name
+// (e.g. "device.catalog", "control.text_send"); `payload_json` is the
+// command payload as a JSON string (flat object or key=value text,
+// exactly as the spool accepts).
+message ExecuteRequest {
+  string command = 1;
+  string payload_json = 2;
+}
+
+// The envelope reply. `status` is the envelope status name
+// (e.g. "ok", "invalid_argument"); `payload_json` is the reply payload
+// as a JSON string.
+message ExecuteResponse {
+  string status = 1;
+  string payload_json = 2;
+}

@@ -130,8 +130,44 @@ target_include_directories(neowin_native PRIVATE
 target_compile_options(neowin_native PRIVATE
   /std:c++17 /EHsc /W3 /nologo /utf-8)
 
+# --- gRPC control plane (slice 7, optional) ---
+# The plane links in only when the gRPC libraries are findable (a vcpkg
+# toolchain with grpc installed). The default build (no toolchain) keeps
+# working exactly as before: win_grpc_server.cpp compiles as a stub and
+# --grpc-port fails with "gRPC support not built".
+find_package(Protobuf CONFIG QUIET)
+find_package(gRPC CONFIG QUIET)
+if(Protobuf_FOUND AND gRPC_FOUND AND TARGET gRPC::grpc_cpp_plugin)
+  set(NEOWIN_GRPC ON)
+else()
+  set(NEOWIN_GRPC OFF)
+endif()
+message(STATUS "neowin: grpc=${NEOWIN_GRPC}")
+if(NEOWIN_GRPC)
+  add_library(neowin_grpc_proto STATIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/neocscp_control.proto")
+  target_link_libraries(neowin_grpc_proto PUBLIC
+    protobuf::libprotobuf gRPC::grpc++)
+  set_target_properties(neowin_grpc_proto PROPERTIES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  get_target_property(_neowin_grpc_plugin gRPC::grpc_cpp_plugin LOCATION)
+  protobuf_generate(TARGET neowin_grpc_proto LANGUAGE cpp)
+  protobuf_generate(TARGET neowin_grpc_proto LANGUAGE grpc
+    GENERATE_EXTENSIONS .grpc.pb.h .grpc.pb.cc
+    PLUGIN "protoc-gen-grpc=${_neowin_grpc_plugin}")
+  target_compile_definitions(neowin_front PRIVATE NEOWIN_HAS_GRPC=1)
+  target_compile_definitions(neowin_native PRIVATE NEOWIN_HAS_GRPC=1)
+  target_include_directories(neowin_native PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}")
+  # The server TU includes the generated headers: order it after protoc.
+  add_dependencies(neowin_native neowin_grpc_proto)
+endif()
+
 # --- the executable: a console main (no .rc, no WinMain) ---
 add_executable(neowin_${NEOWIN_MACHINE})
 # ole32: COM for the WASAPI render backend (win_os_audio.cpp, slice 5).
 target_link_libraries(neowin_${NEOWIN_MACHINE} PRIVATE
   neowin_core neowin_common neowin_front neowin_native ole32)
+if(NEOWIN_GRPC)
+  target_link_libraries(neowin_${NEOWIN_MACHINE} PRIVATE neowin_grpc_proto)
+endif()
