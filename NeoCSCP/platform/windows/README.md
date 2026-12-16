@@ -26,9 +26,16 @@ the native Win32 backends, the entry point).
 - `win_core_osd.cpp` — the OSD backend: the method set of the prelude
   with the same file placement and method set as `mac_core_osd.cpp`.
 - `win_vm.hpp` / `win_vm.cpp` — the VM owner (`new EMU()`, one frame
-  per `run_frame()`, the live device catalog).
+  per `run_frame()`, the live device catalog, the F2 control surface:
+  `media.*` via the shared `MailboxOpsDispatcher`, `control.reset`,
+  `observe.memory`, `device.dump`).
+- `win_vm_device_catalog.hpp` / `win_vm_device_catalog.cpp` — the ported
+  per-chip semantic declarators (from `mac_vm_device_catalog.cpp`).
+- `win_x1_text_layout.hpp` — the X1 text VRAM layout helper (from
+  `mac_x1_text_layout.hpp`).
 - `win_mailbox.hpp` / `win_mailbox.cpp` — the minimal file-spool
-  mailbox (the mac JSONL wire format; `device.catalog` + `control.quit`).
+  mailbox (the mac JSONL wire format; `device.catalog` / `device.dump` /
+  `media.*` / `control.reset` / `observe.memory` + `control.quit`).
 - `win_os_api.hpp` — the only seam to the real Win32 API (opaque
   handles, no core headers, no SDK headers).
 - `win_os_console.cpp` / `win_os_thread.cpp` / `win_os_window.cpp` —
@@ -98,9 +105,10 @@ core headers (verified), so no machine defines and no config prelude
 are applied. `/utf-8` because the shared headers carry UTF-8 text
 without a BOM.
 
-Windows-only frontend translation units (step 2):
+Windows-only frontend translation units (step 2, slice 3 adds the catalog):
 
-- Core-facing units (`win_core_osd.cpp`, `win_vm.cpp`, `win_main.cpp`):
+- Core-facing units (`win_core_osd.cpp`, `win_vm.cpp`,
+  `win_vm_device_catalog.cpp`, `win_main.cpp`):
   the neutral conditions of the core (`/U_WIN32`, the bridge defines)
   plus the mac frontend environment (the NeoCSCP include paths and the
   device-set header, `/FI`ed like the mac `-include`), and the

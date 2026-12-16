@@ -61,6 +61,7 @@ WIN_COMMON_SOURCES = tuple(
 WIN_NEUTRAL_SOURCES = (
     "NeoCSCP/platform/windows/win_core_osd.cpp",
     "NeoCSCP/platform/windows/win_vm.cpp",
+    "NeoCSCP/platform/windows/win_vm_device_catalog.cpp",
     "NeoCSCP/platform/windows/win_main.cpp",
 )
 WIN_NATIVE_SOURCES = (

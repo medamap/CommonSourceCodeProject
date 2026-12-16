@@ -1,4 +1,4 @@
-// The entry point of the Windows port (TEM-0420 slice 2).
+// The entry point of the Windows port (TEM-0420 slice 3).
 //
 // The same shape as the mac `--headless` (`mac_main.mm`): initialization is
 // shared, and `--headless` (which requires `--mailbox-dir`) only skips
@@ -6,10 +6,17 @@
 // alone still opens the window.  A real-time launch paces itself (1ms
 // granularity); the default is full-speed free-run, like the mac mailbox.
 //
-// Supported commands on the mailbox in slice 2: `device.catalog` (plus the
-// `catalog.devices` / `catalog.list` aliases) and `control.quit` (a Windows
-// addition; the mac control plane has no quit command and the process is
-// killed externally there).  Anything else gets an `InvalidArgument` reply.
+// Supported commands on the mailbox in slice 3: `device.catalog` (plus the
+// `catalog.devices` / `catalog.list` aliases), `device.dump` (plus
+// `catalog.dump` / `catalog.decode`), `media.insert` (the shared
+// `MailboxOpsDispatcher` media family: `media.mount` / `media.open` /
+// `media.insert` / `media.eject` / `media.status` / `media.list` and aliases),
+// `control.reset` (plus `vm.reset`), `observe.memory` (plus `memory.read`),
+// and `control.quit` (a Windows addition; the mac control plane has no quit
+// command and the process is killed externally there).  Underscore spellings
+// (`media_insert`, `control_reset`, `observe_memory`, `device_catalog`,
+// `device_dump`) are accepted and normalized to the dotted form.  Anything
+// else gets an `InvalidArgument` reply.
 //
 // The entry stays a console `main` (see the slice report for why): the
 // headless SSH path needs stdio, and the windowed path opens its window
@@ -68,20 +75,52 @@ neo::win::MailEnvelope make_reply(const neo::win::MailEnvelope& request,
   reply.frame_index =
       host.vm != nullptr ? host.vm->frame_count() : 0;
   reply.virtual_time_us = host.vm != nullptr ? host.vm->virtual_us() : 0;
-  reply.generation = 1;
+  reply.generation = host.vm != nullptr ? host.vm->generation() : 1;
   reply.is_reply = true;
   return reply;
+}
+
+std::string normalize_command(std::string command) {
+  for (char& ch : command) {
+    if (ch == '_') ch = '.';
+  }
+  return command;
 }
 
 void dispatch_one(WinHost& host, const neo::win::MailEnvelope& request) {
   neo::win::MailEnvelope reply = make_reply(request, host);
   ++host.next_sequence;
-  if (request.command == "device.catalog" ||
-      request.command == "catalog.devices" ||
-      request.command == "catalog.list") {
+  const std::string command = normalize_command(request.command);
+  const std::uint64_t frame_index =
+      host.vm != nullptr ? host.vm->frame_count() : 0;
+  if (command == "device.catalog" ||
+      command == "catalog.devices" ||
+      command == "catalog.list") {
     reply.payload = host.vm != nullptr ? host.vm->catalog_json() : "{}";
     reply.status = neo::win::MailStatus::Ok;
-  } else if (request.command == "control.quit") {
+  } else if (command == "device.dump" || command == "catalog.dump" ||
+             command == "catalog.decode") {
+    reply.payload = host.vm != nullptr
+                        ? host.vm->handle_device_dump(request.payload, request.request_id)
+                        : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "control.reset" || command == "vm.reset") {
+    reply.payload = host.vm != nullptr
+                        ? host.vm->handle_reset(request.payload, frame_index,
+                                                request.request_id)
+                        : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "observe.memory" || command == "memory.read") {
+    reply.payload = host.vm != nullptr
+                        ? host.vm->handle_observe_memory(request.payload, request.request_id)
+                        : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (neo::mailbox::MailboxOpsDispatcher::is_media_topic(command)) {
+    reply.payload = host.vm != nullptr
+                        ? host.vm->handle_media(command, request.payload, frame_index)
+                        : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "control.quit") {
     reply.payload = "{\"status\":\"ok\",\"command\":\"control.quit\"}";
     reply.status = neo::win::MailStatus::Ok;
     host.quit_requested = true;
@@ -246,7 +285,7 @@ int main(int argc, char** argv) {
       }
       if (std::string(argv[i]) != "free-run") {
         std::fprintf(stderr,
-                     "win_main: --drive-mode %s is not supported in slice 2 "
+                     "win_main: --drive-mode %s is not supported in slice 3 "
                      "(free-run only)\n",
                      argv[i]);
         return 2;
@@ -255,7 +294,7 @@ int main(int argc, char** argv) {
     }
     if (arg == "--dialog-threshold") {
       std::fprintf(stderr,
-                   "win_main: --dialog-threshold is not supported in slice 2\n");
+                   "win_main: --dialog-threshold is not supported in slice 3\n");
       return 2;
     }
     if (arg == "--home") {
