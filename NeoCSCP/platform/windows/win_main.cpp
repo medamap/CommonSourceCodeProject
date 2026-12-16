@@ -86,6 +86,11 @@ neo::win::MailEnvelope make_reply(const neo::win::MailEnvelope& request,
 }
 
 std::string normalize_command(const std::string& command) {
+  // Already dotted: the Mac wire-format canonical (e.g. "control.text_send").
+  // Return as-is so the blanket `_` -> `.` map below never mangles the
+  // underscore that is part of the canonical second label (TEM-0420 4b:
+  // "control.text_send" used to become "control.text.send" and miss dispatch).
+  if (command.find('.') != std::string::npos) return command;
   // Multi-underscore spellings whose canonical dotted form keeps an
   // underscore (a blanket `_` -> `.` map would mangle them).
   if (command == "control_key_send") return "control.key_send";
