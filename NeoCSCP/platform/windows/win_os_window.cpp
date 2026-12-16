@@ -102,7 +102,7 @@ bool ensure_class() {
   klass.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
   klass.lpfnWndProc = window_proc;
   klass.hInstance = GetModuleHandleW(nullptr);
-  klass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  klass.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
   klass.lpszClassName = kWindowClass;
   if (RegisterClassExW(&klass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
     return false;
