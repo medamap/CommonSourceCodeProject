@@ -152,6 +152,11 @@ class WinVm {
   std::int32_t mouse_dx_ = 0;
   std::int32_t mouse_dy_ = 0;
   std::uint32_t mouse_buttons_ = 0;
+  // Cumulative motion odometer (monotonic): the per-frame latch only holds
+  // one frame of motion, which a slow mailbox poll can never catch, so the
+  // odometer is the observable proof that motion arrived at all.
+  std::uint64_t mouse_motion_events_ = 0;
+  std::uint64_t mouse_motion_units_ = 0;
   std::uint64_t state_temp_counter_ = 0;
 };
 

@@ -1773,7 +1773,10 @@ std::string WinVm::handle_observe_input() {
     os << "\"y\":" << (mouse != nullptr ? mouse[1] : 0) << ",";
     os << "\"buttons\":"
        << (mouse != nullptr ? static_cast<std::uint32_t>(mouse[2]) : 0) << ",";
-    os << "\"enabled\":" << (osd_->is_mouse_enabled() ? "true" : "false");
+    os << "\"enabled\":" << (osd_->is_mouse_enabled() ? "true" : "false")
+       << ",";
+    os << "\"motion_events\":" << mouse_motion_events_ << ",";
+    os << "\"motion_units\":" << mouse_motion_units_;
     os << "},";
   } else {
     os << "\"mouse\":null,";
@@ -1811,6 +1814,12 @@ std::uint64_t WinVm::release_physical_keys() {
 }
 
 void WinVm::add_mouse_motion(std::int32_t dx, std::int32_t dy) {
+  if (dx != 0 || dy != 0) {
+    ++mouse_motion_events_;
+    const auto ax = dx < 0 ? -static_cast<std::int64_t>(dx) : dx;
+    const auto ay = dy < 0 ? -static_cast<std::int64_t>(dy) : dy;
+    mouse_motion_units_ += static_cast<std::uint64_t>(ax + ay);
+  }
   // Clamp the per-frame accumulation to half the guest window (the mac
   // rule), so one wild frame cannot wedge the latch off-scale.
   std::int32_t limit = 0;
