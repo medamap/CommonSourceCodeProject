@@ -6,6 +6,7 @@
 
 #include "neo/semantic.hpp"
 #include "neo/semantic_decoder.hpp"
+#include "win_autokey_text.hpp"
 #include "win_core_bridge.hpp"
 
 #include "fileio.h"
@@ -19,6 +20,7 @@
 #include <map>
 #include <sstream>
 #include <utility>
+#include <vector>
 
 namespace neo::win {
 namespace {
@@ -388,6 +390,7 @@ std::string format_reset_reply_json(const std::string& request_id,
                                     const std::string& kind,
                                     std::uint64_t reset_count,
                                     std::uint64_t memory_generation,
+                                    std::uint64_t released_keys,
                                     std::uint64_t frame_index) {
   std::ostringstream os;
   os << "{";
@@ -398,7 +401,7 @@ std::string format_reset_reply_json(const std::string& request_id,
   os << "\"reset_kind\":" << json_string(kind) << ",";
   os << "\"reset_count\":" << reset_count << ",";
   os << "\"memory_generation\":" << memory_generation << ",";
-  os << "\"released_keys\":0,";
+  os << "\"released_keys\":" << released_keys << ",";
   os << "\"frame_index\":" << frame_index << ",";
   if (!status.ok()) {
     os << "\"error\":{\"code\":" << json_string(status_code_name(status.code))
@@ -902,6 +905,14 @@ std::unique_ptr<WinVm> WinVm::create(const WinVmOptions& options,
       new WinMediaOpsPortAdapter(vm->media_manager_.get(), vm->media_port_.get()));
   vm->media_dispatcher_.reset(
       new mailbox::MailboxOpsDispatcher(nullptr, nullptr, vm->media_ops_port_.get()));
+  auto keys = WinKeyController::create(vm->emu_.get());
+  if (!keys.status.ok() || !keys.value.has_value()) {
+    if (error != nullptr) {
+      *error = "key controller creation failed: " + keys.status.detail;
+    }
+    return nullptr;
+  }
+  vm->keys_ = std::move(*keys.value);
   return vm;
 }
 
@@ -911,7 +922,12 @@ void WinVm::refresh_catalog() {
 
 bool WinVm::run_frame() {
   if (emu_ == nullptr || osd_ == nullptr) return false;
+  // Tap auto-releases land before the core runs this frame (mac
+  // on_frame_begin parity); bridge-held codes the core AutoKey delivery
+  // cleared are re-asserted right after the core ran.
+  if (keys_ != nullptr) keys_->process_scheduled_releases(frame_count_);
   emu_->run();
+  if (keys_ != nullptr) keys_->reassert_held_keys();
   emu_->draw_screen();
   ++frame_count_;
   // Virtual time advances with the duration of the frame (the fixed-point
@@ -966,7 +982,7 @@ std::string WinVm::handle_reset(const std::string& payload, std::uint64_t frame_
   if (it != params.end()) request_id = it->second;
   if (!parsed.ok()) {
     return format_reset_reply_json(request_id, parsed, "hard", reset_count_,
-                                   memory_generation_, frame_index);
+                                   memory_generation_, 0, frame_index);
   }
   std::string kind_str;
   it = params.find("kind");
@@ -982,14 +998,16 @@ std::string WinVm::handle_reset(const std::string& payload, std::uint64_t frame_
   } else {
     return format_reset_reply_json(
         request_id, invalid_arg("unsupported reset kind (expected hard or special): " + kind_str),
-        "hard", reset_count_, memory_generation_, frame_index);
+        "hard", reset_count_, memory_generation_, 0, frame_index);
   }
   if (emu_ == nullptr) {
     return format_reset_reply_json(
         request_id, Status{Status::Unavailable, "the core VM is not built"},
-        special ? "special" : "hard", reset_count_, memory_generation_, frame_index);
+        special ? "special" : "hard", reset_count_, memory_generation_, 0,
+        frame_index);
   }
   Status status;
+  std::uint64_t released_keys = 0;
   if (special) {
 #ifdef USE_SPECIAL_RESET
     emu_->special_reset();
@@ -997,6 +1015,8 @@ std::string WinVm::handle_reset(const std::string& payload, std::uint64_t frame_
     status = Status{Status::Unsupported, "the core VM has no special reset"};
 #endif
   } else {
+    // Hard reset releases held control-plane keys first (mac parity).
+    if (keys_ != nullptr) released_keys = keys_->release_all_keys();
     emu_->reset();
   }
   if (status.ok()) {
@@ -1005,7 +1025,8 @@ std::string WinVm::handle_reset(const std::string& payload, std::uint64_t frame_
     refresh_catalog();
   }
   return format_reset_reply_json(request_id, status, special ? "special" : "hard",
-                                 reset_count_, memory_generation_, frame_index);
+                                 reset_count_, memory_generation_, released_keys,
+                                 frame_index);
 }
 
 namespace {
@@ -1533,6 +1554,291 @@ std::string WinVm::handle_device_dump(const std::string& payload,
     return build_dump_error_json(request_id, dump.status);
   }
   return serialize_decoded_dump_json(dump, request_id, catalog->generation, catalog->digest);
+}
+
+std::string WinVm::handle_key(const std::string& topic,
+                                     const std::string& payload,
+                                     std::uint64_t frame_index) {
+  std::map<std::string, std::string> params;
+  const Status parsed = parse_command_params(payload, &params);
+  auto get_param = [&](const char* a, const char* b = nullptr) -> std::string {
+    auto it = params.find(a);
+    if (it != params.end()) return it->second;
+    if (b != nullptr) {
+      it = params.find(b);
+      if (it != params.end()) return it->second;
+    }
+    return std::string();
+  };
+  WinKeyCommandRequest request;
+  request.request_id = get_param("request_id", "id");
+  auto err_reply = [&](const Status& st) -> std::string {
+    WinKeyCommandReply err;
+    err.request_id = request.request_id;
+    err.action = request.action;
+    err.frame_index = frame_index;
+    err.status = st;
+    err.json_payload = format_key_reply_json(err);
+    return err.json_payload;
+  };
+  if (!parsed.ok()) return err_reply(parsed);
+  const std::string action_str = get_param("action", "phase");
+  const auto parsed_action = parse_key_action(action_str);
+  if (!parsed_action.has_value()) {
+    return err_reply(invalid_arg(
+        "unsupported key action (expected down, up, tap, or release_all): " +
+        action_str));
+  }
+  request.action = *parsed_action;
+  request.virtual_key = get_param("virtual_key", "key");
+  if (request.virtual_key.empty()) request.virtual_key = get_param("vk");
+  const std::string repeat_str = get_param("repeat");
+  if (!repeat_str.empty() && !parse_bool_flag(repeat_str, &request.repeat)) {
+    return err_reply(invalid_arg("invalid repeat flag: " + repeat_str));
+  }
+  const std::string hold_str = get_param("hold_frames", "frames");
+  if (!hold_str.empty()) {
+    std::uint64_t hold_val = 0;
+    if (!parse_u64(hold_str, &hold_val) || hold_val > 600u) {
+      return err_reply(invalid_arg(
+          "invalid hold_frames value (expected 0..600): " + hold_str));
+    }
+    request.hold_frames = static_cast<std::uint32_t>(hold_val);
+  }
+  const std::string mod_str = get_param("modifiers");
+  if (!mod_str.empty()) {
+    std::uint64_t mod_val = 0;
+    if (!parse_u64(mod_str, &mod_val)) {
+      return err_reply(invalid_arg("invalid modifiers value: " + mod_str));
+    }
+    request.modifiers = static_cast<std::uint32_t>(mod_val);
+  }
+  const std::string gen_str = get_param("generation", "binding_generation");
+  if (!gen_str.empty() && !parse_u64(gen_str, &request.expected_generation)) {
+    return err_reply(invalid_arg("invalid generation value: " + gen_str));
+  }
+  if (keys_ == nullptr) {
+    return err_reply(Status{Status::Unavailable, "key controller is not enabled"});
+  }
+  const WinKeyCommandReply reply = keys_->send_key(topic, request, frame_index);
+  return reply.json_payload;
+}
+
+std::string WinVm::handle_text_send(const std::string& payload) {
+  std::map<std::string, std::string> params;
+  const Status parsed = parse_command_params(payload, &params);
+  auto get_param = [&](const char* a, const char* b = nullptr) -> std::string {
+    auto it = params.find(a);
+    if (it != params.end()) return it->second;
+    if (b != nullptr) {
+      it = params.find(b);
+      if (it != params.end()) return it->second;
+    }
+    return std::string();
+  };
+  const std::string request_id = get_param("request_id", "id");
+  if (!parsed.ok()) {
+    return format_auto_key_reply_json(request_id, parsed, false, 0, false,
+                                      false, 0);
+  }
+  if (keys_ == nullptr) {
+    return format_auto_key_reply_json(
+        request_id, Status{Status::Unavailable, "key controller is not enabled"},
+        false, 0, false, false, 0);
+  }
+  std::string normalized;
+  std::string error;
+  if (!normalize_auto_key_text(get_param("text"), &normalized, &error)) {
+    return format_auto_key_reply_json(request_id, invalid_arg(error), false, 0,
+                                      false, false, 0);
+  }
+  const Status sent = keys_->auto_key_send(normalized);
+  return format_auto_key_reply_json(request_id, sent, sent.ok(),
+                                    normalized.size(), false, false, 0);
+}
+
+std::string WinVm::handle_text_stop(const std::string& payload) {
+  std::map<std::string, std::string> params;
+  const Status parsed = parse_command_params(payload, &params);
+  auto get_param = [&](const char* a, const char* b = nullptr) -> std::string {
+    auto it = params.find(a);
+    if (it != params.end()) return it->second;
+    if (b != nullptr) {
+      it = params.find(b);
+      if (it != params.end()) return it->second;
+    }
+    return std::string();
+  };
+  const std::string request_id = get_param("request_id", "id");
+  if (keys_ == nullptr) {
+    return format_auto_key_reply_json(
+        request_id, Status{Status::Unavailable, "key controller is not enabled"},
+        false, 0, false, false, 0);
+  }
+  const Status stopped = parsed.ok() ? keys_->auto_key_stop() : parsed;
+  bool running = false;
+  std::uint32_t pending_events = 0;
+  const Status queried = stopped.ok()
+                             ? keys_->auto_key_status(&running, &pending_events)
+                             : stopped;
+  return format_auto_key_reply_json(request_id, stopped, false, 0, queried.ok(),
+                                    running, pending_events);
+}
+
+std::string WinVm::handle_text_status(const std::string& payload) {
+  std::map<std::string, std::string> params;
+  const Status parsed = parse_command_params(payload, &params);
+  auto get_param = [&](const char* a, const char* b = nullptr) -> std::string {
+    auto it = params.find(a);
+    if (it != params.end()) return it->second;
+    if (b != nullptr) {
+      it = params.find(b);
+      if (it != params.end()) return it->second;
+    }
+    return std::string();
+  };
+  const std::string request_id = get_param("request_id", "id");
+  if (keys_ == nullptr) {
+    return format_auto_key_reply_json(
+        request_id, Status{Status::Unavailable, "key controller is not enabled"},
+        false, 0, false, false, 0);
+  }
+  bool running = false;
+  std::uint32_t pending_events = 0;
+  const Status queried = parsed.ok()
+                             ? keys_->auto_key_status(&running, &pending_events)
+                             : parsed;
+  return format_auto_key_reply_json(request_id, queried, false, 0, queried.ok(),
+                                    running, pending_events);
+}
+
+namespace {
+
+struct WinRawTarget {
+  std::string key;
+  std::string device_name;
+  std::int32_t device_id = -1;
+  std::uint64_t size_bytes = 0;
+  bool is_cpu = false;
+};
+
+}  // namespace
+
+std::string WinVm::handle_observe_targets() {
+  std::ostringstream os;
+  os << "{";
+  os << "\"protocol_version\":1,";
+  os << "\"command\":\"observe.targets\",";
+  if (emu_ == nullptr || emu_->get_vm() == nullptr) {
+    os << "\"status\":\"error\",";
+    os << "\"semantic_error\":{\"code\":\"Unavailable\",\"detail\":"
+       << json_string("the core VM is not built") << "},";
+    os << "\"raw_generation\":" << memory_generation_ << ",";
+    os << "\"raw_targets\":[],\"raw_devices\":[],\"semantic_catalog\":null}";
+    return os.str();
+  }
+  // Raw inventory: the serialized-state (`.state`) surface only. Debugger
+  // live reads (`main`, `vram`, `.io`) stay Unsupported on this port, so
+  // they are not advertised as targets.
+  VM_TEMPLATE* vm = emu_->get_vm();
+  std::vector<WinRawTarget> targets;
+  for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+    ByteBuffer state;
+    const Status captured =
+        capture_serialized_device_state(dev, &state, &state_temp_counter_);
+    if (!captured.ok() || state.empty()) continue;
+    WinRawTarget target;
+    target.key = "dev:" + std::to_string(dev->this_device_id) + ".state";
+    target.device_name = dev->get_device_name() != nullptr
+                             ? std::string(dev->get_device_name())
+                             : std::string("DEVICE");
+    target.device_id = dev->this_device_id;
+    target.size_bytes = state.size();
+    target.is_cpu = dev->is_cpu();
+    targets.push_back(std::move(target));
+  }
+  os << "\"status\":\"ok\",";
+  os << "\"raw_generation\":" << memory_generation_ << ",";
+  os << "\"raw_targets\":[";
+  for (std::size_t i = 0; i < targets.size(); ++i) {
+    if (i > 0) os << ",";
+    os << "{\"key\":" << json_string(targets[i].key)
+       << ",\"device_name\":" << json_string(targets[i].device_name)
+       << ",\"device_id\":" << targets[i].device_id
+       << ",\"size_bytes\":" << targets[i].size_bytes
+       << ",\"is_cpu\":" << (targets[i].is_cpu ? "true" : "false")
+       << ",\"address_space\":\"serialized_state\""
+       << ",\"read_requires_side_effects\":false}";
+  }
+  os << "],";
+  os << "\"raw_devices\":[";
+  bool first_device = true;
+  for (DEVICE* dev = vm->first_device; dev != nullptr; dev = dev->next_device) {
+    if (!first_device) os << ",";
+    first_device = false;
+    const std::string device_name = dev->get_device_name() != nullptr
+                                        ? std::string(dev->get_device_name())
+                                        : std::string("DEVICE");
+    os << "{\"instance_key\":" << json_string("dev:" + std::to_string(dev->this_device_id))
+       << ",\"device_name\":" << json_string(device_name)
+       << ",\"device_id\":" << dev->this_device_id
+       << ",\"is_cpu\":" << (dev->is_cpu() ? "true" : "false")
+       << ",\"memory_spaces\":[";
+    bool first_space = true;
+    for (const WinRawTarget& target : targets) {
+      if (target.device_id != dev->this_device_id) continue;
+      if (!first_space) os << ",";
+      first_space = false;
+      os << "{\"key\":" << json_string(target.key)
+         << ",\"address_space\":\"serialized_state\""
+         << ",\"size_bytes\":" << target.size_bytes
+         << ",\"read_requires_side_effects\":false}";
+    }
+    os << "],\"state_values\":[],\"no_readable_state_reason\":";
+    if (first_space) {
+      os << json_string(
+          "device process_state produced no bytes; named debugger state "
+          "reads are not supported on this port");
+    } else {
+      os << "null";
+    }
+    os << "}";
+  }
+  os << "],";
+  std::shared_ptr<const SemanticCatalog> catalog = device_catalog_.snapshot();
+  if (catalog != nullptr) {
+    os << "\"semantic_catalog\":{\"generation\":" << catalog->generation
+       << ",\"digest\":" << json_string(catalog->digest)
+       << ",\"devices\":[";
+    for (std::size_t i = 0; i < catalog->devices.size(); ++i) {
+      if (i > 0) os << ",";
+      const DeviceDescriptor& d = catalog->devices[i];
+      os << "{\"instance_key\":" << json_string(d.instance_key)
+         << ",\"type_key\":" << json_string(d.type_key)
+         << ",\"regions\":[";
+      for (std::size_t r = 0; r < d.regions.size(); ++r) {
+        if (r > 0) os << ",";
+        os << "{\"key\":" << json_string(d.regions[r].key)
+           << ",\"byte_length\":" << d.regions[r].byte_length
+           << ",\"readable\":" << (d.regions[r].readable ? "true" : "false")
+           << ",\"read_effect\":" << json_string(to_string(d.regions[r].read_effect)) << "}";
+      }
+      os << "],\"registers\":[";
+      for (std::size_t g = 0; g < d.registers.size(); ++g) {
+        if (g > 0) os << ",";
+        os << "{\"key\":" << json_string(d.registers[g].key)
+           << ",\"width_bits\":" << d.registers[g].width_bits
+           << ",\"readable\":" << (d.registers[g].readable ? "true" : "false")
+           << ",\"read_effect\":" << json_string(to_string(d.registers[g].read_effect)) << "}";
+      }
+      os << "]}";
+    }
+    os << "]}";
+  } else {
+    os << "\"semantic_catalog\":null";
+  }
+  os << "}";
+  return os.str();
 }
 
 std::uint32_t WinVm::window_width() const {

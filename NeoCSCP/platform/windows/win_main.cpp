@@ -1,4 +1,4 @@
-// The entry point of the Windows port (TEM-0420 slice 3).
+// The entry point of the Windows port (TEM-0420 slice 4).
 //
 // The same shape as the mac `--headless` (`mac_main.mm`): initialization is
 // shared, and `--headless` (which requires `--mailbox-dir`) only skips
@@ -6,17 +6,22 @@
 // alone still opens the window.  A real-time launch paces itself (1ms
 // granularity); the default is full-speed free-run, like the mac mailbox.
 //
-// Supported commands on the mailbox in slice 3: `device.catalog` (plus the
+// Supported commands on the mailbox in slice 4: `device.catalog` (plus the
 // `catalog.devices` / `catalog.list` aliases), `device.dump` (plus
 // `catalog.dump` / `catalog.decode`), `media.insert` (the shared
 // `MailboxOpsDispatcher` media family: `media.mount` / `media.open` /
 // `media.insert` / `media.eject` / `media.status` / `media.list` and aliases),
 // `control.reset` (plus `vm.reset`), `observe.memory` (plus `memory.read`),
-// and `control.quit` (a Windows addition; the mac control plane has no quit
-// command and the process is killed externally there).  Underscore spellings
-// (`media_insert`, `control_reset`, `observe_memory`, `device_catalog`,
-// `device_dump`) are accepted and normalized to the dotted form.  Anything
-// else gets an `InvalidArgument` reply.
+// `observe.targets` (plus `observe.list`), `control.key` (plus `key.send` /
+// `control.key_send`), `control.text_send` / `control.text_stop` /
+// `control.text_status`, and `control.quit` (a Windows addition; the mac
+// control plane has no quit command and the process is killed externally
+// there).  Underscore spellings (`media_insert`, `control_reset`,
+// `observe_memory`, `device_catalog`, `device_dump`, `control_key`,
+// `key_send`, `control_key_send`, `control_text_send`, `control_text_stop`,
+// `control_text_status`, `observe_targets`, `observe_list`) are accepted and
+// normalized to the dotted form.  Anything else gets an `InvalidArgument`
+// reply.
 //
 // The entry stays a console `main` (see the slice report for why): the
 // headless SSH path needs stdio, and the windowed path opens its window
@@ -80,11 +85,18 @@ neo::win::MailEnvelope make_reply(const neo::win::MailEnvelope& request,
   return reply;
 }
 
-std::string normalize_command(std::string command) {
-  for (char& ch : command) {
+std::string normalize_command(const std::string& command) {
+  // Multi-underscore spellings whose canonical dotted form keeps an
+  // underscore (a blanket `_` -> `.` map would mangle them).
+  if (command == "control_key_send") return "control.key_send";
+  if (command == "control_text_send") return "control.text_send";
+  if (command == "control_text_stop") return "control.text_stop";
+  if (command == "control_text_status") return "control.text_status";
+  std::string out = command;
+  for (char& ch : out) {
     if (ch == '_') ch = '.';
   }
-  return command;
+  return out;
 }
 
 void dispatch_one(WinHost& host, const neo::win::MailEnvelope& request) {
@@ -114,6 +126,28 @@ void dispatch_one(WinHost& host, const neo::win::MailEnvelope& request) {
     reply.payload = host.vm != nullptr
                         ? host.vm->handle_observe_memory(request.payload, request.request_id)
                         : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "observe.targets" || command == "observe.list") {
+    reply.payload =
+        host.vm != nullptr ? host.vm->handle_observe_targets() : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "control.key" || command == "key.send" ||
+             command == "control.key_send") {
+    reply.payload = host.vm != nullptr
+                        ? host.vm->handle_key(command, request.payload, frame_index)
+                        : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "control.text_send") {
+    reply.payload = host.vm != nullptr ? host.vm->handle_text_send(request.payload)
+                                       : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "control.text_stop") {
+    reply.payload = host.vm != nullptr ? host.vm->handle_text_stop(request.payload)
+                                       : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "control.text_status") {
+    reply.payload = host.vm != nullptr ? host.vm->handle_text_status(request.payload)
+                                       : "{}";
     reply.status = neo::win::MailStatus::Ok;
   } else if (neo::mailbox::MailboxOpsDispatcher::is_media_topic(command)) {
     reply.payload = host.vm != nullptr
@@ -285,7 +319,7 @@ int main(int argc, char** argv) {
       }
       if (std::string(argv[i]) != "free-run") {
         std::fprintf(stderr,
-                     "win_main: --drive-mode %s is not supported in slice 3 "
+                     "win_main: --drive-mode %s is not supported in slice 4 "
                      "(free-run only)\n",
                      argv[i]);
         return 2;
@@ -294,7 +328,7 @@ int main(int argc, char** argv) {
     }
     if (arg == "--dialog-threshold") {
       std::fprintf(stderr,
-                   "win_main: --dialog-threshold is not supported in slice 3\n");
+                   "win_main: --dialog-threshold is not supported in slice 4\n");
       return 2;
     }
     if (arg == "--home") {
