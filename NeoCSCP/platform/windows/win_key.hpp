@@ -1,6 +1,6 @@
 #pragma once
 
-// Control-plane key + AutoKey text input of the Windows port (TEM-0420 slice 4).
+// Control-plane key + AutoKey text input of the Windows port (TEM-0420 slice 5).
 //
 // `control.key` / `key.send` / `control.key_send`:
 //
@@ -19,6 +19,17 @@
 // re-asserts bridge-held codes whose OSD bit the core AutoKey delivery
 // cleared: the core OSD has no reference count, so the bridge aggregate is
 // the source of truth and the buffer is treated as a clobberable cache.
+//
+// Physical window keys (slice 5):
+//
+// Real Win32 key events of the window (`WM_KEYDOWN`/`WM_KEYUP` and friends)
+// join the same bridge aggregation as a fourth owner domain (`"physical"`),
+// so a key the window holds and a key the mailbox holds are two owners of
+// one guest bit. The native window backend resolves left/right variants
+// before the events reach this controller. Focus loss releases the physical
+// domain only (`release_physical_keys`); the mailbox `release_all` still
+// releases every domain. Real codes with no profile row (browser keys and
+// friends) are ignored and counted, never an error to the window loop.
 //
 // `control.text_send` / `control.text_stop` / `control.text_status`:
 //
@@ -130,6 +141,21 @@ class WinKeyController {
   // Releases every held key through the bridge. Returns keys released.
   std::uint64_t release_all_keys();
 
+  // Physical window-key surface (slice 5). `code` is a resolved Win32
+  // virtual-key code (left/right variants already selected by the native
+  // side); `extended` is accepted and ignored (see win_os_api.hpp).
+  // Must be called on the emulation thread (bridge owners bind there).
+  // Unknown codes are ignored and counted, never an error: real keyboards
+  // carry keys the profile does not model.
+  Status physical_key_down(int code, bool extended, bool repeat);
+  Status physical_key_up(int code, bool extended);
+  // Releases the physical domain only (focus loss). Returns keys released.
+  std::uint64_t release_physical_keys();
+  // Canonical virtual-key names currently held by the physical domain.
+  std::vector<std::string> physical_held_keys() const;
+  std::uint64_t physical_unknown_keys() const { return physical_unknown_keys_; }
+  std::uint64_t physical_stray_ups() const { return physical_stray_ups_; }
+
   // Releases taps whose hold expired (`frame_index >= release_at_frame`).
   // Called at the start of every emulated frame, before the core runs.
   void process_scheduled_releases(std::uint64_t frame_index);
@@ -193,9 +219,13 @@ class WinKeyController {
   std::unique_ptr<WinLegacySink> sink_;
 
   std::uint64_t next_source_id_ = 0x574B000000000001ULL;  // "WK" win-key domain
+  std::uint64_t next_physical_source_id_ =
+      0x5750000000000001ULL;  // "WP" win-physical domain
   std::map<HeldKey, HeldKeyState> held_keys_;
   std::uint64_t handled_key_commands_ = 0;
   std::uint64_t auto_released_keys_ = 0;
+  std::uint64_t physical_unknown_keys_ = 0;
+  std::uint64_t physical_stray_ups_ = 0;
 };
 
 }  // namespace neo::win

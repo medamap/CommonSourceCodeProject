@@ -5,9 +5,10 @@
 // and the same method set as the mac backend (`mac_core_osd.cpp`).  The
 // neutral core-facing logic (key state machine, screen buffer, sound hooks,
 // in-memory printer bitmaps) is the mac logic; the host-facing seams are
-// backed by the Win32 API through `win_os_api.hpp` (console, threads) or by
-// the standard library (file, time).  Display, sound and input backends are
-// the slice 2 minimum (see the method comments and the slice report for the
+// backed by the Win32 API through `win_os_api.hpp` (console, threads,
+// window, WASAPI audio) or by the standard library (file, time).  Display
+// and input backends are the slice 2 minimum, sound hooks drive `WinSound`
+// since slice 5 (see the method comments and the slice report for the
 // exact implemented/stub split); every stub below is marked STUB.
 //
 // This is a neutral translation unit: `_WIN32` stays undefined (like the

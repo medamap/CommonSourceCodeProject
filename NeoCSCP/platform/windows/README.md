@@ -29,10 +29,15 @@ the native Win32 backends, the entry point).
   per `run_frame()`, the live device catalog, the mailbox control surface:
   `media.*` via the shared `MailboxOpsDispatcher`, `control.reset`,
   `observe.memory`, `device.dump`, `observe.targets`, `control.key` /
-  `control.text_*` via `WinKeyController`).
+  `control.text_*` via `WinKeyController`, `observe.sound` /
+  `observe.input` via `WinSound` / the window input latch).
 - `win_key.hpp` / `win_key.cpp` — the key controller: the shared
   `LegacyKeyBridge` aggregation with a per-topic owner table, the Windows
-  key profile, and the existing-AutoKey-FIFO text surface.
+  key profile, the existing-AutoKey-FIFO text surface, and the physical
+  window-key domain (released on focus loss).
+- `win_sound.hpp` / `win_sound.cpp` — the sound layer: core PCM pulled on
+  `OSD::update_sound` into an SPSC ring, rendered by the native WASAPI
+  backend, with producer + consumer metrics for `observe.sound`.
 - `win_autokey_text.hpp` — the AutoKey text validator (from
   `mac_autokey_text.hpp`).
 - `win_vm_device_catalog.hpp` / `win_vm_device_catalog.cpp` — the ported
@@ -42,11 +47,13 @@ the native Win32 backends, the entry point).
 - `win_mailbox.hpp` / `win_mailbox.cpp` — the minimal file-spool
   mailbox (the mac JSONL wire format; `device.catalog` / `device.dump` /
   `media.*` / `control.reset` / `observe.memory` / `observe.targets` /
-  `control.key` / `control.text_*` + `control.quit`).
+  `control.key` / `control.text_*` / `observe.sound` / `observe.input` +
+  `control.quit`).
 - `win_os_api.hpp` — the only seam to the real Win32 API (opaque
   handles, no core headers, no SDK headers).
-- `win_os_console.cpp` / `win_os_thread.cpp` / `win_os_window.cpp` —
-  the native Win32 backends (console, debugger thread, GDI window).
+- `win_os_audio.cpp` / `win_os_console.cpp` / `win_os_thread.cpp` /
+  `win_os_window.cpp` — the native Win32 backends (WASAPI render,
+  console, debugger thread, GDI window with key/mouse/focus relay).
 - `win_main.cpp` — the console entry point. Same shape as the mac
   `--headless`: shared initialization, `--headless` requires
   `--mailbox-dir` and skips the window for the mailbox tick rotation.
@@ -113,17 +120,19 @@ are applied. `/utf-8` because the shared headers carry UTF-8 text
 without a BOM.
 
 Windows-only frontend translation units (step 2, slice 3 adds the catalog,
-slice 4 adds the key controller):
+slice 4 adds the key controller, slice 5 adds the sound layer and the
+WASAPI backend):
 
 - Core-facing units (`win_core_osd.cpp`, `win_vm.cpp`, `win_key.cpp`,
-  `win_vm_device_catalog.cpp`, `win_main.cpp`):
+  `win_sound.cpp`, `win_vm_device_catalog.cpp`, `win_main.cpp`):
   the neutral conditions of the core (`/U_WIN32`, the bridge defines)
   plus the mac frontend environment (the NeoCSCP include paths and the
   device-set header, `/FI`ed like the mac `-include`), and the
   generated config prelude. They reach into the core through
   `win_core_bridge.hpp` and never include `windows.h`.
-- Native units (`win_mailbox.cpp`, `win_os_console.cpp`,
-  `win_os_thread.cpp`, `win_os_window.cpp`): compiled with the
-  compiler `_WIN32` (`/std:c++17 /EHsc /W3 /utf-8`). They include no
+- Native units (`win_mailbox.cpp`, `win_os_audio.cpp`,
+  `win_os_console.cpp`, `win_os_thread.cpp`, `win_os_window.cpp`):
+  compiled with the compiler `_WIN32`
+  (`/std:c++17 /EHsc /W3 /utf-8`). They include no
   core header. `win_os_api.hpp` is the only seam between the two
   worlds, so the neutral core headers and the SDK headers never meet.

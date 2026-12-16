@@ -132,5 +132,6 @@ target_compile_options(neowin_native PRIVATE
 
 # --- the executable: a console main (no .rc, no WinMain) ---
 add_executable(neowin_${NEOWIN_MACHINE})
+# ole32: COM for the WASAPI render backend (win_os_audio.cpp, slice 5).
 target_link_libraries(neowin_${NEOWIN_MACHINE} PRIVATE
-  neowin_core neowin_common neowin_front neowin_native)
+  neowin_core neowin_common neowin_front neowin_native ole32)

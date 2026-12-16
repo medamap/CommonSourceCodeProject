@@ -688,6 +688,142 @@ std::uint64_t WinKeyController::release_all_keys() {
   return released;
 }
 
+// ---------------------------------------------------------------------------
+// Physical window keys (slice 5): the same bridge, the "physical" domain.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr char kPhysicalDomain[] = "physical";
+
+// Reverse lookup of the profile table: the native window backend hands over
+// resolved Win32 virtual-key codes, and the profile is the identity
+// (native == legacy), so the code selects the row directly. Returns null
+// for codes the profile does not model (browser keys and friends).
+const KeyBinding* binding_for_legacy(int legacy) {
+  if (legacy <= 0 || legacy >= 256) return nullptr;
+  for (std::size_t i = 0; i < kBindingCount; ++i) {
+    if (kBindings[i].legacy == legacy) return &kBindings[i];
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+Status WinKeyController::physical_key_down(int code, bool extended,
+                                          bool repeat) {
+  (void)extended;
+  if (bridge_ == nullptr || profile_ == nullptr || sink_ == nullptr) {
+    return Status{Status::Unavailable, "key bridge is not initialized"};
+  }
+  const KeyBinding* binding = binding_for_legacy(code);
+  if (binding == nullptr) {
+    ++physical_unknown_keys_;
+    return Status{};
+  }
+  const HeldKey held_id{kPhysicalDomain, binding->name};
+  const auto existing = held_keys_.find(held_id);
+  std::uint64_t source_id = 0;
+  bool effective_repeat = repeat;
+  if (existing != held_keys_.end()) {
+    source_id = existing->second.source_id;
+    effective_repeat = true;
+    existing->second.release_at_frame = 0;
+  } else {
+    source_id = next_physical_source_id_++;
+  }
+  neo::HostKeyEvent event;
+  event.key.platform = "windows";
+  event.key.code = static_cast<std::uint32_t>(binding->legacy);
+  event.key.scan = 0;
+  event.key.location = binding->location;
+  event.phase = neo::KeyPhase::Down;
+  event.repeat = effective_repeat;
+  event.source_id = source_id;
+  const Status routed = bridge_->submit(*profile_, event, false);
+  if (!routed.ok()) return routed;
+  const Status flushed = drain_bridge();
+  if (!flushed.ok()) return flushed;
+  if (existing == held_keys_.end()) {
+    HeldKeyState state;
+    state.virtual_key = binding->name;
+    state.native_code = static_cast<std::uint32_t>(binding->legacy);
+    state.legacy_vk = binding->legacy;
+    state.source_id = source_id;
+    state.release_at_frame = 0;
+    held_keys_.emplace(held_id, std::move(state));
+  }
+  return Status{};
+}
+
+Status WinKeyController::physical_key_up(int code, bool extended) {
+  (void)extended;
+  if (bridge_ == nullptr || profile_ == nullptr || sink_ == nullptr) {
+    return Status{Status::Unavailable, "key bridge is not initialized"};
+  }
+  const KeyBinding* binding = binding_for_legacy(code);
+  if (binding == nullptr) {
+    ++physical_unknown_keys_;
+    return Status{};
+  }
+  const HeldKey held_id{kPhysicalDomain, binding->name};
+  const auto existing = held_keys_.find(held_id);
+  if (existing == held_keys_.end()) {
+    // A stray Up (the key went down before the window owned the focus).
+    // Real input does this; it is counted, not an error.
+    ++physical_stray_ups_;
+    return Status{};
+  }
+  const std::uint64_t source_id = existing->second.source_id;
+  neo::HostKeyEvent event;
+  event.key.platform = "windows";
+  event.key.code = static_cast<std::uint32_t>(binding->legacy);
+  event.key.scan = 0;
+  event.key.location = binding->location;
+  event.phase = neo::KeyPhase::Up;
+  event.source_id = source_id;
+  const Status routed = bridge_->submit(*profile_, event, false);
+  if (!routed.ok()) return routed;
+  const Status flushed = drain_bridge();
+  if (!flushed.ok()) return flushed;
+  held_keys_.erase(existing);
+  return Status{};
+}
+
+std::uint64_t WinKeyController::release_physical_keys() {
+  if (bridge_ == nullptr || profile_ == nullptr || held_keys_.empty()) {
+    return 0;
+  }
+  std::uint64_t released = 0;
+  for (auto it = held_keys_.begin(); it != held_keys_.end();) {
+    if (it->first.first != kPhysicalDomain) {
+      ++it;
+      continue;
+    }
+    neo::HostKeyEvent event;
+    event.key.platform = "windows";
+    event.key.code = it->second.native_code;
+    event.key.scan = 0;
+    event.phase = neo::KeyPhase::Up;
+    event.source_id = it->second.source_id;
+    (void)bridge_->submit(*profile_, event, false);
+    it = held_keys_.erase(it);
+    ++released;
+  }
+  if (released > 0) (void)drain_bridge();
+  return released;
+}
+
+std::vector<std::string> WinKeyController::physical_held_keys() const {
+  std::vector<std::string> names;
+  for (const auto& entry : held_keys_) {
+    if (entry.first.first == kPhysicalDomain) {
+      names.push_back(entry.second.virtual_key);
+    }
+  }
+  return names;
+}
+
 void WinKeyController::process_scheduled_releases(std::uint64_t frame_index) {
   if (bridge_ == nullptr || profile_ == nullptr || held_keys_.empty()) return;
   std::vector<HeldKey> due;

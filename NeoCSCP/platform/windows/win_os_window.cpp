@@ -1,17 +1,21 @@
-// Native window backend of the Windows port (TEM-0420 slice 2).
+// Native window backend of the Windows port (TEM-0420 slice 5).
 //
 // Opens one Win32 window and presents the guest frame of the OSD into it
 // with GDI (`StretchDIBits`, top-down 32bpp: the 0x00RRGGBB `scrntype_t`
-// under `_RGB888` is the DIB pixel verbatim).  The keyboard of the window
-// is forwarded to the neutral side with the Win32 virtual-key codes the
-// core keys its input with.  This is the slice 2 minimum: no menus, no
-// scaling options, no sound.
+// under `_RGB888` is the DIB pixel verbatim).  The keyboard and the mouse
+// of the window are forwarded to the neutral side: keys with the resolved
+// Win32 virtual-key codes (left/right variants, like the original
+// `src/win32` message handling), mouse motion as relative deltas with an
+// absolute button word.  Focus loss (WM_KILLFOCUS) is relayed so the
+// neutral side can release the physical key holds.  No menus, no scaling
+// options.
 //
 // It includes no core header and is compiled with the compiler `_WIN32`.
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <windowsx.h>
 
 #include <new>
 #include <string>
@@ -31,6 +35,10 @@ struct NativeWindow {
   bool closed = false;
   int width = 0;
   int height = 0;
+  bool mouse_seen = false;
+  int mouse_last_x = 0;
+  int mouse_last_y = 0;
+  unsigned mouse_buttons = 0;
 };
 
 std::wstring widen_title(const char* title, const char* fallback) {
@@ -50,6 +58,54 @@ NativeWindow* from_hwnd(HWND hwnd) {
       GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 }
 
+// Resolves the aggregate modifiers to their left/right variants (real key
+// events carry VK_SHIFT for both shifts; the scan code and the extended bit
+// select the side) and VK_PROCESSKEY through MapVirtualKey, like the
+// original `src/win32/winmain.cpp` handling.  Anything else passes through.
+int resolve_key_code(WPARAM wparam, LPARAM lparam) {
+  const int code = static_cast<int>(wparam) & 0xff;
+  const bool extended = ((lparam >> 24) & 1) != 0;
+  const unsigned scan = (static_cast<unsigned>(lparam) >> 16) & 0xffu;
+  if (code == VK_SHIFT) {
+    const UINT resolved = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
+    if (resolved == VK_LSHIFT || resolved == VK_RSHIFT) {
+      return static_cast<int>(resolved);
+    }
+    return VK_LSHIFT;
+  }
+  if (code == VK_CONTROL) return extended ? VK_RCONTROL : VK_LCONTROL;
+  if (code == VK_MENU) return extended ? VK_RMENU : VK_LMENU;
+  if (code == VK_PROCESSKEY) {
+    const UINT resolved = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
+    if (resolved != 0) return static_cast<int>(resolved) & 0xff;
+  }
+  return code;
+}
+
+void report_mouse_move(NativeWindow* window, int x, int y) {
+  if (!window->mouse_seen) {
+    window->mouse_seen = true;
+    window->mouse_last_x = x;
+    window->mouse_last_y = y;
+    return;
+  }
+  const int dx = x - window->mouse_last_x;
+  const int dy = y - window->mouse_last_y;
+  window->mouse_last_x = x;
+  window->mouse_last_y = y;
+  if ((dx != 0 || dy != 0) && window->callbacks.mouse_move != nullptr) {
+    window->callbacks.mouse_move(window->callbacks.user, dx, dy);
+  }
+}
+
+void report_mouse_buttons(NativeWindow* window, unsigned buttons) {
+  if (window->mouse_buttons == buttons) return;
+  window->mouse_buttons = buttons;
+  if (window->callbacks.mouse_buttons != nullptr) {
+    window->callbacks.mouse_buttons(window->callbacks.user, buttons);
+  }
+}
+
 LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam,
                              LPARAM lparam) {
   NativeWindow* window = from_hwnd(hwnd);
@@ -60,7 +116,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam,
         const bool extended = ((lparam >> 24) & 1) != 0;
         const bool repeat = ((lparam >> 30) & 1) != 0;
         window->callbacks.key_down(window->callbacks.user,
-                                   static_cast<int>(wparam), extended, repeat);
+                                   resolve_key_code(wparam, lparam), extended,
+                                   repeat);
       }
       return 0;
     case WM_KEYUP:
@@ -68,9 +125,49 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam,
       if (window != nullptr && window->callbacks.key_up != nullptr) {
         const bool extended = ((lparam >> 24) & 1) != 0;
         window->callbacks.key_up(window->callbacks.user,
-                                 static_cast<int>(wparam), extended);
+                                 resolve_key_code(wparam, lparam), extended);
       }
       return 0;
+    case WM_KILLFOCUS:
+      if (window != nullptr && window->callbacks.focus_lost != nullptr) {
+        window->callbacks.focus_lost(window->callbacks.user);
+      }
+      return 0;
+    case WM_MOUSEMOVE: {
+      if (window != nullptr) {
+        const int x = GET_X_LPARAM(lparam);
+        const int y = GET_Y_LPARAM(lparam);
+        report_mouse_move(window, x, y);
+      }
+      return 0;
+    }
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP: {
+      if (window != nullptr) {
+        const int x = GET_X_LPARAM(lparam);
+        const int y = GET_Y_LPARAM(lparam);
+        report_mouse_move(window, x, y);
+        unsigned buttons = window->mouse_buttons;
+        const unsigned bit = (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP)
+                                 ? 1u
+                                 : (message == WM_RBUTTONDOWN || message == WM_RBUTTONUP)
+                                       ? 2u
+                                       : 4u;
+        const bool down = (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ||
+                           message == WM_MBUTTONDOWN);
+        if (down) {
+          buttons |= bit;
+        } else {
+          buttons &= ~bit;
+        }
+        report_mouse_buttons(window, buttons);
+      }
+      return 0;
+    }
     case WM_CLOSE:
       if (window != nullptr && !window->closed) {
         window->closed = true;

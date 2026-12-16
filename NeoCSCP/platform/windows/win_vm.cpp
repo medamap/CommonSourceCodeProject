@@ -853,7 +853,13 @@ media::MediaMachineProfile build_media_profile() {
 
 }  // namespace
 
-WinVm::~WinVm() = default;
+WinVm::~WinVm() {
+  // The sound hooks borrow `sound_`: detach them before the members die
+  // (`sound_` itself dies before `emu_` by declaration order).
+  if (osd_ != nullptr) {
+    osd_->set_sound_hooks(nullptr, nullptr, nullptr, nullptr);
+  }
+}
 
 std::unique_ptr<WinVm> WinVm::create(const WinVmOptions& options,
                                      std::string* error) {
@@ -913,6 +919,24 @@ std::unique_ptr<WinVm> WinVm::create(const WinVmOptions& options,
     return nullptr;
   }
   vm->keys_ = std::move(*keys.value);
+  // Slice 5: the sound layer owns the OSD hooks (silence stub ends here).
+  // A missing WASAPI endpoint is not fatal: the producer keeps counting so
+  // the core output stays observable, and the metrics say so honestly.
+  auto sound = WinSound::create(vm->emu_.get());
+  if (!sound.status.ok() || !sound.value.has_value()) {
+    if (error != nullptr) {
+      *error = "sound layer creation failed: " + sound.status.detail;
+    }
+    return nullptr;
+  }
+  vm->sound_ = std::move(*sound.value);
+  vm->osd_->set_sound_hooks(vm->sound_.get(), &WinSound::update_thunk,
+                            &WinSound::mute_thunk, &WinSound::stop_thunk);
+  // Slice 5: the window mouse feeds the OSD buffer the guest MOUSE device
+  // reads. The original defaults to disabled with a menu toggle; the pilot
+  // has no menu, so capture starts enabled (zero motion until the window
+  // reports any, and the buffer is latched per frame).
+  vm->osd_->enable_mouse();
   return vm;
 }
 
@@ -922,6 +946,21 @@ void WinVm::refresh_catalog() {
 
 bool WinVm::run_frame() {
   if (emu_ == nullptr || osd_ == nullptr) return false;
+  // The pending window motion lands in the OSD buffer before the core runs
+  // this frame (one frame of motion per frame; the latch is cleared so a
+  // still host mouse reads as still, never as stale drift).
+  if (int32_t* mouse = osd_->get_mouse_buffer()) {
+    if (osd_->is_mouse_enabled()) {
+      mouse[0] = mouse_dx_;
+      mouse[1] = mouse_dy_;
+    } else {
+      mouse[0] = 0;
+      mouse[1] = 0;
+    }
+    mouse[2] = static_cast<int32_t>(mouse_buttons_);
+  }
+  mouse_dx_ = 0;
+  mouse_dy_ = 0;
   // Tap auto-releases land before the core runs this frame (mac
   // on_frame_begin parity); bridge-held codes the core AutoKey delivery
   // cleared are re-asserted right after the core ran.
@@ -1710,6 +1749,91 @@ std::string WinVm::handle_text_status(const std::string& payload) {
                              : parsed;
   return format_auto_key_reply_json(request_id, queried, false, 0, queried.ok(),
                                     running, pending_events);
+}
+
+std::string WinVm::handle_observe_sound() {
+  if (sound_ == nullptr) {
+    return "{\"protocol_version\":1,\"command\":\"observe.sound\","
+           "\"status\":\"error\",\"error\":{\"code\":\"Unavailable\",\"detail\":"
+           "\"the sound layer is not enabled\"}}";
+  }
+  return format_sound_metrics_json(sound_->metrics());
+}
+
+std::string WinVm::handle_observe_input() {
+  std::ostringstream os;
+  os << "{";
+  os << "\"protocol_version\":1,";
+  os << "\"command\":\"observe.input\",";
+  os << "\"status\":\"ok\",";
+  if (osd_ != nullptr) {
+    const int32_t* mouse = osd_->get_mouse_buffer();
+    os << "\"mouse\":{";
+    os << "\"x\":" << (mouse != nullptr ? mouse[0] : 0) << ",";
+    os << "\"y\":" << (mouse != nullptr ? mouse[1] : 0) << ",";
+    os << "\"buttons\":"
+       << (mouse != nullptr ? static_cast<std::uint32_t>(mouse[2]) : 0) << ",";
+    os << "\"enabled\":" << (osd_->is_mouse_enabled() ? "true" : "false");
+    os << "},";
+  } else {
+    os << "\"mouse\":null,";
+  }
+  os << "\"physical_held\":[";
+  bool first = true;
+  if (keys_ != nullptr) {
+    for (const std::string& name : keys_->physical_held_keys()) {
+      if (!first) os << ",";
+      first = false;
+      os << json_string(name);
+    }
+  }
+  os << "],";
+  os << "\"physical_unknown\":"
+     << (keys_ != nullptr ? keys_->physical_unknown_keys() : 0) << ",";
+  os << "\"physical_stray_ups\":"
+     << (keys_ != nullptr ? keys_->physical_stray_ups() : 0) << ",";
+  os << "\"mailbox_held\":" << (keys_ != nullptr ? keys_->held_key_count() : 0);
+  os << "}";
+  return os.str();
+}
+
+void WinVm::physical_key_down(int code, bool extended, bool repeat) {
+  if (keys_ != nullptr) (void)keys_->physical_key_down(code, extended, repeat);
+}
+
+void WinVm::physical_key_up(int code, bool extended) {
+  if (keys_ != nullptr) (void)keys_->physical_key_up(code, extended);
+}
+
+std::uint64_t WinVm::release_physical_keys() {
+  if (keys_ == nullptr) return 0;
+  return keys_->release_physical_keys();
+}
+
+void WinVm::add_mouse_motion(std::int32_t dx, std::int32_t dy) {
+  // Clamp the per-frame accumulation to half the guest window (the mac
+  // rule), so one wild frame cannot wedge the latch off-scale.
+  std::int32_t limit = 0;
+  if (osd_ != nullptr) {
+    const int width = osd_->get_vm_window_width();
+    const int height = osd_->get_vm_window_height();
+    limit = std::max(width, height) / 2;
+  }
+  mouse_dx_ += dx;
+  mouse_dy_ += dy;
+  if (limit > 0) {
+    mouse_dx_ = std::max(-limit, std::min(limit, mouse_dx_));
+    mouse_dy_ = std::max(-limit, std::min(limit, mouse_dy_));
+  }
+}
+
+void WinVm::set_mouse_buttons(std::uint32_t buttons) {
+  mouse_buttons_ = buttons;
+}
+
+std::string WinVm::sound_status_line() const {
+  if (sound_ == nullptr) return "sound unavailable (no sound layer)";
+  return sound_->status_line();
 }
 
 namespace {

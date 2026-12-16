@@ -62,11 +62,13 @@ WIN_NEUTRAL_SOURCES = (
     "NeoCSCP/platform/windows/win_core_osd.cpp",
     "NeoCSCP/platform/windows/win_vm.cpp",
     "NeoCSCP/platform/windows/win_key.cpp",
+    "NeoCSCP/platform/windows/win_sound.cpp",
     "NeoCSCP/platform/windows/win_vm_device_catalog.cpp",
     "NeoCSCP/platform/windows/win_main.cpp",
 )
 WIN_NATIVE_SOURCES = (
     "NeoCSCP/platform/windows/win_mailbox.cpp",
+    "NeoCSCP/platform/windows/win_os_audio.cpp",
     "NeoCSCP/platform/windows/win_os_console.cpp",
     "NeoCSCP/platform/windows/win_os_thread.cpp",
     "NeoCSCP/platform/windows/win_os_window.cpp",

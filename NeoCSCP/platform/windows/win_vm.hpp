@@ -1,6 +1,6 @@
 #pragma once
 
-// VM owner of the Windows port (TEM-0420 slice 4).
+// VM owner of the Windows port (TEM-0420 slice 5).
 //
 // Creates the neutral core (`EMU`) the way the mac port does
 // (`MacX1Vm::create`): the machine home is published through `cpp_homedir`,
@@ -22,9 +22,17 @@
 // serialized-state raw fallback for `dev:<id>.state`),
 // `handle_device_dump` (shared declaration-driven decoder),
 // `handle_observe_targets` (raw `.state` inventory + semantic summary),
-// `handle_key` (shared-bridge key delivery via `WinKeyController`), and
+// `handle_key` (shared-bridge key delivery via `WinKeyController`),
 // `handle_text_send`/`handle_text_stop`/`handle_text_status` (existing
-// AutoKey FIFO). All reply payloads use the mac wire format.
+// AutoKey FIFO), `handle_observe_sound` (sound-layer metrics, producer +
+// native WASAPI consumer), and `handle_observe_input` (mouse buffer +
+// physical key holds). All reply payloads use the mac wire format.
+//
+// Slice 5 also owns the window input: physical keys join the same bridge
+// as the mailbox (the `"physical"` owner domain, released on focus loss),
+// and window mouse motion is latched per frame into the OSD mouse buffer
+// the guest `MOUSE` device reads. The sound hooks of the OSD drive
+// `WinSound` (WASAPI render plus observable metrics).
 //
 // This header includes no core header; the definitions are a neutral
 // translation unit (through `win_core_bridge.hpp`).
@@ -36,6 +44,7 @@
 #include "neo/mailbox_ops.hpp"
 #include "neo/media.hpp"
 #include "win_key.hpp"
+#include "win_sound.hpp"
 #include "win_vm_device_catalog.hpp"
 
 class EMU;
@@ -81,6 +90,21 @@ class WinVm {
   std::string handle_text_send(const std::string& payload);
   std::string handle_text_stop(const std::string& payload);
   std::string handle_text_status(const std::string& payload);
+  std::string handle_observe_sound();
+  std::string handle_observe_input();
+
+  // Window input (slice 5, called on the emulation thread from the window
+  // callbacks of `win_main.cpp`).
+  void physical_key_down(int code, bool extended, bool repeat);
+  void physical_key_up(int code, bool extended);
+  // Releases the physical key domain only (focus loss). Returns released.
+  std::uint64_t release_physical_keys();
+  // Accumulates relative window motion for the next frame latch.
+  void add_mouse_motion(std::int32_t dx, std::int32_t dy);
+  // Absolute button word (bit0 = left, bit1 = right, bit2 = middle).
+  void set_mouse_buttons(std::uint32_t buttons);
+
+  std::string sound_status_line() const;
 
   EMU* emu() const { return emu_.get(); }
   OSD* osd() const { return osd_; }
@@ -120,6 +144,14 @@ class WinVm {
   std::unique_ptr<mailbox::IMediaOpsPort> media_ops_port_;
   std::unique_ptr<mailbox::MailboxOpsDispatcher> media_dispatcher_;
   std::unique_ptr<WinKeyController> keys_;
+  // Declared after `emu_`, so the sound layer (which borrows it) dies first.
+  std::unique_ptr<WinSound> sound_;
+  // Pending window mouse motion, latched into the OSD buffer at the next
+  // frame boundary (per-frame relative deltas; the guest re-reading the
+  // buffer within one frame sees one frame of motion, never stale drift).
+  std::int32_t mouse_dx_ = 0;
+  std::int32_t mouse_dy_ = 0;
+  std::uint32_t mouse_buttons_ = 0;
   std::uint64_t state_temp_counter_ = 0;
 };
 

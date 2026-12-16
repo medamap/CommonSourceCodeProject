@@ -1,4 +1,4 @@
-// The entry point of the Windows port (TEM-0420 slice 4).
+// The entry point of the Windows port (TEM-0420 slice 5).
 //
 // The same shape as the mac `--headless` (`mac_main.mm`): initialization is
 // shared, and `--headless` (which requires `--mailbox-dir`) only skips
@@ -6,7 +6,7 @@
 // alone still opens the window.  A real-time launch paces itself (1ms
 // granularity); the default is full-speed free-run, like the mac mailbox.
 //
-// Supported commands on the mailbox in slice 4: `device.catalog` (plus the
+// Supported commands on the mailbox in slice 5: `device.catalog` (plus the
 // `catalog.devices` / `catalog.list` aliases), `device.dump` (plus
 // `catalog.dump` / `catalog.decode`), `media.insert` (the shared
 // `MailboxOpsDispatcher` media family: `media.mount` / `media.open` /
@@ -14,14 +14,21 @@
 // `control.reset` (plus `vm.reset`), `observe.memory` (plus `memory.read`),
 // `observe.targets` (plus `observe.list`), `control.key` (plus `key.send` /
 // `control.key_send`), `control.text_send` / `control.text_stop` /
-// `control.text_status`, and `control.quit` (a Windows addition; the mac
-// control plane has no quit command and the process is killed externally
-// there).  Underscore spellings (`media_insert`, `control_reset`,
-// `observe_memory`, `device_catalog`, `device_dump`, `control_key`,
-// `key_send`, `control_key_send`, `control_text_send`, `control_text_stop`,
-// `control_text_status`, `observe_targets`, `observe_list`) are accepted and
-// normalized to the dotted form.  Anything else gets an `InvalidArgument`
-// reply.
+// `control.text_status`, `observe.sound` (plus `sound.stats`),
+// `observe.input` (plus `input.state`), and `control.quit` (a Windows
+// addition; the mac control plane has no quit command and the process is
+// killed externally there).  Underscore spellings (`media_insert`,
+// `control_reset`, `observe_memory`, `device_catalog`, `device_dump`,
+// `control_key`, `key_send`, `control_key_send`, `control_text_send`,
+// `control_text_stop`, `control_text_status`, `observe_targets`,
+// `observe_list`, `observe_sound`, `sound_stats`, `observe_input`,
+// `input_state`) are accepted and normalized to the dotted form.  Anything
+// else gets an `InvalidArgument` reply.
+//
+// Window input (slice 5): real key events join the same `WinKeyController`
+// bridge as the mailbox (the `"physical"` owner domain); focus loss
+// releases the physical holds; mouse motion is latched per frame into the
+// OSD buffer the guest reads.
 //
 // The entry stays a console `main` (see the slice report for why): the
 // headless SSH path needs stdio, and the windowed path opens its window
@@ -136,6 +143,14 @@ void dispatch_one(WinHost& host, const neo::win::MailEnvelope& request) {
     reply.payload =
         host.vm != nullptr ? host.vm->handle_observe_targets() : "{}";
     reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "observe.sound" || command == "sound.stats") {
+    reply.payload =
+        host.vm != nullptr ? host.vm->handle_observe_sound() : "{}";
+    reply.status = neo::win::MailStatus::Ok;
+  } else if (command == "observe.input" || command == "input.state") {
+    reply.payload =
+        host.vm != nullptr ? host.vm->handle_observe_input() : "{}";
+    reply.status = neo::win::MailStatus::Ok;
   } else if (command == "control.key" || command == "key.send" ||
              command == "control.key_send") {
     reply.payload = host.vm != nullptr
@@ -194,14 +209,38 @@ bool poll_mailbox(WinHost& host) {
 
 void on_key_down(void* user, int code, bool extended, bool repeat) {
   WinHost* host = static_cast<WinHost*>(user);
-  if (host == nullptr || host->vm == nullptr || host->vm->osd() == nullptr) return;
-  host->vm->osd()->key_down(code, extended, repeat);
+  if (host == nullptr || host->vm == nullptr) return;
+  host->vm->physical_key_down(code, extended, repeat);
 }
 
 void on_key_up(void* user, int code, bool extended) {
   WinHost* host = static_cast<WinHost*>(user);
-  if (host == nullptr || host->vm == nullptr || host->vm->osd() == nullptr) return;
-  host->vm->osd()->key_up(code, extended);
+  if (host == nullptr || host->vm == nullptr) return;
+  host->vm->physical_key_up(code, extended);
+}
+
+void on_focus_lost(void* user) {
+  WinHost* host = static_cast<WinHost*>(user);
+  if (host == nullptr || host->vm == nullptr) return;
+  if (host->vm->osd() != nullptr) host->vm->osd()->key_lost_focus();
+  const std::uint64_t released = host->vm->release_physical_keys();
+  if (released > 0) {
+    std::printf("win_main: focus lost, released %llu physical holds\n",
+                static_cast<unsigned long long>(released));
+    std::fflush(stdout);
+  }
+}
+
+void on_mouse_move(void* user, int dx, int dy) {
+  WinHost* host = static_cast<WinHost*>(user);
+  if (host == nullptr || host->vm == nullptr) return;
+  host->vm->add_mouse_motion(dx, dy);
+}
+
+void on_mouse_buttons(void* user, unsigned buttons) {
+  WinHost* host = static_cast<WinHost*>(user);
+  if (host == nullptr || host->vm == nullptr) return;
+  host->vm->set_mouse_buttons(buttons);
 }
 
 void on_closed(void* user) {
@@ -245,6 +284,9 @@ int run_windowed(WinHost& host, const WinOptions& options) {
   callbacks.user = &host;
   callbacks.key_down = on_key_down;
   callbacks.key_up = on_key_up;
+  callbacks.focus_lost = on_focus_lost;
+  callbacks.mouse_move = on_mouse_move;
+  callbacks.mouse_buttons = on_mouse_buttons;
   callbacks.closed = on_closed;
   neo::win::WinWindow* window =
       neo::win::window_open(static_cast<int>(width), static_cast<int>(height),
@@ -324,7 +366,7 @@ int main(int argc, char** argv) {
       }
       if (std::string(argv[i]) != "free-run") {
         std::fprintf(stderr,
-                     "win_main: --drive-mode %s is not supported in slice 4 "
+                     "win_main: --drive-mode %s is not supported in slice 5 "
                      "(free-run only)\n",
                      argv[i]);
         return 2;
@@ -333,7 +375,7 @@ int main(int argc, char** argv) {
     }
     if (arg == "--dialog-threshold") {
       std::fprintf(stderr,
-                   "win_main: --dialog-threshold is not supported in slice 4\n");
+                   "win_main: --dialog-threshold is not supported in slice 5\n");
       return 2;
     }
     if (arg == "--home") {
@@ -374,6 +416,7 @@ int main(int argc, char** argv) {
   }
   std::printf("win_main: machine=%s home=%s\n", CONFIG_NAME,
               options.home.empty() ? "." : options.home.c_str());
+  std::printf("win_main: %s\n", vm->sound_status_line().c_str());
   std::fflush(stdout);
 
   WinHost host;
