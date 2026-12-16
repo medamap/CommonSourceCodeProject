@@ -132,22 +132,34 @@ bool extract_json_bool(const std::string& json, const std::string& key,
 }  // namespace
 
 const char* mail_status_name(MailStatus code) {
+  // TEM-0420 slice6: the wire names are the mac `status_code_name` names
+  // verbatim (lowercase snake_case), as win_mailbox.hpp always documented.
+  // The pre-slice6 CamelCase spellings ("Ok", "InvalidArgument") broke the
+  // TEM-0419 suite's envelope check (`env.status == "ok"` in F2 "send").
   switch (code) {
-    case MailStatus::Ok: return "Ok";
-    case MailStatus::InvalidArgument: return "InvalidArgument";
-    case MailStatus::Unsupported: return "Unsupported";
-    case MailStatus::StaleGeneration: return "StaleGeneration";
-    case MailStatus::Unavailable: return "Unavailable";
+    case MailStatus::Ok: return "ok";
+    case MailStatus::InvalidArgument: return "invalid_argument";
+    case MailStatus::Unsupported: return "unsupported";
+    case MailStatus::StaleGeneration: return "stale_generation";
+    case MailStatus::Unavailable: return "unavailable";
   }
-  return "Unknown";
+  return "unavailable";
 }
 
 MailStatus mail_status_from_name(const std::string& name) {
-  if (name == "Ok") return MailStatus::Ok;
-  if (name == "InvalidArgument") return MailStatus::InvalidArgument;
-  if (name == "Unsupported") return MailStatus::Unsupported;
-  if (name == "StaleGeneration") return MailStatus::StaleGeneration;
-  if (name == "Unavailable") return MailStatus::Unavailable;
+  if (name == "ok" || name == "Ok") return MailStatus::Ok;
+  if (name == "invalid_argument" || name == "InvalidArgument") {
+    return MailStatus::InvalidArgument;
+  }
+  if (name == "unsupported" || name == "Unsupported") {
+    return MailStatus::Unsupported;
+  }
+  if (name == "stale_generation" || name == "StaleGeneration") {
+    return MailStatus::StaleGeneration;
+  }
+  if (name == "unavailable" || name == "Unavailable") {
+    return MailStatus::Unavailable;
+  }
   return MailStatus::Unavailable;
 }
 
