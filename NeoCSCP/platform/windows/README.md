@@ -1,7 +1,7 @@
 # NeoCSCP Windows port (NeoWindows)
 
 Build entry of the Windows port. For one machine target, it builds the
-console executable `neowin-<machine>` with MSVC from the command line:
+console executable `neowin_<machine>` with MSVC from the command line:
 the portable CSCP core, the platform-independent part of NeoCSCP, and
 the Windows-only frontend (the OSD backend, the VM owner, the mailbox,
 the native Win32 backends, the entry point).
@@ -11,7 +11,7 @@ the native Win32 backends, the entry point).
 - `CMakeLists.txt` — the build entry. Runs `win_plan.py` at configure
   time and maps the derived plan onto four MSVC OBJECT libraries
   (`neowin_core`, `neowin_common`, `neowin_front`, `neowin_native`),
-  linked into `neowin-<machine>`. No source list is written here.
+  linked into `neowin_<machine>`. No source list is written here.
 - `win_plan.py` — derives the plan of a machine with the same
   `tools/neocscp/machine_plan.py` derivation the mac build uses
   (`vc++2017/{machine}.vcxproj` + `src/vm/{machine}` + the pass 1
@@ -57,10 +57,10 @@ NeoCSCP\platform\windows> build.cmd [machine]
 Default machine: `x1turbo`. The full log (configure + compile + link)
 goes to `build/build-<machine>-<stamp>.log` in UTF-8 (one log per
 build; `build-<machine>.log` is a copy of the latest). The executable
-lands at `build/Release/neowin-<machine>.exe`.
+lands at `build/Release/neowin_<machine>.exe`.
 
 ```
-build\Release\neowin-x1turbo.exe --headless --mailbox-dir <dir>
+build\Release\neowin_x1turbo.exe --headless --mailbox-dir <dir>
 ```
 
 ## Flag correspondence with the mac build
