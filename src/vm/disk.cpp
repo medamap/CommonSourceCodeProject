@@ -17,7 +17,7 @@
 #endif
 
 // Medamap
-#if !defined(_MSC_VER)
+#if !defined(_MSC_VER) || !defined(_WIN32)
 #include <algorithm>
 #include <cstdint>
 
@@ -1570,7 +1570,7 @@ void DISK::trim_buffer()
 	
 	memset(buffer, 0, sizeof(buffer));
 // Medamap
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN32)
 	memcpy(buffer, tmp_buffer, min(sizeof(buffer), file_size.d));
 #else
 	memcpy(buffer, tmp_buffer, std::min(sizeof(buffer), static_cast<size_t>(file_size.d)));

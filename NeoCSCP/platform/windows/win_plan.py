@@ -53,10 +53,11 @@ WIN_COMMON_SOURCES = tuple(
 # until step 2 fills it.
 WIN_PLATFORM_SOURCES: tuple = ()
 
-# The mac build forces _ftprintf=fprintf for its TCHAR-less core; the
-# Windows neutral core reaches the same mapping through src/common.h
-# itself (#ifndef SUPPORT_TCHAR_TYPE), so no extra define is needed.
-WIN_CORE_DEFINES: tuple = ()
+# Same override as the mac build (MAC_CORE_DEFINES): the neutral core
+# reaches `_ftprintf -> printf` through src/common.h itself, but that
+# mapping is wrong for the FILE* calls (src/fileio.cpp), so the command
+# line wins with fprintf, exactly like mac.
+WIN_CORE_DEFINES = ("-D_ftprintf=fprintf",)
 
 # Same set as the mac build (MAC_CORE_UNDEFINES).  _WIN32 stays
 # undefined for the core on purpose: the native src/emu.h branch would

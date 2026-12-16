@@ -61,6 +61,16 @@
 #pragma warning(disable : 4996)
 #endif
 
+// Parsed before anything else in every core translation unit: MSVC's own
+// intrin0.inl.h declares __builtin_assume_aligned (used by <atomic>),
+// which the compatibility macro of src/common.h would otherwise mangle
+// when the STL headers are parsed later (error C2062).  The pragma-once
+// guard of intrin0.inl.h makes the later inclusions no-ops.
+#include <intrin.h>
+// The neutral branch of src/common.cpp uses POSIX getcwd; MSVC declares
+// the POSIX alias in <direct.h>.
+#include <direct.h>
+
 #include "common.h"
 #include "../../../../include/neo/legacy_vk.hpp"
 

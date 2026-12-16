@@ -234,7 +234,7 @@ void show_break_reason(OSD *osd, DEVICE *cpu, DEVICE *target, bool hide_bp)
 	}
 }
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && defined(_WIN32)
 unsigned __stdcall debugger_thread(void *lpx)
 #else
 void* debugger_thread(void *lpx)
@@ -1595,7 +1595,7 @@ RESTART_GO:
 	p->osd->close_console();
 	
 	p->running = false;
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && defined(_WIN32)
 	_endthreadex(0);
 	return 0;
 #else
@@ -1628,7 +1628,7 @@ void EMU::open_debugger(int cpu_index)
 			debugger_thread_param.vm = vm;
 			debugger_thread_param.cpu_index = cpu_index;
 			debugger_thread_param.request_terminate = false;
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && defined(_WIN32)
 			if((hDebuggerThread = (HANDLE)_beginthreadex(NULL, 0, debugger_thread, &debugger_thread_param, 0, NULL)) != (HANDLE)0) {
 #elif __ANDROID__ // Medamap
             pthread_t debugger_thread_id;
@@ -1650,7 +1650,7 @@ void EMU::close_debugger()
 		if(debugger_thread_param.running) {
 			debugger_thread_param.request_terminate = true;
 		}
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && defined(_WIN32)
 		WaitForSingleObject(hDebuggerThread, INFINITE);
 		CloseHandle(hDebuggerThread);
 #else

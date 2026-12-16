@@ -50,6 +50,7 @@ Core translation units (mac `core_flags` -> MSVC):
 | `-Wno-register`        | (none)                      | MSVC accepts `register` silently |
 | `-fno-operator-names`  | (none)                      | MSVC has no alternative-token keywords |
 | `-D...` (plan)         | `/D...` (same plan)         | `_X1TURBO`, `_MB8877_COMPAT`, `NEO_WIN_GENERATED_CONFIG` |
+| `-D_ftprintf=fprintf`  | `/D_ftprintf=fprintf`        | same override as mac (the header maps to `printf`, wrong for `FILE*`) |
 | `-U...` (plan)         | `/U...` (same plan)         | `_WIN32` stays undefined, like mac |
 | `-I<gen-config-dir>`   | `/I<gen-config-dir>`        | same generated config |
 | `-Isrc`                | `/Isrc`                     | — |
@@ -60,9 +61,7 @@ Core translation units (mac `core_flags` -> MSVC):
 | `-Wall -Wextra -Werror`| `/W3`, no `/WX`             | survey: warnings must not fail the build |
 | (none)                 | (no `/utf-8`)               | the core carries CP932 files |
 
-Dropped from the mac set: `-D_ftprintf=fprintf` (the neutral core
-reaches `_ftprintf -> printf` through `src/common.h` itself) and the
-clang-only warning flags. The prelude carries the same warning
+Dropped from the mac set: the clang-only warning flags. The prelude carries the same warning
 disables (4244/4309/4819/4996) the native `src/common.h` MSVC block
 uses, so the log shows errors, not deprecation noise.
 
