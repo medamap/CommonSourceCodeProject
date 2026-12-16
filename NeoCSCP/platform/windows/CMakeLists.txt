@@ -159,6 +159,11 @@ if(NEOWIN_GRPC)
   target_compile_definitions(neowin_native PRIVATE NEOWIN_HAS_GRPC=1)
   target_include_directories(neowin_native PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}")
+  # The server TU (in neowin_native) includes <grpcpp/grpcpp.h>: give the
+  # OBJECT library the proto target's usage requirements (the exe-level
+  # link is too late for compilation).  PRIVATE keeps the final link
+  # list unchanged (the exe still links neowin_grpc_proto directly).
+  target_link_libraries(neowin_native PRIVATE neowin_grpc_proto)
   # The server TU includes the generated headers: order it after protoc.
   add_dependencies(neowin_native neowin_grpc_proto)
 endif()
