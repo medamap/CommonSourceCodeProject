@@ -52,6 +52,43 @@ std::string json_string(const std::string& value) {
   return "\"" + json_escape(value) + "\"";
 }
 
+// Linear resample of `produced` core-rate stereo frames to the device rate.
+// `pos` is the persistent fractional position in core-frame units, carried
+// across chunks; the last core frame is clamped for the final tap (at most
+// one output frame per chunk reads it: inaudible at 6k-frame chunks).
+// Returns the number of device-rate frames written to `out` (at most the
+// caller-sized capacity, which the caller keeps generous).
+std::uint32_t resample_linear(const std::int16_t* in, int produced,
+                              std::uint32_t core_rate, std::uint32_t dev_rate,
+                              double* pos, std::int16_t* out,
+                              std::uint32_t out_cap_frames) {
+  if (core_rate == dev_rate) {
+    const std::uint32_t n =
+        std::min(static_cast<std::uint32_t>(produced), out_cap_frames);
+    std::memcpy(out, in,
+                static_cast<std::size_t>(n) * 2u * sizeof(std::int16_t));
+    return n;
+  }
+  const double step = static_cast<double>(core_rate) / dev_rate;
+  double p = *pos;
+  std::uint32_t n = 0;
+  while (p < produced && n < out_cap_frames) {
+    const int i = static_cast<int>(p);
+    const double f = p - i;
+    const int j = i + 1 < produced ? i + 1 : produced - 1;
+    for (int ch = 0; ch < 2; ++ch) {
+      const double a = in[static_cast<std::size_t>(i) * 2u + ch];
+      const double b = in[static_cast<std::size_t>(j) * 2u + ch];
+      out[static_cast<std::size_t>(n) * 2u + ch] =
+          static_cast<std::int16_t>(a + (b - a) * f);
+    }
+    ++n;
+    p += step;
+  }
+  *pos = p - produced;
+  return n;
+}
+
 }  // namespace
 
 std::string format_sound_metrics_json(const WinSoundMetrics& m) {
@@ -77,6 +114,7 @@ std::string format_sound_metrics_json(const WinSoundMetrics& m) {
   os << "\"audio_epoch\":" << m.audio_epoch << ",";
   os << "\"sample_rate\":" << m.sample_rate << ",";
   os << "\"chunk_frames\":" << m.chunk_frames << ",";
+  os << "\"device_rate\":" << m.device_rate << ",";
   os << "\"muted\":" << (m.muted ? "true" : "false") << ",";
   os << "\"device_present\":" << (m.device_present ? "true" : "false") << ",";
   os << "\"wasapi\":" << json_string(m.wasapi_detail);
@@ -116,19 +154,28 @@ Result<std::unique_ptr<WinSound>> WinSound::create(EMU* emu) {
     sound->open_error_ = "the core reports no sound format";
     return {Status{}, std::move(sound)};
   }
-  sound->capacity_frames_ = next_power_of_two(
-      std::max(2u * sound->chunk_frames_, 2u));
+  // Fixed for life (the render thread may pull as soon as the device opens,
+  // so the ring must exist before `audio_open` and never move): room for
+  // four core chunks, which also covers device rates far above the core.
+  sound->capacity_frames_ = next_power_of_two(4u * sound->chunk_frames_);
   sound->ring_.assign(static_cast<std::size_t>(sound->capacity_frames_) * 2u,
                       0);
+  // One resampled chunk: four core chunks of headroom covers device rates
+  // up to 4x the core rate (250 kHz at 62500 Hz).
+  sound->resample_tmp_.assign(
+      static_cast<std::size_t>(4u * sound->chunk_frames_) * 2u, 0);
   WinAudioSink sink;
   sink.user = sound.get();
   sink.pull = &WinSound::pull_thunk;
+  WinAudioFormat actual;
   char err[256] = {};
-  sound->device_ = audio_open(static_cast<int>(sound->sample_rate_), &sink,
-                              err, sizeof(err));
+  sound->device_ = audio_open(&sink, &actual, err, sizeof(err));
   if (sound->device_ == nullptr) {
     sound->open_error_ = err[0] != '\0' ? err : "audio_open failed";
   } else {
+    sound->device_rate_ = actual.sample_rate > 0
+                              ? static_cast<std::uint32_t>(actual.sample_rate)
+                              : sound->sample_rate_;
     ++sound->audio_epoch_;
   }
   return {Status{}, std::move(sound)};
@@ -136,12 +183,44 @@ Result<std::unique_ptr<WinSound>> WinSound::create(EMU* emu) {
 
 void WinSound::update_sound(int* extra_frames) {
   if (extra_frames != nullptr) *extra_frames = 0;
-  if (emu_ == nullptr || chunk_frames_ == 0 || ring_.empty()) return;
+  if (emu_ == nullptr || chunk_frames_ == 0) return;
   VM_TEMPLATE* vm = emu_->get_vm();
   OSD* osd = emu_->get_osd();
   if (vm == nullptr || osd == nullptr) return;
   if (stopped_by_user_) return;
 
+  // Observe mode (no WASAPI device): every chunk is still pulled from the
+  // core and counted, but not buffered. Silence can never wedge the
+  // producer here, so the core output stays observable without a sink.
+  if (device_ == nullptr || ring_.empty() || device_rate_ == 0) {
+    int extra = 0;
+    uint16_t* raw = vm->create_sound(&extra);
+    if (extra_frames != nullptr) *extra_frames = extra;
+    extra_frames_ += static_cast<std::uint64_t>(extra < 0 ? 0 : extra);
+    if (raw == nullptr) return;
+    const int osd_samples = osd->get_sound_samples();
+    int produced = static_cast<int>(chunk_frames_);
+    if (osd_samples > 0 && osd_samples < produced) produced = osd_samples;
+    if (produced <= 0) return;
+    const std::int16_t* pcm = reinterpret_cast<const std::int16_t*>(raw);
+    std::uint64_t non_zero = 0;
+    for (int f = 0; f < produced; ++f) {
+      if (pcm[static_cast<std::size_t>(f) * 2u] != 0 ||
+          pcm[static_cast<std::size_t>(f) * 2u + 1u] != 0) {
+        ++non_zero;
+      }
+    }
+    ++updates_;
+    non_zero_frames_ += non_zero;
+    return;
+  }
+
+  // Worst-case resampled chunk (rounded up): the ring must take it whole.
+  const std::uint64_t worst_frames =
+      (static_cast<std::uint64_t>(chunk_frames_) * device_rate_ +
+       sample_rate_ - 1u) /
+          sample_rate_ +
+      2u;
   const std::uint64_t write_pos =
       write_samples_.load(std::memory_order_relaxed);
   const std::uint64_t read_pos =
@@ -149,10 +228,8 @@ void WinSound::update_sound(int* extra_frames) {
   const std::uint64_t pending_samples = write_pos - read_pos;
   const std::uint64_t free_samples =
       ring_.size() > pending_samples ? ring_.size() - pending_samples : 0;
-  const std::uint64_t chunk_samples =
-      static_cast<std::uint64_t>(chunk_frames_) * 2u;
 
-  if (free_samples < chunk_samples) {
+  if (free_samples < worst_frames * 2u) {
     // The device did not consume enough. Skipping the chunk keeps the audio
     // that is already queued and lets the emulator advance instead of
     // overwriting pending PCM (the mac/Android backpressure rule).
@@ -180,18 +257,24 @@ void WinSound::update_sound(int* extra_frames) {
     }
   }
 
-  const std::size_t samples = static_cast<std::size_t>(produced) * 2u;
+  const std::uint32_t out_cap =
+      static_cast<std::uint32_t>(resample_tmp_.size() / 2u);
+  const std::uint32_t out_frames = resample_linear(
+      pcm, produced, sample_rate_, device_rate_, &resample_pos_,
+      resample_tmp_.data(), out_cap);
+  const std::size_t samples = static_cast<std::size_t>(out_frames) * 2u;
   const std::size_t offset =
       static_cast<std::size_t>(write_pos % ring_.size());
   const std::size_t first = std::min(samples, ring_.size() - offset);
-  std::memcpy(ring_.data() + offset, pcm, first * sizeof(std::int16_t));
+  std::memcpy(ring_.data() + offset, resample_tmp_.data(),
+              first * sizeof(std::int16_t));
   if (first < samples) {
-    std::memcpy(ring_.data(), pcm + first,
+    std::memcpy(ring_.data(), resample_tmp_.data() + first,
                 (samples - first) * sizeof(std::int16_t));
   }
   write_samples_.store(write_pos + samples, std::memory_order_release);
   ++updates_;
-  frames_written_ += static_cast<std::uint64_t>(produced);
+  frames_written_ += static_cast<std::uint64_t>(out_frames);
   non_zero_frames_ += non_zero;
   // No prebuffer gate: the WASAPI stream starts at open and the pull fills
   // silence until PCM arrives, so the first chunk is already audible.
@@ -217,13 +300,16 @@ Status WinSound::start_sound() {
   WinAudioSink sink;
   sink.user = this;
   sink.pull = &WinSound::pull_thunk;
+  WinAudioFormat actual;
   char err[256] = {};
-  device_ = audio_open(static_cast<int>(sample_rate_), &sink, err,
-                       sizeof(err));
+  device_ = audio_open(&sink, &actual, err, sizeof(err));
   if (device_ == nullptr) {
     open_error_ = err[0] != '\0' ? err : "audio_open failed";
     return Status{Status::Unavailable, open_error_};
   }
+  device_rate_ = actual.sample_rate > 0
+                     ? static_cast<std::uint32_t>(actual.sample_rate)
+                     : sample_rate_;
   open_error_.clear();
   ++audio_epoch_;
   return Status{};
@@ -287,6 +373,7 @@ WinSoundMetrics WinSound::metrics() const {
   m.audio_epoch = audio_epoch_;
   m.sample_rate = sample_rate_;
   m.chunk_frames = chunk_frames_;
+  m.device_rate = device_rate_;
   m.muted = muted_.load(std::memory_order_relaxed);
   const std::uint64_t write_pos =
       write_samples_.load(std::memory_order_acquire);
@@ -326,8 +413,12 @@ WinSoundMetrics WinSound::metrics() const {
 std::string WinSound::status_line() const {
   const WinSoundMetrics m = metrics();
   std::ostringstream os;
-  os << "sound " << m.sample_rate << "Hz chunk=" << m.chunk_frames
-     << " ring=" << m.capacity_frames << " wasapi=" << m.wasapi_detail;
+  os << "sound " << m.sample_rate << "Hz";
+  if (m.device_rate != 0 && m.device_rate != m.sample_rate) {
+    os << "->" << m.device_rate << "Hz";
+  }
+  os << " chunk=" << m.chunk_frames << " ring=" << m.capacity_frames
+     << " wasapi=" << m.wasapi_detail;
   return os.str();
 }
 

@@ -2,8 +2,9 @@
 
 // Sound layer of the Windows port (TEM-0420 slice 5).
 //
-// Pulls the S16LE stereo PCM of the core (`VM_TEMPLATE::create_sound`,
-// like the mac `MacX1SoundSource`) on every `OSD::update_sound` hook and
+// Pulls the S16 stereo PCM of the core (`VM_TEMPLATE::create_sound`, like
+// the mac `MacX1SoundSource`) on every `OSD::update_sound` hook, resamples
+// it from the core rate (62500 Hz on the X1) to the WASAPI mix rate, and
 // pushes it into a single-producer/single-consumer ring, the port of the
 // mac `MacSound` buffering model:
 //
@@ -18,9 +19,10 @@
 //   short are silence; the native backend counts them as underruns.
 // * Volume is fixed at 0 dB (the pilot has no mixer UI). Mute latches until
 //   a shell exists to clear it; nothing in the pilot mutes.
-// * The WASAPI device is best-effort: when the endpoint cannot be opened
-//   the producer keeps counting (so the core output stays observable) and
-//   the failure is reported honestly in the metrics, never hidden.
+// * The WASAPI device is best-effort: with no endpoint the layer runs in
+//   observe mode (every chunk is still pulled from the core and counted,
+//   but not buffered, so silence can never wedge the producer), and the
+//   failure is reported honestly in the metrics, never hidden.
 //
 // Observation is the point: `metrics()` merges the producer counters with
 // the native render-thread counters (`WinAudioStats`: the layer-3
@@ -46,10 +48,13 @@ struct WinAudio;  // Opaque native handle (win_os_api.hpp).
 
 struct WinSoundMetrics {
   // Producer side (neutral, counted at update_sound).
-  std::uint64_t updates = 0;          // chunks pushed to the ring
+  std::uint64_t updates = 0;  // chunks pulled from the core (pushed, or
+                              // observed when no device is present)
   std::uint64_t throttled_updates = 0;  // chunks skipped, the ring was too full
-  std::uint64_t frames_written = 0;   // stereo frames pushed to the ring
-  std::uint64_t non_zero_frames = 0;  // stereo frames pushed with non-zero PCM
+  std::uint64_t frames_written = 0;  // stereo frames pushed to the ring
+                                     // (device rate; 0 in observe mode)
+  std::uint64_t non_zero_frames = 0;  // core-rate stereo frames pulled with
+                                      // non-zero PCM (both modes)
   std::uint64_t extra_frames = 0;     // emulator frames reported by the core
   std::uint64_t muted_frames = 0;     // stereo frames consumed while muted
   // Consumer side (native WASAPI thread, mirrored on query).
@@ -63,8 +68,9 @@ struct WinSoundMetrics {
   std::uint32_t pending_frames = 0;   // frames currently waiting in the ring
   std::uint32_t capacity_frames = 0;  // capacity of the ring in frames
   std::uint64_t audio_epoch = 0;      // advances whenever the stream restarts
-  std::uint32_t sample_rate = 0;
-  std::uint32_t chunk_frames = 0;
+  std::uint32_t sample_rate = 0;      // core rate in Hz (62500 on the X1)
+  std::uint32_t chunk_frames = 0;     // core-rate frames per chunk
+  std::uint32_t device_rate = 0;      // WASAPI mix rate in Hz (0 = no device)
   bool muted = false;
   bool device_present = false;
   std::string wasapi_detail;  // "streaming", or the honest failure cause
@@ -108,8 +114,11 @@ class WinSound {
   explicit WinSound(EMU* emu);
 
   EMU* emu_ = nullptr;
-  std::uint32_t sample_rate_ = 0;
-  std::uint32_t chunk_frames_ = 0;
+  std::uint32_t sample_rate_ = 0;  // core rate in Hz
+  std::uint32_t chunk_frames_ = 0;  // core-rate frames per chunk
+  std::uint32_t device_rate_ = 0;   // WASAPI mix rate in Hz (0 = no device)
+  double resample_pos_ = 0.0;       // persistent fractional position
+  std::vector<std::int16_t> resample_tmp_;  // one resampled chunk, stereo
   std::vector<std::int16_t> ring_;
   std::uint32_t capacity_frames_ = 0;
   std::atomic<std::uint64_t> write_samples_{0};

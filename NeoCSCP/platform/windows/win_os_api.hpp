@@ -104,12 +104,23 @@ void window_close(WinWindow* window);
 struct WinAudio;  // Opaque native WASAPI render stream.
 
 // Consumer side of the neutral ring buffer: fills `frames` stereo frames of
-// S16LE PCM.  Frames the ring cannot supply are silence, so the device never
-// underruns itself.  Runs on the WASAPI render thread of the backend.
+// S16 PCM at the device rate (`WinAudioFormat::sample_rate`).  The return
+// value is the number of frames taken from the ring; the backend silences
+// the rest and counts the underrun.  Runs on the WASAPI render thread.
 struct WinAudioSink {
   void* user = nullptr;
   std::uint32_t (*pull)(void* user, std::int16_t* out,
                         std::uint32_t frames) = nullptr;
+};
+
+// Device format selected by `audio_open`: the shared-mode mix format of the
+// endpoint, constrained to stereo.  The neutral side resamples the core PCM
+// to `sample_rate`; the backend converts the S16 stereo to the mix encoding
+// (`bits`/`is_float`).
+struct WinAudioFormat {
+  int sample_rate = 0;
+  int bits = 0;  // 16 (PCM) or 32 (PCM or float)
+  bool is_float = false;
 };
 
 // Counters of the native render thread (the layer-3 observation: what the
@@ -119,16 +130,18 @@ struct WinAudioStats {
   std::uint64_t frames_read = 0;      // stereo frames handed to WASAPI
   std::uint64_t underrun_frames = 0;  // stereo frames the sink silenced
   std::int32_t last_error = 0;        // first failing HRESULT, or 0
-  int last_error_stage = 0;           // where last_error happened (1..8)
+  int last_error_stage = 0;           // where last_error happened (1..10)
   bool running = false;               // the stream is currently rendering
 };
 
-// Opens the default-console render endpoint in shared mode for S16LE stereo
-// at `sample_rate` Hz and starts streaming, pulling PCM through `sink`.
-// Returns null on failure with a one-line cause in `err` (when non-null).
-// The sink stays borrowed until `audio_close`.
-WinAudio* audio_open(int sample_rate, const WinAudioSink* sink, char* err,
-                     std::size_t err_len);
+// Opens the default-console render endpoint in shared mode with its own mix
+// format (the only format shared mode guarantees) and starts streaming,
+// pulling S16 stereo at the mix rate through `sink`.  The selected format
+// is returned in `actual` (when non-null).  Returns null on failure with a
+// one-line cause in `err` (when non-null).  The sink stays borrowed until
+// `audio_close`.
+WinAudio* audio_open(const WinAudioSink* sink, WinAudioFormat* actual,
+                     char* err, std::size_t err_len);
 // Stops the stream and releases the endpoint.  Safe on null.
 void audio_close(WinAudio* audio);
 // True while the stream is rendering.
