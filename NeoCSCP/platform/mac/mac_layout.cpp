@@ -991,13 +991,13 @@ const char* color_vision_display_name(MacColorVisionMode mode) {
 
 const char* color_vision_display_name_ja(MacColorVisionMode mode) {
   switch (mode) {
-    case MacColorVisionMode::C: return "正常色覚";
-    case MacColorVisionMode::P: return "1型色覚";
-    case MacColorVisionMode::PA: return "1型色覚";
-    case MacColorVisionMode::D: return "2型色覚";
-    case MacColorVisionMode::DA: return "2型色覚";
+    case MacColorVisionMode::C: return "C型色覚";
+    case MacColorVisionMode::P: return "P型色覚";
+    case MacColorVisionMode::PA: return "PA型色覚";
+    case MacColorVisionMode::D: return "D型色覚";
+    case MacColorVisionMode::DA: return "DA型色覚";
   }
-  return "正常色覚";
+  return "C型色覚";
 }
 
 Result<MacColorVisionMode> parse_color_vision_mode(const std::string& name) {
