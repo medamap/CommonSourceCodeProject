@@ -100,7 +100,21 @@ class VmTemplateDeviceCatalog final : public ISemanticProvider {
   std::vector<BoundDevice> bound_devices_;
   std::unordered_map<std::string, std::size_t> index_by_key_;
   std::vector<std::string> unsupported_devices_;
+// The default machine key follows the build's machine through CONFIG_NAME:
+// the same derivation win_plan.py already emits (the machine -D flag from
+// vc++2017/{machine}.vcxproj selects the CONFIG_NAME branch of the vm
+// header, force-included into every neutral TU via the generated config
+// prelude), and the same form the live path already uses (win_vm.cpp
+// passes MachineKey{"windows", CONFIG_NAME, "default"} to
+// collect_from_vm, mirroring mac_vm_x1.cpp). No new define, header, or
+// CMake plumbing is needed: only neutral TUs include this header, so
+// CONFIG_NAME is always defined here. The fallback keeps the header
+// parseable outside the plan flow; it never survives collect_from_vm.
+#ifdef CONFIG_NAME
+  MachineKey machine_key_{"windows", CONFIG_NAME, "default"};
+#else
   MachineKey machine_key_{"windows", "x1turbo", "default"};
+#endif
   Generation generation_ = 1;
   std::shared_ptr<const SemanticCatalog> snapshot_;
 };
