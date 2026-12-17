@@ -356,3 +356,140 @@ Status is what the cited report's own VERDICT says.
 | R7-3 | short-path vcpkg operation | standing practice — see Environment above |
 | R7-4 | Windows checkout normalization | closed in slice 7b (both checkouts clean at `4d602e76`) |
 | R6-2/R7-1/R7-5/R7b-1 | gRPC integration + end-to-end proof | closed by slices 7–7c (auditor proof `slice7c-auditor-proof.md`) |
+
+## Adding a machine (TEM-0421 generalization)
+
+How a second machine (pc8801) was added past the x1turbo pilot, and
+the procedure for machine #3. Measured values are from
+`MewMew/Staging/TEM-0421/slice*-report.md` in the main checkout.
+
+### Entry point
+
+```
+NeoCSCP\platform\windows> build.cmd [machine] [scope]
+```
+
+Defaults: machine `x1turbo`, scope `all`. `scope=core` builds only
+`neowin_core` + `neowin_common` (no link) for the compile survey;
+`all` builds every target including `neowin_<machine>.exe`.
+The log goes to `build/build-<machine>-<stamp>.log` plus a
+`build-<machine>.log` copy of the latest; the first line carries
+`machine=` and `scope=`.
+
+### How the machine flows through the build
+
+1. `vc++2017/{machine}.vcxproj` + `src/vm/{machine}` + the pass-1
+   generated config (`NeoCSCP/src/wasm/{machine}/src/`) are derived by
+   `tools/neocscp/machine_plan.py` through `win_plan.py` (run at CMake
+   configure time with `--machine`). No machine name and no source list
+   is written into the Windows files; `win_plan.py` needed no changes
+   for machine #2.
+2. The derivation emits the core TU set (vcxproj `ClCompile` entries
+   minus `src/config.cpp`, replaced by the generated config TU, minus
+   the `src/win32/*` entries), the machine `-D`/`-U` flags in MSVC
+   `/D`/`/U` form, and the generated config prelude path.
+3. The machine `-D` (pc8801: `/D_PC8801=1`) selects the `CONFIG_NAME`
+   branch of the vm header (`src/vm/pc8801/pc8801.h:24-26` ->
+   `"pc8801"`; x1turbo: `src/vm/x1/x1.h:19-21` -> `"x1turbo"`).
+   The generated config prelude (`neo_win_core_config_{machine}.h`)
+   is force-included (`/FI`) into every neutral TU, so `CONFIG_NAME`
+   reaches the whole neutral world with no new define, header, or
+   CMake plumbing.
+4. `MachineKey{"windows", CONFIG_NAME, "default"}` is used in both
+   places from that single origin: the live collect path
+   (`win_vm.cpp:889` passes it to `collect_from_vm`, mirroring the mac
+   `mac_vm_x1.cpp`) and the catalog default
+   (`win_vm_device_catalog.hpp`, `#ifdef CONFIG_NAME`; the `#else`
+   `x1turbo` fallback only keeps the header parseable outside the
+   plan flow and never survives `collect_from_vm`).
+
+### Measured two-machine table
+
+| machine | core-side TUs | front | native | total | build | warnings | catalog key + digest | exe |
+|---|---|---|---|---|---|---|---|---|
+| x1turbo | 47+1+19=67 | 6 | 6 | 79 | rc=0 | 10 | `windows/x1turbo/default`, `1a78e6d280fade72` (7 devices) | `neowin_x1turbo.exe` (1,229,312 bytes) |
+| pc8801 | 37+1+19=57 | 6 | 6 | 69 | rc=0 | 22 | `windows/pc8801/default`, `010e9c96606f88e2` (6 devices) | `neowin_pc8801.exe` (1,208,320 bytes) |
+
+Core-side = core TUs + generated config TU + shared NeoCSCP TUs.
+The pc8801 object count (38+19+6+6=69) was counted after a clean
+full build; the x1turbo total follows from the same fixed 6+6
+frontend lists. Warning counts are from clean builds only (note b).
+
+### Machine-addition procedure
+
+In order, for machine #3:
+
+1. Pick the machine. Criteria used for pc8801: `vc++2017/{machine}.vcxproj`
+   exists with its pass-1 generated config; the device composition is
+   materially different from the covered machines (different maker,
+   board, and peripheral set — near-variants of a covered machine are
+   excluded); mid-size fits the slice budget. ROM/media availability
+   is not needed for the compile survey. Check `CONFIG_NAME` against
+   the machine name first (note c).
+2. `build.cmd <machine> core` — the core+common compile survey (no link).
+3. Fix errors by cause class. Core (`src/`) changes are
+   preprocessor-guard narrowings only; if more seems needed, bring the
+   evidence to the auditor first.
+4. `build.cmd <machine>` (full) — front+native under the machine's
+   conditions, then the link.
+5. Headless catalog smoke with a FRESH mailbox dir (run-A shape:
+   `device.catalog` + pre-loaded `control.quit`): confirm the machine
+   key and digest. Boot-banner readback only when a valid ROM is on hand.
+6. x1turbo regression: clean build, warnings exactly the known 10,
+   catalog key and digest unchanged.
+
+### Operational notes (slices 1-2)
+
+a. Over Win32-OpenSSH, avoid `if`/`else` chains inside one cmd line
+   chain — the tail after an `if`/`else` can silently vanish. Split
+   execution calls and diagnostic calls.
+b. Warning counts are only valid from CLEAN builds: incremental reuse
+   of the machine-independent `neowin_common` hides the
+   `board_view.cpp` C4996 (x1turbo reads 9 incrementally vs 10 clean).
+c. `CONFIG_NAME` can differ from the machine key: `src/vm/bx1/bx1.h`
+   carries an `ax1` `CONFIG_NAME` branch (under `_AX1`), so a machine
+   whose `-D` selects such a branch would catalog under that name.
+   The catalog follows `CONFIG_NAME` by design — the default and the
+   collected value share that origin — so check this when choosing
+   machine #3.
+d. Some device `.state` regions are huge (`uPD765A FDC (Sub)` ~19 MB,
+   FDD-buffer-sized) — pass explicit lengths on raw reads.
+e. vcpkg/gRPC work on the Windows box requires the `subst V:` short
+   path (see Environment above).
+f. A valid 32 KiB N88-BASIC ROM is the one missing item for a pc8801
+   boot retest; the boot driver and criteria remain in `build/`
+   (`slice2_boot.py` in the staging dir).
+
+## Per-machine warning baselines (`/WX` decision, B2 update)
+
+B1 deferred `/WX` to the generalization ticket; the two-machine
+measurement is now in, and the decision is updated as follows: the
+pilot keeps `/W3` with warnings visible, and `/WX` adoption stays
+deferred. The B1 rationale stands (every warning is a pre-existing
+core declaration pattern whose fix needs core edits; the survey needs
+the honest MSVC-friction signal), and the per-machine baselines that
+B1 asked for now exist:
+
+- x1turbo baseline, 10: C4267 x1 (`src/common.cpp:1273`,
+  `size_t` -> `DWORD`), C5208 x8 (`src/vm/disk.cpp`, anonymous-class
+  typedefs), C4996 x1 (`NeoCSCP/gui/board_view.cpp:691`, `fopen`).
+- pc8801 baseline, 22: the same 10 + C5208 x4
+  (`src/vm/pc8801/pc88.h:68/111`, x2 TUs) + C4838 x8
+  (`src/vm/pc8801/pc88.cpp:278`, `int` -> `const uint8_t` narrowing).
+
+Pilot-owned code (`NeoCSCP/platform/windows/`) carries 0 warnings on
+both machines. Any NEW warning is a regression. Warning counts are
+taken from clean builds only (note b above).
+
+## Distribution layout (decided 2026-12-17)
+
+Owner decision, recorded here as the decided release form.
+Documentation only — this ticket implements no packaging step.
+
+The release ships ONE zip. Unzipped, it contains one folder per
+machine; each machine folder contains `<machine>.exe` (renamed from
+the build name `neowin_<machine>.exe` at packaging time), a
+`Resources\` folder whose relative layout mirrors the Mac bundle's
+`Contents/Resources`, and the runtime DLLs beside the exe. Example:
+`x1turbo\x1turbo.exe`, `x1turbo\Resources\`, `x1turbo\*.dll`;
+`pc8801ma\pc8801ma.exe`, `pc8801ma\Resources\`, `pc8801ma\*.dll`.
