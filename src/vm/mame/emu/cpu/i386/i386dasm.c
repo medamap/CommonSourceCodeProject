@@ -2793,13 +2793,13 @@ static _TCHAR *hexstring(UINT32 value, int digits)
 	static _TCHAR buffer[20];
 	buffer[0] = _T('0');
 	if (digits)
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN32)
 		_sntprintf(&buffer[1], 19, _T("%0*Xh"), digits, value);
 #else
 		snprintf(&buffer[1], 19, _T("%0*Xh"), digits, value);
 #endif
 	else
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN32)
 		_sntprintf(&buffer[1], 19, _T("%Xh"), value);
 #else
 		snprintf(&buffer[1], 19, _T("%Xh"), value);
@@ -2812,13 +2812,13 @@ static _TCHAR *hexstring64(UINT32 lo, UINT32 hi)
 	static _TCHAR buffer[40];
 	buffer[0] = _T('0');
 	if (hi != 0)
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN32)
 		_sntprintf(&buffer[1], 39, _T("%X%08Xh"), hi, lo);
 #else
 		snprintf(&buffer[1], 39, _T("%X%08Xh"), hi, lo);
 #endif
 	else
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN32)
 		_sntprintf(&buffer[1], 39, _T("%Xh"), lo);
 #else
 		snprintf(&buffer[1], 39, _T("%Xh"), lo);
@@ -2838,13 +2838,13 @@ static _TCHAR *shexstring(UINT32 value, int digits, int always)
 {
 	static _TCHAR buffer[20];
 	if (value >= 0x80000000)
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN32)
 		_sntprintf(buffer, 20, _T("-%s"), hexstring(-value, digits));
 #else
 		snprintf(buffer, 20, _T("-%s"), hexstring(-value, digits));
 #endif
 	else if (always)
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN32)
 		_sntprintf(buffer, 20, _T("+%s"), hexstring(value, digits));
 #else
 		snprintf(buffer, 20, _T("+%s"), hexstring(value, digits));
