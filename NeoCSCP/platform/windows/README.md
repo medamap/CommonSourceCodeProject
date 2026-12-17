@@ -49,6 +49,12 @@ the native Win32 backends, the entry point).
   `media.*` / `control.reset` / `observe.memory` / `observe.targets` /
   `control.key` / `control.text_*` / `observe.sound` / `observe.input` +
   `control.quit`).
+- `neocscp_control.proto` — the gRPC control contract (`package
+  neocscp.control.v1`, unary `Execute` only; slice 7).
+- `win_grpc_queue.hpp` / `win_grpc_server.hpp` / `win_grpc_server.cpp` —
+  the gRPC server: an in-memory queue hands each RPC to the same
+  `dispatch_command` the spool uses (frame boundary, emulation
+  thread); a stub when built without gRPC (slice 7).
 - `win_os_api.hpp` — the only seam to the real Win32 API (opaque
   handles, no core headers, no SDK headers).
 - `win_os_audio.cpp` / `win_os_console.cpp` / `win_os_thread.cpp` /
@@ -121,7 +127,7 @@ without a BOM.
 
 Windows-only frontend translation units (step 2, slice 3 adds the catalog,
 slice 4 adds the key controller, slice 5 adds the sound layer and the
-WASAPI backend):
+WASAPI backend, slice 7 adds the gRPC server TU to the native group):
 
 - Core-facing units (`win_core_osd.cpp`, `win_vm.cpp`, `win_key.cpp`,
   `win_sound.cpp`, `win_vm_device_catalog.cpp`, `win_main.cpp`):
@@ -130,9 +136,223 @@ WASAPI backend):
   device-set header, `/FI`ed like the mac `-include`), and the
   generated config prelude. They reach into the core through
   `win_core_bridge.hpp` and never include `windows.h`.
-- Native units (`win_mailbox.cpp`, `win_os_audio.cpp`,
-  `win_os_console.cpp`, `win_os_thread.cpp`, `win_os_window.cpp`):
-  compiled with the compiler `_WIN32`
+- Native units (`win_grpc_server.cpp`, `win_mailbox.cpp`,
+  `win_os_audio.cpp`, `win_os_console.cpp`, `win_os_thread.cpp`,
+  `win_os_window.cpp`): compiled with the compiler `_WIN32`
   (`/std:c++17 /EHsc /W3 /utf-8`). They include no
   core header. `win_os_api.hpp` is the only seam between the two
   worlds, so the neutral core headers and the SDK headers never meet.
+  (`win_grpc_server.cpp` needs the real `_WIN32` for the gRPC
+  headers; it compiles as a stub without them.)
+
+## Pilot runbook (TEM-0420 slice 8)
+
+How the pilot was built, driven, and proven, from the slice evidence
+(`MewMew/Staging/TEM-0420/slice*-report.md` in the main checkout).
+Everything below is measured on the pilot host, not cargo-culted.
+
+### Environment
+
+- Host: Windows box `rtx3060` (i7-12700KF 12C/20T, 31.8 GB RAM).
+- Toolchain (measured every slice): Visual Studio 2022 Community,
+  MSVC 19.42.34436.0, MSBuild 17.12.12, Windows SDK 10.0.22621.0,
+  CMake 3.29.3, Python 3.12.10, x64/Release.
+- No vcvars setup is needed (the VS generator finds the toolchain;
+  `cmake --build` drives MSBuild; the IDE is never used).
+- The checkout path must not contain spaces (`/FI` paths are passed
+  unquoted). Keep it short as well (next rule).
+- vcpkg (gRPC builds only): the pilot keeps a bootstrapped vcpkg in
+  the git-ignored `build/vcpkg-measure/vcpkg/` (`git clone` ~34 s,
+  `bootstrap-vcpkg.bat` ~9 s). Toolchain file:
+  `build/vcpkg-measure/vcpkg/scripts/buildsystems/vcpkg.cmake`.
+  `vcpkg install grpc:x64-windows` pulls grpc 1.86.0 + protobuf
+  7.37.0 + 9 more packages, all source-built (~56-59 min wall).
+- MANDATORY short-path rule for vcpkg/grpc: run vcpkg from a short
+  path (the pilot used `subst V: "<vcpkg-dir>"` and ran `V:\vcpkg.exe`,
+  per `build/grpc-deps-run.cmd`). Why: Windows MAX_PATH (260). With
+  vcpkg 101 chars deep under the checkout, a generated gRPC include
+  resolves to 269 chars and `cl.exe` fails it deterministically with
+  C1083 (reproduced 3/3 at -j21 and -j8, so not a parallelism race);
+  via `V:\` the same path is 171 chars and the build completes.
+  After a subst build, grep `installed/` for `V:/` leakage before
+  using it (the pilot's check found 0; slice 7b).
+
+### Deriving the TU set (`win_plan.py`) and building
+
+- Single source of truth, shared with the mac build:
+  `tools/neocscp/machine_plan.py` over `vc++2017/{machine}.vcxproj`
+  + `src/vm/{machine}` + the pass-1 generated config. No machine name
+  and no source list is written into the Windows files.
+- For x1turbo the 55 `ClCompile` entries derive to 47 core TUs
+  (`src/{common,debugger,emu,fifo,fileio}.cpp` + 42 under `src/vm/`;
+  `src/config.cpp` is replaced by the generated config TU and the 7
+  `src/win32/*` entries are excluded) + 1 generated config TU + 19
+  shared NeoCSCP TUs (`MAC_NEO_SOURCES` minus `NeoCSCP/platform/`,
+  zero exclusions) = 67 TUs, each existence-checked at derive time.
+- Default build (no gRPC): `build.cmd [machine]` (default `x1turbo`).
+  Configure prints `neowin: grpc=OFF`. The exe lands at
+  `build/Release/neowin_<machine>.exe`; the full log (configure +
+  compile + link) goes to `build/build-<machine>-<stamp>.log` plus a
+  `build-<machine>.log` copy of the latest.
+- gRPC build: use a SEPARATE build dir (never reuse `build/`):
+  `cmake -S . -B build/grpc -G "Visual Studio 17 2022" -A x64
+  -DNEOWIN_MACHINE=x1turbo
+  -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`,
+  then `cmake --build build/grpc --config Release --parallel`.
+  Configure prints `neowin: grpc=ON`. The exe lands at
+  `build/grpc/Release/neowin_x1turbo.exe` with 7 vcpkg DLLs staged
+  next to it. `NEOWIN_GRPC` is auto-detected (Protobuf + gRPC +
+  `gRPC::grpc_cpp_plugin` must all resolve), not a `-D` flag.
+
+### Why `_WIN32` stays undefined (the OSD prelude design)
+
+- `src/emu.h`'s `_WIN32` branch includes `src/win32/osd.h`, which
+  needs the DirectX 9 SDK (`d3d9.h`). A stock VS2022 ships no
+  `d3d9.h` (measured absent in SDK 10.0.22621.0 `um/`; `dsound.h`
+  is present), so the native branch cannot compile as-is.
+- The core and the core-facing frontend therefore compile with
+  `/U_WIN32` plus the force-included OSD prelude
+  (`compat/include/neo_win_core_osd.h` via `/FI`), the generated
+  config prelude, and — for the frontend — the device-set header.
+  The feared POSIX-branch fallthrough was disproven by survey: every
+  `unistd.h`/`sys/*` include sits under `_USE_QT`/`__ANDROID__`
+  guards and every `windows.h`/`MessageBox` use is guarded, so none
+  opens under the pilot conditions.
+- Corollary: neutral TUs never include `windows.h` (the `/FI`
+  contract is `#error`-enforced by `win_core_bridge.hpp`) and native
+  TUs never include a core header; real Win32 backing (console,
+  thread, window, WASAPI) hides behind `win_os_api.hpp`.
+
+### Mailbox wire format and command surface
+
+- Wire-identical to the mac mailbox: one JSON object per line with
+  `request_id`/`command`/`sequence`/`frame_index`/`virtual_time_us`/
+  `generation`/`is_reply`/`status`/`status_detail`/`payload`, spooled
+  `inbox/commands.jsonl` -> `outbox/replies.jsonl` (append-only,
+  offset-resumed), so the same client tools talk to both ports.
+- Envelope `status` is lowercase snake_case —
+  `ok`/`invalid_argument`/`unsupported`/`stale_generation`/
+  `unavailable` (slice 6; reads also accept the legacy `Ok` etc.).
+  The envelope carries the transport verdict; the payload carries
+  its own `status`/`error`, the mac separation.
+- Commands (dotted canonical; pure-`underscore` aliases are accepted
+  and dotted input is passed through untouched):
+
+  | canonical (+ aliases) | handler |
+  |---|---|
+  | `device.catalog` (+ `catalog.devices`, `catalog.list`) | ported per-chip semantic catalog (7 devices / 12 regions / 50 registers for x1turbo) |
+  | `device.dump` (+ `catalog.dump`, `catalog.decode`) | shared declaration-driven decoder |
+  | `media.*` (`media.insert` + `media.mount`/`media.open`/eject/status/list via the shared dispatcher) | floppy only; non-floppy honestly `Unsupported` |
+  | `control.reset` (+ `vm.reset`) | `EMU::reset` (hard default) / `special_reset` |
+  | `observe.memory` (+ `memory.read`) | semantic reads + Display-serialized-state raw fallback |
+  | `observe.targets` (+ `observe.list`) | raw `.state` inventory + semantic summary |
+  | `observe.sound` (+ `sound.stats`) | producer + WASAPI-consumer metrics |
+  | `observe.input` (+ `input.state`) | mouse latch/odometer + held keys |
+  | `control.key` (+ `key.send`, `control.key_send`) | shared-bridge key delivery |
+  | `control.text_send` / `control.text_stop` / `control.text_status` | existing-AutoKey-FIFO text surface |
+  | `control.quit` | Windows-added (no mac counterpart); sets `quit_requested` |
+
+- Proven against the TEM-0419 A4 suite (slice 6, all PASS): F1 alias
+  + autokey (both FAIL on mac), F2 known-disk MARK read, F3 sound
+  layer. Unknown commands reply `invalid_argument` with
+  `status_detail: "unknown command: <name>"`.
+
+### gRPC surface
+
+- Contract: `neocscp_control.proto`, `package neocscp.control.v1`,
+  unary `Execute` only: `ExecuteRequest{command, payload_json}` ->
+  `ExecuteResponse{status, payload_json}`.
+- Same command surface as the spool: the server thread only queues
+  each RPC; `poll_grpc` drains the queue at the frame boundary on
+  the emulation thread through the shared `dispatch_command` (no
+  handler is duplicated). Counters are split (`commands` = spool,
+  `grpc_commands` = gRPC).
+- Flags: `--grpc-port <n> [--grpc-bind <addr>] [--grpc-token <t>]`.
+  Without a port the plane is fully off (no socket, no extra
+  thread, no log-line changes). With a port the server prints
+  `win_main: grpc listening on <addr>:<n> (auth=none|token)` and the
+  exit line gains `grpc_commands=<n>`.
+- Auth rules (L0/L1; L2 is out of scope):
+  - Default bind is `127.0.0.1`. Wildcard binds (`0.0.0.0`, `::`)
+    are refused at startup (rc=2).
+  - L0: loopback binds (`127.0.0.1`, `::1`, `localhost`) may run
+    without a token.
+  - L1: a non-loopback bind without `--grpc-token` is refused at
+    startup (rc=2); with a token, every RPC must present
+    `authorization: Bearer <t>`, checked before queueing —
+    missing/wrong tokens are rejected `UNAUTHENTICATED`.
+- A binary built without gRPC refuses `--grpc-port` with
+  `win_main: gRPC support not built` (rc=1). Proven end-to-end by
+  the auditor (slice 7c): 11 RPCs all True including the Hu-BASIC
+  banner observation and both token rejections, exit
+  `grpc_commands=9`.
+
+### Running headless and windowed
+
+- Headless:
+  `neowin_x1turbo.exe --headless --mailbox-dir <dir> --home <dir>
+  [--speed 1x|no-wait]`. `--headless` requires `--mailbox-dir` and
+  opens no window; initialization is shared with the windowed path,
+  then the mailbox tick rotation runs until `control.quit`. Default
+  speed is `no-wait` (full-speed free-run); `1x` is realtime (1 ms
+  ticks). Exit codes are mac-shaped: 0 ok, 1 runtime failure,
+  2 bad arguments.
+- `--home` is the machine ROM dir. The pilot assembled git-ignored
+  work areas under `build/`: `build/slice3home/` (IPLROM.X1T +
+  fonts + CGROM + EMM.BIN) and
+  `build/slice3media/CZ8FB01.d88` (348,848 bytes).
+- Use a FRESH mailbox dir per run: the spool replays from offset 0,
+  so reusing a dir whose inbox still holds a `control.quit` line
+  exits immediately.
+- Windowed: run without `--headless` (needs a GUI session; prints
+  `win_main: window 640x400`). Over SSH, Win32-OpenSSH kills the
+  whole child process tree when the session ends, so a
+  `Start-Process` "background" run dies with the session — this is
+  SSH teardown, not an exe defect (measured slice 2). Run headless
+  in the foreground over SSH; run windowed via `schtasks /IT` on
+  the interactive console session, then delete the task. The pilot
+  left zero stray tasks and zero stray processes after every run.
+- Not implemented (refused honestly with an error instead of
+  silently misbehaving): `alert/` gating, `--drive-mode`, and
+  `--dialog-threshold`.
+
+### Known warnings and the `/WX` decision
+
+- Default build: 9 warnings, all pre-existing core patterns, stable
+  across every slice since slice 1: `src/common.cpp` C4267 x1
+  (`size_t` -> `DWORD`) and `src/vm/disk.cpp` C5208 x8
+  (anonymous-class typedefs). Pilot-owned code: 0 warnings, every
+  slice. A from-clean build additionally shows
+  `NeoCSCP/gui/board_view.cpp(691)` C4996 (`fopen`) x1.
+- The gRPC build additionally shows C4996 from the gRPC headers
+  (`grpc::experimental::IdentityKeyCertPair` deprecation, via
+  `xmemory`) in each TU that includes them (the generated proto TU
+  and `win_grpc_server.cpp`).
+- `/WX` decision (made in slice 8, step 5): the pilot keeps `/W3`
+  with warnings visible; `/WX` adoption is deferred to the
+  generalization ticket (B2, the M21 follow-up past the B1 pilot).
+  Rationale: (1) all 9 are pre-existing core declaration patterns
+  whose fix needs core edits outside the pilot's rules (slice 1);
+  (2) the pilot is a survey — failing the build on warnings would
+  trade the honest MSVC-friction signal for red builds; (3) `/WX`
+  needs per-machine warning baselines, which exist only once B2
+  generalizes past x1turbo. The 9 are the standing baseline: any new
+  warning is a regression.
+
+### Remainders index
+
+Pointers into the staging reports (`MewMew/Staging/TEM-0420/`).
+Status is what the cited report's own VERDICT says.
+
+| id | subject | status |
+|---|---|---|
+| R5-1 | window 40-column text glyph order (§4.3; pre-existing, A/B-confirmed) | open — `slice5-report.md` §7 |
+| R5-2 | mouse read-drain follow (`MouseRtsWatcherDevice` equivalent) | open — `slice5-report.md` §7 |
+| R5-3 | windowed pacing redesign (vsync/audio-clocked) | open — `slice5-report.md` §7 |
+| R5-4 | volume/mute UI | open — `slice5-report.md` §7 |
+| R5-5 | `observe.sound` `device_rate` follow on device switch | open — `slice5-report.md` §7 |
+| R6-1 | F3 step 4 (silence-after-stop) unmeasured | open — `slice6-report.md` §6, `slice6-conformance.md` §3 |
+| R7-2 | `installed/` `V:/` leakage check | closed in slice 7b (0 leaks); re-check stands for future dep rebuilds |
+| R7-3 | short-path vcpkg operation | standing practice — see Environment above |
+| R7-4 | Windows checkout normalization | closed in slice 7b (both checkouts clean at `4d602e76`) |
+| R6-2/R7-1/R7-5/R7b-1 | gRPC integration + end-to-end proof | closed by slices 7–7c (auditor proof `slice7c-auditor-proof.md`) |
